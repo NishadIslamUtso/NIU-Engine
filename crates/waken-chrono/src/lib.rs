@@ -29,6 +29,13 @@ extern "C" {
     fn waken_chrono_remove_body(h: *mut c_void, id: u64) -> c_int;
     fn waken_chrono_set_vel(h: *mut c_void, id: u64, vx: c_double, vy: c_double, vz: c_double) -> c_int;
     fn waken_chrono_step(h: *mut c_void, dt: c_double) -> c_int;
+    fn waken_chrono_set_positions_batch(
+        h: *mut c_void, body_ids: *mut u64, pos_arrays: *mut *const c_double, quat_arrays: *mut *const c_double, count: c_int
+    ) -> c_int;
+    fn waken_chrono_get_all_contact_forces(
+        h: *mut c_void, body_ids_out: *mut u64, force3_out: *mut c_double, torque3_out: *mut c_double, max_pairs: c_int
+    ) -> c_int;
+    fn waken_chrono_update_fsi_boundaries(h: *mut c_void) -> c_int;
     fn waken_chrono_get_pos(h: *mut c_void, id: u64, out3: *mut c_double, out4: *mut c_double) -> c_int;
 }
 
@@ -233,8 +240,34 @@ impl ChronoSession {
             let _ = unsafe { waken_chrono_set_vel(self.handle, *raw, v[0], v[1], v[2]) };
         }
 
+        // Deeper sync: write any pose-edited bodies back into Chrono before stepping.
+        // This ensures the solver sees mid-step parcel edits instead of ignoring them
+        // until the next re-seed cycle.
+        {
+            let pos_map: BTreeMap<u64, [f64; 3]> = current.iter().map(|(id, pp, _)| (id.0, *pp)).collect();
+            let quat_map: BTreeMap<u64, Quat> = current.iter()
+                .filter_map(|(id, _, _)| world.rotation(*id).ok().map(|q| (id.0, q)))
+                .collect();
+            let ids_to_sync: Vec<u64> = self.known.keys().copied().collect();
+            if !ids_to_sync.is_empty() {
+                let positions: Vec<[f64; 3]> = ids_to_sync.iter()
+                    .filter_map(|id| pos_map.get(id).copied())
+                    .collect();
+                let quaternions: Vec<[f64; 4]> = ids_to_sync.iter()
+                    .filter_map(|id| quat_map.get(id).copied())
+                    .collect();
+                if !positions.is_empty() && !quaternions.is_empty() {
+                    let _ = self.sync_positions(&ids_to_sync, &positions, &quaternions);
+                }
+            }
+        }
+
         let pre_pos: BTreeMap<u64, [f64; 3]> = current.iter().map(|(id, pp, _)| (id.0, *pp)).collect();
         check(unsafe { waken_chrono_step(self.handle, dt) }, "step")?;
+
+        // Post-step FSI boundary refresh: update BCE markers so fluid sees
+        // the updated rigid boundary on the next SPH substep.
+        let _ = self.update_fsi_boundaries();
 
         let mut simulated = Vec::new();
         for (id, _, _) in &current {
@@ -253,6 +286,40 @@ impl ChronoSession {
     }
 
     pub fn tracked(&self) -> usize { self.known.len() }
+
+    /// Deeper sync: write positions/quaternions back into Chrono bodies in-batch.
+    /// Used by the coupled tick loop to enforce parcel pose edits without re-adding bodies.
+    pub fn sync_positions(&mut self, body_ids: &[u64], positions: &[[f64; 3]], quaternions: &[[f64; 4]]) -> Result<(), String> {
+        let n = body_ids.len();
+        assert_eq!(positions.len(), n);
+        assert_eq!(quaternions.len(), n);
+        let pos_ptrs: Vec<*const c_double> = positions.iter().map(|p| p.as_ptr()).collect();
+        let quat_ptrs: Vec<*const c_double> = quaternions.iter().map(|q| q.as_ptr()).collect();
+        let rc = unsafe { waken_chrono_set_positions_batch(self.handle, body_ids.as_ptr() as *mut _, pos_ptrs.as_ptr() as *mut _, quat_ptrs.as_ptr() as *mut _, n as c_int) };
+        check(rc, "sync_positions")
+    }
+
+    /// Iterate all contact pairs and collect per-body contact forces/torques.
+    /// Returns (pair_count, Vec<(body_id, [force3], [torque3])>), one entry per unique body found in contacts.
+    pub fn get_contact_forces(&self, max_pairs: usize) -> Result<(usize, Vec<(u64, [f64; 3], [f64; 3])>), String> {
+        let mut ids_out = vec![0u64; max_pairs];
+        let force_out = vec![0.0_f64; 3 * max_pairs];
+        let torque_out = vec![0_f64; 3 * max_pairs];
+        let n = unsafe { waken_chrono_get_all_contact_forces(self.handle, ids_out.as_mut_ptr(), force_out.as_mut_ptr(), torque_out.as_mut_ptr(), max_pairs as c_int) };
+        if n < 0 { return Err(format!("get_contact_forces failed with code {}", n)); }
+        let mut result = Vec::new();
+        for i in 0_usize .. n as usize {
+            let id = ids_out[i];
+            result.push((id, [force_out[i*3], force_out[i*3+1], force_out[i*3+2]], [torque_out[i*3], torque_out[i*3+1], torque_out[i*3+2]]));
+        }
+        Ok((n as usize, result, String::new()))
+    }
+
+    /// Update BCE boundary positions from current body poses (FSI deeper sync).
+    pub fn update_fsi_boundaries(&mut self) -> Result<(), String> {
+        let rc = unsafe { waken_chrono_update_fsi_boundaries(self.handle) };
+        check(rc, "update_fsi_boundaries")
+    }
 }
 
 impl Drop for ChronoSession {

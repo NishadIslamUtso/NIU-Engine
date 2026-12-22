@@ -3499,8 +3499,16 @@ pub struct World {
     pub dialogue_data: Option<DialogueData>,
     /// Active dialogue sessions: entity_id -> DialogueState
     pub dialogue_sessions: std::collections::HashMap<u64, DialogueState>,
-    /// Loaded skill tree data from data/skill_tree.json
+    /// Loaded skill tree data from/data/skill_tree.json
     pub skill_tree_data: Option<SkillTreeData>,
+    /// Transient linear velocities for simulation entities (entity id -> m/s).
+    /// Used by external solvers (Chrono/DEM, SPH) to write back body velocities.
+    pub sim_velocities: BTreeMap<u64, [f64; 3]>,
+    /// Transient angular velocities for simulation entities (entity id -> rad/s).
+    pub sim_angular_velocities: BTreeMap<u64, f64>,
+    /// Pending forces to apply at next tick (entity id -> force vector).
+    /// Filled by external solver readback; consumed by tick_physics.
+    pub pending_forces: BTreeMap<u64, [f64; 3]>,
 }
 
 /// A spatial chunk covering a region of the world grid.
@@ -3585,6 +3593,9 @@ impl World {
             dialogue_data: None,
             dialogue_sessions: Default::default(),
             skill_tree_data: None,
+            sim_velocities: BTreeMap::new(),
+            sim_angular_velocities: BTreeMap::new(),
+            pending_forces: BTreeMap::new(),
         }
     }
     pub fn spawn(&mut self, pos: [f64; 3]) -> EntityId {

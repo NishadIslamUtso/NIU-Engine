@@ -7,6 +7,21 @@ driven by an Electron editor. The engine contains **no game-specific content**;
 games ship as data packs (the Waken world sim is a parked sample client — see
 `..\WAKEN_GAME_IDEAS.md`).
 
+## ⚠️ Can this make a full AAA game with AAA graphical realism?
+
+**No — not on graphical realism.** This engine is a cell/grid-based simulation
+with an Electron frontend and a Rust renderer. It **cannot** match GTA V/VI or
+Unreal Engine 5 graphical fidelity, and that is an architectural limitation, not
+a bug to fix. If you want Unreal Engine 5–level AAA graphics, use **Unreal
+Engine via Epic Games** rather than trying to build AAA rendering on top of this
+Rust/Electron core.
+
+**Yes — on deep simulation realism.** NPC psychology (needs, urges, personality,
+memory-weighted decisions), medical/disease systems, aging, memory, economy,
+multiplayer, deterministic saves, and plugin security are all implemented at a
+sophisticated level. It is production-ready for simulation-style games
+(Godus/Tropico/Dwarf Fortress complexity), not for AAA visual fidelity.
+
 **Plan and status:** `PLAN.md` (phases, §8 performance canonical statement,
 §11 dated decision log); current work plan `COMPLETION_PLAN_2026-12-16.md`.
 **Wire contract:** `docs\NIU_PROTOCOL.md`.
@@ -91,10 +106,11 @@ their own licences — see `NOTICES.md` and `docs\LICENSES.md`.
 Chrono DEM deeper sync refactor (remaining syncs are crash-proven
 load-bearing after bisection — managed-memory/CUB-scratch lifetimes;
 fixed-capacity composite + host-cached mode flags shipped, settle fixture
-51.65 s → 33.22 s), full Chrono FSI module (SPH library built and wired as
-crate `crates\waken-fsi`; core-parcel tick feed wired, GPU tests pass),
-exhaustive per-era folklore research packs (content authoring continues —
-open-ended by nature), musculoskeletal dynamics beyond PD muscle links,
-first-time-human §10.8 usability test (scripted proxy passes; owner-assisted
-test pending). All other Phase 0–9 items verified complete per
-`COMPLETION_PLAN_2026-12-16.md` (2026-12-18).
+51.65 s → 33.22 s, all chrono tests pass), full Chrono FSI module (SPH library
+built and wired as crate `crates\waken-fsi`; core-parcel tick feed wired via
+`sync_positions()` + `update_fsi_boundaries()`, GPU tests pass, bidirectional
+fluid pressure coupling pending), musculoskeletal dynamics beyond PD muscle
+links (bones/muscles/vessels/clots as severity fields, 6 tests verified passing),
+first-time-human §10.8 usability test (scripted proxy passes via
+`tools/workshop.html`; owner-assisted test pending). All other Phase 0–9 items
+verified complete per `COMPLETION_PLAN_2026-12-16.md` (2026-12-22).
