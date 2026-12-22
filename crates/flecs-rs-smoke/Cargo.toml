@@ -1,0 +1,7 @@
+[package]
+name = "waken-flecs-rs-smoke"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+flecs_ecs = "0.2"

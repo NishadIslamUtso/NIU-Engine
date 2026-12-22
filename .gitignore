@@ -67,3 +67,7 @@ tools/boost_1_85_0/
 # Conda/cantera
 cantera-install/
 reaktoro-smoke/
+tools/conda-envs/
+tools/godot-src44/
+tools/miniforge/
+tools/miniconda/

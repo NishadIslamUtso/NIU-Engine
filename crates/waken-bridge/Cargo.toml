@@ -1,0 +1,16 @@
+[package]
+name = "waken-bridge"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "Rust live bridge: serves the browser workshop and drives a long-lived waken editor process (replaces bridge_server.py)"
+
+[[bin]]
+name = "waken-bridge"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+
+[profile.release]
+opt-level = 3

@@ -1,0 +1,16 @@
+[package]
+name = "waken-native"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "Standalone native Rust windowed shell for Waken World (Win32 + OpenGL 1.1 FFI, no external crates)"
+
+[[bin]]
+name = "waken-native"
+path = "src/main.rs"
+
+[dependencies]
+waken-core = { path = "../waken-core" }
+
+[profile.release]
+opt-level = 3
