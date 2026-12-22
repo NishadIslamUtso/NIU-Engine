@@ -1,0 +1,2827 @@
+//!
+
+  pub sice resolver::{Operation, Resolver};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rng_is_deterministic_and_fork_is_stable() {
+        let mut a = Rng::new(42);
+        let mut b = Rng::new(42);
+        for _ in 0..10 { assert_eq!(a.next_u64(), b.next_u64()); }
+        let mut f1 = Rng::new(7).fork("trial");
+        let mut f2 = Rng::new(7).fork("trial");
+        assert_eq!(f1.next_u64(), f2.next_u64());
+    }
+
+    #[test]
+    fn spatial_neighbors_are_sorted() {
+        let mut h = SpatialHash::new(2.0);
+        h.rebuild(&[(9, [0.1, 0.0, 0.0]), (3, [0.5, 0.0, 0.0]), (7, [5.0, 0.0, 0.0])]);
+        assert_eq!(h.neighbors([0.0, 0.0, 0.0], 1.0), vec![3, 9]);
+    }
+
+    #[test]
+    fn event_cause_chain_is_root_first() {
+        let mut log = EventLog::new();
+        let root = log.push(1, vec![], "born", "a", None).unwrap();
+        let child = log.push(2, vec![], "acted", "b", Some(root)).unwrap();
+        assert!(log.push(3, vec![], "bad", "c", Some(999)).is_err());
+        let chain: Vec<u64> = log.chain(child).iter().map(|e| e.id).collect();
+        assert_eq!(chain, vec![root, child]);
+    }
+
+    #[test]
+    fn save_resume_matches_uninterrupted_run() {
+        let mut w = World::new(123);
+        let e = w.spawn([1.0, 2.0, 3.0]);
+        for _ in 0..5 { w.step(); }
+        let saved = w.to_json();
+        let h1 = w.snapshot_hash();
+        for _ in 0..5 { w.step(); }
+        let h_full = w.snapshot_hash();
+
+        let mut r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), h1);
+        assert!(r.is_alive(e));
+        for _ in 0..5 { r.step(); }
+        assert_eq!(r.snapshot_hash(), h_full);
+    }
+
+    #[test]
+    fn stale_handle_does_not_alias_respawned_entity() {
+        let mut w = World::new(9);
+        let a = w.spawn([0.0, 0.0, 0.0]);
+        assert!(w.despawn(a));
+        assert!(!w.is_alive(a));
+        assert_eq!(w.position(a), None);
+        let b = w.spawn([1.0, 1.0, 1.0]);
+        assert!(!w.is_alive(a), "stale handle must stay dead after respawn");
+        assert!(w.is_alive(b));
+        assert_eq!(w.position(b), Some([1.0, 1.0, 1.0]));
+    }
+
+    #[test]
+    fn parcel_survives_save_load() {
+        let mut w = World::new(5);
+        let p = Parcel::box_([0.3, 0.2, 0.4], 2.5, 0.7);
+        let id = w.spawn_parcel([1.0, 2.0, 3.0], p);
+        let plain = w.spawn([9.0, 9.0, 9.0]);
+        let saved = w.to_json();
+        let h1 = w.snapshot_hash();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), h1);
+        assert_eq!(r.parcel(id), Some(p));
+        assert_eq!(r.parcel(plain), None);
+        assert_eq!(r.parcels().len(), 1);
+    }
+
+    #[test]
+    fn pose_survives_save_load_and_quat_is_normalized() {
+        let mut w = World::new(11);
+        // 90 degrees about Y, deliberately unnormalized input.
+        let id = w.spawn_pose([1.0, 2.0, 3.0], [1.4142135, 0.0, 1.4142135, 0.0]);
+        let rot = w.rotation(id).unwrap();
+        let n = (rot.iter().map(|v| v * v).sum::<f64>()).sqrt();
+        assert!((n - 1.0).abs() < 1e-12, "quat not normalized: {:?}", rot);
+        let saved = w.to_json();
+        let h1 = w.snapshot_hash();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), h1);
+        assert_eq!(r.rotation(id), Some(rot));
+        assert_eq!(r.position(id), Some([1.0, 2.0, 3.0]));
+        // set_position must not clobber rotation.
+        let mut w2 = World::from_json(&saved).unwrap();
+        w2.set_position(id, [4.0, 5.0, 6.0]);
+        assert_eq!(w2.rotation(id), Some(rot));
+    }
+
+    #[test]
+    fn settings_default_rigid_and_dem_gpu_needs_standard_tier() {
+        let d = EngineSettings::default();
+        assert_eq!(d.granular, GranularBackend::RigidOnly);
+        assert!(d.validate().is_ok());
+
+        let dem_weak = EngineSettings { device_tier: DeviceTier::UltraLow, granular: GranularBackend::DemGpu, ..EngineSettings::default() };
+        assert!(dem_weak.validate().is_err());
+        assert!(EngineSettings::from_json(&dem_weak.to_json()).is_err());
+
+        let dem_std = EngineSettings { device_tier: DeviceTier::Standard, granular: GranularBackend::DemGpu, ..EngineSettings::default() };
+        assert!(dem_std.validate().is_ok());
+        let back = EngineSettings::from_json(&dem_std.to_json()).unwrap();
+        assert_eq!(back.granular, GranularBackend::DemGpu);
+        assert_eq!(back.device_tier, DeviceTier::Standard);
+
+        assert!(EngineSettings::from_json("{\"granular_backend\":\"bogus\"}").is_err());
+        // Missing fields fall back to defaults (standard + rigid_only).
+        let partial = EngineSettings::from_json("{}").unwrap();
+        assert_eq!(partial.granular, GranularBackend::RigidOnly);
+    }
+
+    fn cell_world() -> (World, Vec<EntityId>) {
+        let mut w = World::new(31);
+        let mut ids = Vec::new();
+        for gx in 0..3 {
+            ids.push(w.spawn_cell(gx, 0, 1.0, MAT_DIRT));
+        }
+        (w, ids)
+    }
+
+    #[test]
+    fn dig_lowers_clamps_and_records_event() {
+        let (mut w, ids) = cell_world();
+        let dug = w.dig(ids[1], 0.4).unwrap();
+        assert!((dug - 0.4).abs() < 1e-12);
+        assert!((w.cell(ids[1]).unwrap().ground_h - 0.6).abs() < 1e-12);
+        // Clamp at MIN_GROUND_H: asking for more than exists removes only what's there.
+        let dug2 = w.dig(ids[1], 99.0).unwrap();
+        assert!((w.cell(ids[1]).unwrap().ground_h - MIN_GROUND_H).abs() < 1e-12);
+        assert!(dug2 > 5.0 && dug2 < 6.0);
+        assert!(w.dig(ids[1], -1.0).is_err());
+        let kinds: Vec<&str> = w.events.events.values().map(|e| e.kind.as_str()).collect();
+        assert_eq!(kinds, vec!["dig", "dig"]);
+    }
+
+    #[test]
+    fn water_flow_conserves_and_moves_downhill() {
+        let (mut w, ids) = cell_world();
+        // Flat ground: water equalises between neighbours.
+        w.add_water(ids[0], 1.0).unwrap();
+        for _ in 0..40 { w.flow_water(1.0); }
+        let total: f64 = w.cells().iter().map(|(_, c)| c.water).sum();
+        assert!((total - 1.0).abs() < 1e-9, "water not conserved: {}", total);
+        let (a, b) = (w.cell(ids[0]).unwrap().water, w.cell(ids[1]).unwrap().water);
+        assert!((a - b).abs() < 0.01, "flat neighbours not equalised: {} vs {}", a, b);
+        assert!(w.cell(ids[2]).unwrap().water > 0.3, "water never reached third cell");
+    }
+
+    #[test]
+    fn dug_pit_fills_from_flooded_neighbour() {
+        let (mut w, ids) = cell_world();
+        w.add_water(ids[0], 0.5).unwrap();
+        // Dig the far cell down: a pit below water level now waits at the end of the row.
+        w.dig(ids[2], 0.8).unwrap();
+        assert!((w.cell(ids[2]).unwrap().ground_h - 0.2).abs() < 1e-12);
+        for _ in 0..60 { w.flow_water(1.0); }
+        let total: f64 = w.cells().iter().map(|(_, c)| c.water).sum();
+        assert!((total - 0.5).abs() < 1e-9, "water not conserved: {}", total);
+        assert!(w.cell(ids[2]).unwrap().water > 0.1,
+            "pit stayed dry: {:?}", w.cell(ids[2]).unwrap());
+        assert!(w.cell(ids[0]).unwrap().water < 0.5, "source cell never drained");
+    }
+
+    #[test]
+    fn cells_survive_save_load() {
+        let (mut w, ids) = cell_world();
+        w.add_water(ids[0], 0.25).unwrap();
+        w.dig(ids[2], 0.3).unwrap();
+        for _ in 0..5 { w.flow_water(1.0); }
+        let saved = w.to_json();
+        let h1 = w.snapshot_hash();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), h1);
+        assert_eq!(r.cells().len(), 3);
+        assert_eq!(r.cell(ids[2]), w.cell(ids[2]));
+    }
+
+    fn slope_world() -> (World, Vec<EntityId>) {
+        let mut w = World::new(41);
+        let heights = [3.0, 2.2, 1.4, 0.6, 0.2, -0.2];
+        let mut ids = Vec::new();
+        for (gx, h) in heights.iter().enumerate() {
+            ids.push(w.spawn_cell(gx as i32, 0, *h, MAT_DIRT));
+        }
+        (w, ids)
+    }
+
+    #[test]
+    fn flood_erodes_uphill_and_deposits_downstream() {
+        let (mut w, ids) = slope_world();
+        let ground_before: f64 = w.cells().iter().map(|(_, c)| c.ground_h).sum();
+        w.add_water(ids[0], 3.0).unwrap();
+        for _ in 0..30 { w.tick_terrain(1.0); }
+        let ground_after: f64 = w.cells().iter().map(|(_, c)| c.ground_h).sum();
+        let water_after: f64 = w.cells().iter().map(|(_, c)| c.water).sum();
+        assert!((ground_after - ground_before).abs() < 1e-6,
+            "ground volume not conserved: {} -> {}", ground_before, ground_after);
+        assert!((water_after - 3.0).abs() < 1e-6, "water not conserved: {}", water_after);
+        assert!(w.cell(ids[0]).unwrap().ground_h < 3.0 - 0.05,
+            "source slope never eroded: {:?}", w.cell(ids[0]).unwrap());
+        // Deposit shows up across the downhill half (the far cell ponds
+        // deep, which throttles inflow — so measure the group, not one cell).
+        let downhill_after: f64 = ids[3..].iter().map(|id| w.cell(*id).unwrap().ground_h).sum();
+        assert!(downhill_after > 0.6 + 0.2 - 0.6 + 0.05,
+            "nothing deposited downhill: sum={} {:?}", downhill_after,
+            w.cells().iter().map(|(_, c)| c.ground_h).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn wet_dug_slope_fails_with_dig_as_cause() {
+        let (mut w, ids) = slope_world();
+        // Dig the third cell down: steepens the middle slope but still
+        // stable while dry (slope 1.15 < dirt limit 1.2).
+        w.dig(ids[2], 0.35).unwrap();
+        let dig_id = w.events.events.values().filter(|e| e.kind == "dig").map(|e| e.id).max().unwrap();
+        for _ in 0..5 { w.tick_terrain(1.0); }
+        assert!(w.events.events.values().all(|e| e.kind != "slope_failure"),
+            "dry dug slope failed on its own — wetness must be the trigger");
+        // Flood from the top: water through the middle cell weakens it
+        // past its limit and the slope gives way onto the dug cell.
+        w.add_water(ids[0], 3.0).unwrap();
+        for _ in 0..40 { w.tick_terrain(1.0); }
+        let failure = w.events.events.values().find(|e| e.kind == "slope_failure")
+            .expect("wet dug slope never failed");
+        let chain_ids: Vec<u64> = w.events.chain(failure.id).iter().map(|e| e.id).collect();
+        assert!(chain_ids.contains(&dig_id),
+            "failure cause chain {:?} does not include dig event {}", chain_ids, dig_id);
+        assert!(w.cell(ids[2]).unwrap().ground_h > 1.05 + 0.03,
+            "failed material never arrived in the dug cell: {:?}", w.cell(ids[2]).unwrap());
+        println!("chain heights: {:?}", w.cells().iter().map(|(_, c)| c.ground_h).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn dig_and_spoil_makes_parcels_from_removed_volume() {
+        let (mut w, ids) = cell_world();
+        let dirt = Parcel::box_([0.3, 0.3, 0.3], 1.0, 0.9);
+        // 0.27 m deep over a 1 m2 cell = 0.27 m3; 0.3^3 parcels = 0.027 -> 10 parcels.
+        let spoil = w.dig_and_spoil(ids[1], 0.27, dirt).unwrap();
+        assert_eq!(spoil.len(), 10);
+        assert!((w.cell(ids[1]).unwrap().ground_h - 0.73).abs() < 1e-12);
+        for pid in &spoil {
+            assert_eq!(w.parcel(*pid), Some(dirt));
+            let pos = w.position(*pid).unwrap();
+            assert!(pos[0] > 0.0 && pos[0] < 2.0 && pos[2].abs() < 1.0, "spoil parcel off-site: {:?}", pos);
+            assert!(pos[1] > 0.7, "spoil parcel buried: {:?}", pos);
+        }
+        assert_eq!(w.parcels().len(), 10);
+        // Spoil survives save/load with the dug cell.
+        let saved = w.to_json();
+        let h1 = w.snapshot_hash();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), h1);
+        assert_eq!(r.parcels().len(), 10);
+    }
+
+    #[test]
+    fn pollution_flows_downstream_and_decays() {
+        let (mut w, ids) = cell_world();
+        w.add_water(ids[0], 1.0).unwrap();
+        w.add_pollution(ids[0], 10.0).unwrap();
+        for _ in 0..10 { w.tick_terrain(1.0); }
+        assert!(w.cell(ids[2]).unwrap().pollution > 0.5,
+            "pollution never reached downstream cell: {:?}", w.cell(ids[2]).unwrap());
+        let total: f64 = w.cells().iter().map(|(_, c)| c.pollution).sum();
+        let expected = 10.0 * 0.99f64.powi(10);
+        assert!((total - expected).abs() < 1e-6,
+            "pollution mass wrong: {} (expected {} after decay)", total, expected);
+    }
+
+    #[test]
+    fn plant_grows_with_water_and_dies_in_drought() {
+        let (mut w, ids) = cell_world();
+        w.add_water(ids[1], 2.0).unwrap();
+        let watered = w.spawn_organism(ids[1], SP_PLANT, 1.0, 0.3).unwrap();
+        let dry = w.spawn_organism(ids[2], SP_PLANT, 1.0, 0.3).unwrap();
+        for _ in 0..25 { w.tick_biology(1.0); }
+        let grown = w.organism(watered).expect("watered plant died");
+        assert!(grown.biomass > 1.3, "watered plant did not grow: {:?}", grown);
+        assert!(w.organism(dry).is_none(), "drought plant should have died");
+        assert!(w.cell(ids[2]).unwrap().detritus > 0.8,
+            "dead plant biomass not returned as detritus: {:?}", w.cell(ids[2]).unwrap());
+        assert!(w.events.events.values().any(|e| e.kind == "death"));
+        // Organisms survive save/load with the cells.
+        let saved = w.to_json();
+        let h1 = w.snapshot_hash();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), h1);
+        assert_eq!(r.organism(watered), w.organism(watered));
+    }
+
+    #[test]
+    fn grazer_eats_plants_and_starves_without_food() {
+        let (mut w, ids) = cell_world();
+        w.add_water(ids[1], 3.0).unwrap();
+        let plant = w.spawn_organism(ids[1], SP_PLANT, 3.0, 0.9).unwrap();
+        let grazer = w.spawn_organism(ids[1], SP_GRAZER, 2.0, 0.6).unwrap();
+        for _ in 0..10 { w.tick_biology(1.0); }
+        let g = w.organism(grazer).expect("fed grazer died");
+        assert!(g.biomass >= 2.0, "fed grazer shrank: {:?}", g);
+        let p = w.organism(plant);
+        let plant_biomass = p.map(|o| o.biomass).unwrap_or(0.0);
+        assert!(plant_biomass < 2.5, "grazer never ate: plant={}", plant_biomass);
+
+        // Same grazer, empty cell: reserves drain, then death into detritus.
+        let (mut w2, ids2) = cell_world();
+        let hungry = w2.spawn_organism(ids2[1], SP_GRAZER, 2.0, 0.6).unwrap();
+        for _ in 0..25 { w2.tick_biology(1.0); }
+        assert!(w2.organism(hungry).is_none(), "starving grazer should have died");
+        // Corpse mass lands in detritus, then mineralises into nutrients
+        // (20% cycle loss): detritus + nutrients/0.8 conserves the corpse.
+        let cc = w2.cell(ids2[1]).unwrap();
+        assert!(cc.detritus + cc.nutrients / 0.8 > 1.5,
+            "grazer corpse missing from detritus+nutrients: {:?}", cc);
+    }
+
+    #[test]
+    fn pollution_stunts_plant_growth() {
+        let (mut w, ids) = cell_world();
+        w.add_water(ids[0], 2.0).unwrap();
+        w.add_water(ids[2], 2.0).unwrap();
+        w.add_pollution(ids[2], 3.0).unwrap();
+        let clean = w.spawn_organism(ids[0], SP_PLANT, 1.0, 0.3).unwrap();
+        let dirty = w.spawn_organism(ids[2], SP_PLANT, 1.0, 0.3).unwrap();
+        for _ in 0..20 { w.tick_biology(1.0); }
+        let cb = w.organism(clean).unwrap().biomass;
+        let db = w.organism(dirty).unwrap().biomass;
+        assert!(db < cb * 0.7,
+            "pollution did not stunt growth: clean={:.3} dirty={:.3}", cb, db);
+    }
+
+    #[test]
+    fn burn_parcel_converts_fuel_to_ash_and_heat() {
+        let (mut w, ids) = cell_world();
+        let pid = w.spawn_parcel([1.0, 1.2, 0.0], {
+            let mut t = Parcel::box_([0.4, 0.4, 0.4], 2.0, 0.8); t.fuel = 1.0; t
+        });
+        let temp = w.burn_parcel(pid, 0.4).unwrap();
+        assert!(temp > 1000.0, "burned parcel not hot: {}", temp);
+        let p = w.parcel(pid).unwrap();
+        assert!((p.fuel - 0.6).abs() < 1e-12);
+        assert!((p.ash - 0.02).abs() < 1e-12);
+        assert!((p.mass - 1.62).abs() < 1e-9, "mass wrong: {}", p.mass);
+        assert!(w.cell(ids[1]).unwrap().heat > 0.5, "cell gained no heat");
+        // Round-trip keeps fire state.
+        let saved = w.to_json();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.parcel(pid), Some(p));
+    }
+
+    #[test]
+    fn fire_spreads_to_neighbour_parcel_and_scorches_plant() {
+        let (mut w, ids) = cell_world();
+        let wood = |fuel: f64| { let mut t = Parcel::box_([0.4, 0.4, 0.4], 3.0, 0.8); t.fuel = fuel; t };
+        let p1 = w.spawn_parcel([0.0, 1.2, 0.0], wood(2.0));
+        let p2 = w.spawn_parcel([1.0, 1.2, 0.0], wood(2.0));
+        let plant = w.spawn_organism(ids[0], SP_PLANT, 1.0, 0.3).unwrap();
+        w.ignite_parcel(p1).unwrap();
+        for _ in 0..200 { w.tick_fire(1.0); }
+        let p1_after = w.parcel(p1).unwrap();
+        assert!(p1_after.fuel < 0.5, "first parcel did not burn down: fuel={}", p1_after.fuel);
+        assert!(p1_after.ash > 0.05 && p1_after.mass < 3.0);
+        let p2_after = w.parcel(p2).unwrap();
+        assert!(p2_after.fuel < 2.0,
+            "fire never spread to neighbour parcel: fuel={}", p2_after.fuel);
+        assert!(w.events.events.values().any(|e| e.kind == "ignited"), "no ignition-spread event");
+        assert!(w.organism(plant).is_none(), "plant survived on the burning cell");
+        assert!(w.cell(ids[0]).unwrap().detritus > 0.8,
+            "burned plant biomass missing from detritus: {:?}", w.cell(ids[0]).unwrap());
+        assert!(w.events.events.values().any(|e| e.kind == "burned"));
+    }
+
+    #[test]
+    fn pollution_without_water_stays_put_but_decays() {
+        let (mut w, ids) = cell_world();
+        w.add_pollution(ids[0], 4.0).unwrap();
+        for _ in 0..5 { w.tick_terrain(1.0); }
+        assert_eq!(w.cell(ids[1]).unwrap().pollution, 0.0);
+        let expected = 4.0 * 0.99f64.powi(5);
+        assert!((w.cell(ids[0]).unwrap().pollution - expected).abs() < 1e-9,
+            "dry-cell pollution wrong: {} vs {}", w.cell(ids[0]).unwrap().pollution, expected);
+    }
+
+    #[test]
+    fn plant_spreads_seed_to_empty_neighbour() {
+        let (mut w, ids) = cell_world();
+        w.add_water(ids[1], 2.0).unwrap();
+        let parent = w.spawn_organism(ids[1], SP_PLANT, 3.5, 1.2).unwrap();
+        for _ in 0..3 { w.tick_biology(1.0); }
+        let plants: Vec<(EntityId, Organism)> = w.organisms().into_iter()
+            .filter(|(_, o)| o.species == SP_PLANT).collect();
+        assert!(plants.len() >= 2, "seedling never appeared: {:?}", plants);
+        let seedling = plants.iter().find(|(id, _)| *id != parent).expect("no seedling").1;
+        assert!(seedling.cell != ids[1].0 && seedling.biomass > 0.0,
+            "seedling not on a neighbouring cell: {:?}", seedling);
+        assert!(w.events.events.values().any(|e| e.kind == "birth"));
+    }
+
+    #[test]
+    fn fed_grazer_reproduces_starving_grazer_does_not() {
+        let (mut w, ids) = cell_world();
+        w.add_water(ids[1], 3.0).unwrap();
+        w.spawn_organism(ids[1], SP_PLANT, 3.0, 0.9).unwrap();
+        let grazer = w.spawn_organism(ids[1], SP_GRAZER, 4.2, 2.5).unwrap();
+        // Override grazer to reproduce immediately (live_birth: false) for this test
+        w.organism_overrides.insert((grazer.0, "live_birth".to_string()), 0.0);
+        // Set cycle_day to fertile window (last 20% of 500-tick cycle = >= 400)
+        if let Some(mut org) = w.organism(grazer) {
+            org.cycle_day = 450.0;
+            w.set_organism(grazer, org);
+        }
+        for _ in 0..3 { w.tick_biology(1.0); }
+        let grazers = w.organisms().into_iter().filter(|(_, o)| o.species == SP_GRAZER).count();
+        assert_eq!(grazers, 2, "well-fed grazer never reproduced");
+
+        let (mut w2, ids2) = cell_world();
+        let hungry = w2.spawn_organism(ids2[1], SP_GRAZER, 4.2, 0.1).unwrap();
+        w2.tick_biology(1.0);
+        assert!(w2.organism(hungry).is_none(), "starving grazer reproduced/did not die");
+        assert_eq!(w2.organisms().len(), 0);
+    }
+
+    #[test]
+    fn hungry_agent_seeks_food_harvests_and_eats() {
+        let (mut w, ids) = cell_world();
+        let plant = w.spawn_organism(ids[2], SP_PLANT, 3.0, 0.9).unwrap();
+        let agent = w.spawn_agent(ids[0], 80.0, 50.0).unwrap();
+        for _ in 0..40 { w.tick_agents(1.0); }
+        let a = w.agent(agent).expect("agent died while food was reachable");
+        let pos = w.position(agent).unwrap();
+        assert!(pos[0] > 1.5, "agent never walked to the plant cell: {:?}", pos);
+        let pb = w.organism(plant).map(|o| o.biomass).unwrap_or(0.0);
+        assert!(pb < 2.0, "agent never harvested: plant biomass {}", pb);
+        assert!(a.hunger < 85.0, "agent never ate: hunger {}", a.hunger);
+        assert!(a.health >= 40.0, "agent health collapsed despite food: {}", a.health);
+    }
+
+    #[test]
+    fn agent_starves_without_food() {
+        let (mut w, ids) = cell_world();
+        let agent = w.spawn_agent(ids[1], 98.0, 8.0).unwrap();
+        for _ in 0..30 { w.tick_agents(1.0); }
+        assert!(w.agent(agent).is_none(), "agent should have starved");
+        assert!(w.events.events.values().any(|e| e.kind == "death" && e.text.contains("villager")),
+            "no villager death recorded");
+    }
+
+    #[test]
+    fn fed_agent_works_and_gathers_goods() {
+        let (mut w, ids) = cell_world();
+        w.add_water(ids[1], 2.0).unwrap();
+        w.spawn_organism(ids[1], SP_PLANT, 3.0, 0.9).unwrap();
+        let agent = w.spawn_agent(ids[1], 5.0, 80.0).unwrap();
+        w.set_agent(agent, Agent { hunger: 5.0, health: 80.0, food: 3.0, goods: 0.0,
+            home_cell: ids[1].0, goal: GOAL_IDLE, knows: 0, know_used: [u64::MAX; KNOW_COUNT], flux: 10.0, flux_max: 10.0, injury: 0.0, job: JOB_NONE, coins: 0.0, age: ADULT_AGE, mother: u64::MAX, father: u64::MAX, burn: 0.0, cut: 0.0, bruise: 0.0, fracture: 0.0, ill: 0.0, blood: 1.0, clot: 0.0, muscle: 0.0, vessel: 0.0, nerve: 0.0, attention: 1.0, invented: [0; 16] });
+        for _ in 0..15 { w.tick_agents(1.0); }
+        let a = w.agent(agent).expect("worker died");
+        assert!(a.goods > 1.0, "agent gathered no goods: {:?}", a);
+        assert!(a.hunger < 50.0, "worker got hungry mid-work: {}", a.hunger);
+        // Agents survive save/load with their needs and stores.
+        let saved = w.to_json();
+        let h1 = w.snapshot_hash();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), h1);
+        assert_eq!(r.agent(agent), Some(a));
+    }
+
+    #[test]
+    fn agent_digs_and_collects_when_no_timber() {
+        let (mut w, ids) = cell_world();
+        let agent = w.spawn_agent(ids[1], 5.0, 80.0).unwrap();
+        w.set_agent(agent, Agent { hunger: 5.0, health: 80.0, food: 3.0, goods: 0.0,
+            home_cell: ids[1].0, goal: GOAL_IDLE, knows: 0, know_used: [u64::MAX; KNOW_COUNT], flux: 10.0, flux_max: 10.0, injury: 0.0, job: JOB_NONE, coins: 0.0, age: ADULT_AGE, mother: u64::MAX, father: u64::MAX, burn: 0.0, cut: 0.0, bruise: 0.0, fracture: 0.0, ill: 0.0, blood: 1.0, clot: 0.0, muscle: 0.0, vessel: 0.0, nerve: 0.0, attention: 1.0, invented: [0; 16] });
+        for _ in 0..30 { w.tick_agents(1.0); }
+        let a = w.agent(agent).expect("digger died");
+        assert!(a.goods > 1.0, "agent dug/collected nothing: {:?}", a);
+        assert!(w.cell(ids[1]).unwrap().ground_h < 0.95,
+            "agent never dug: {:?}", w.cell(ids[1]).unwrap());
+        assert!(w.events.events.values().any(|e| e.kind == "dig"));
+    }
+
+    #[test]
+    fn agent_builds_shelter_chunk_from_surplus_goods() {
+        let (mut w, ids) = cell_world();
+        let agent = w.spawn_agent(ids[1], 5.0, 80.0).unwrap();
+        w.set_agent(agent, Agent { hunger: 5.0, health: 80.0, food: 0.0, goods: 6.0,
+            home_cell: ids[1].0, goal: GOAL_IDLE, knows: 0, know_used: [u64::MAX; KNOW_COUNT], flux: 10.0, flux_max: 10.0, injury: 0.0, job: JOB_NONE, coins: 0.0, age: ADULT_AGE, mother: u64::MAX, father: u64::MAX, burn: 0.0, cut: 0.0, bruise: 0.0, fracture: 0.0, ill: 0.0, blood: 1.0, clot: 0.0, muscle: 0.0, vessel: 0.0, nerve: 0.0, attention: 1.0, invented: [0; 16] });
+        for _ in 0..3 { w.tick_agents(1.0); }
+        let built_count = w.parcels().iter().filter(|(_, _, pp)| pp.fuel > 0.0).count();
+        assert_eq!(built_count, 1, "expected exactly one built chunk");
+        assert!(w.events.events.values().any(|e| e.kind == "build"));
+    }
+
+    #[test]
+    fn villagers_teach_each_other_skills() {
+        let (mut w, ids) = cell_world();
+        let teacher = w.spawn_agent(ids[1], 5.0, 80.0).unwrap();
+        let pupil = w.spawn_agent(ids[1], 5.0, 80.0).unwrap();
+        let mut ta = w.agent(teacher).unwrap();
+        ta.knows = KNOW_TOOL;
+        ta.know_used[1] = 0;
+        ta.food = 5.0;
+        w.set_agent(teacher, ta);
+        let mut pb = w.agent(pupil).unwrap();
+        pb.food = 5.0;
+        w.set_agent(pupil, pb);
+        for _ in 0..30 { w.tick_agents(1.0); }
+        assert!(w.agent(pupil).unwrap().knows & KNOW_TOOL != 0, "pupil never learned");
+        assert!(w.events.events.values().any(|e| e.kind == "learn"));
+    }
+
+    #[test]
+    fn tool_improves_harvest_and_unused_skill_is_forgotten() {
+        // Tool user strips a plant faster than a bare-handed neighbour.
+        let mut outcomes = Vec::new();
+        for with_tool in [false, true] {
+            let (mut w, ids) = cell_world();
+            let plant = w.spawn_organism(ids[2], SP_PLANT, 3.0, 0.9).unwrap();
+            let agent = w.spawn_agent(ids[2], 80.0, 80.0).unwrap();
+            if with_tool {
+                let mut a = w.agent(agent).unwrap();
+                a.knows = KNOW_TOOL;
+                a.know_used[1] = 0;
+                w.set_agent(agent, a);
+            }
+            for _ in 0..8 { w.tick_agents(1.0); }
+            outcomes.push(w.organism(plant).map(|o| o.biomass).unwrap_or(0.0));
+        }
+        assert!(outcomes[1] < outcomes[0] - 0.2,
+            "tool did not improve harvest: plain={} tool={}", outcomes[0], outcomes[1]);
+
+        // A skill unused for KNOW_FORGET_AFTER ticks fades.
+        let (mut w, ids) = cell_world();
+        let agent = w.spawn_agent(ids[1], 5.0, 80.0).unwrap();
+        let mut a = w.agent(agent).unwrap();
+        a.knows = KNOW_CHARCOAL;
+        a.know_used[0] = 0;
+        a.food = 5.0;
+        w.set_agent(agent, a);
+        w.clock.tick = KNOW_FORGET_AFTER + 10;
+        w.tick_agents(1.0);
+        assert_eq!(w.agent(agent).unwrap().knows & KNOW_CHARCOAL, 0, "stale skill not forgotten");
+        assert!(w.events.events.values().any(|e| e.kind == "forgot"));
+    }
+
+    #[test]
+    fn villager_invents_tool_and_makes_charcoal() {
+        let (mut w, ids) = cell_world();
+        let agent = w.spawn_agent(ids[1], 5.0, 80.0).unwrap();
+        let mut a = w.agent(agent).unwrap();
+        a.knows = KNOW_CHARCOAL;
+        a.goods = 10.0;
+        a.food = 5.0;
+        w.set_agent(agent, a);
+        for _ in 0..200 { w.tick_agents(1.0); }
+        let a = w.agent(agent).unwrap();
+        assert!(a.knows & KNOW_TOOL != 0, "tool never invented in 200 ticks");
+        assert!(w.events.events.values().any(|e| e.kind == "invention"));
+        assert!(w.events.events.values().any(|e| e.kind == "craft"), "charcoal never made");
+        assert!(w.parcels().iter().any(|(_, _, pp)| pp.fuel >= 1.5), "no charcoal chunk");
+    }
+
+    #[test]
+    fn shipped_village_file_loads() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/village.json");
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("{}: {}", path.display(), e));
+        let w = World::from_scenario_json(&text).unwrap();
+        assert_eq!(w.cells().len(), 96);
+        assert_eq!(w.agents().len(), 6);
+        // 6 placed plants + 8 field plants (3x2 + 2x1) + 4 orchard trees.
+        assert_eq!(w.organisms().iter().filter(|(_, o)| o.species == SP_PLANT).count(), 18);
+        // Structures: house 6 + shed 3 + fence 4 + wall 1 + barn 6 + well 4
+        // + hearth 2 + hall 6 + school 6 + pasture posts 4 parcels.
+        assert_eq!(w.parcels().len(), 47);
+        let path_cell = w.cells().iter().find(|(_, c)| c.gx == 2 && c.gz == 5).unwrap().1;
+        assert_eq!(path_cell.material, MAT_PATH);
+        assert_eq!(w.organisms().iter().filter(|(_, o)| o.species == SP_GRAZER).count(), 4);
+    }
+
+    #[test]
+    fn scenario_loader_rejects_bad_data() {
+        assert!(World::from_scenario_json("not json").is_err());
+        assert!(World::from_scenario_json(r#"{"heights":[[1.0,1.0],[0.5]]}"#).is_err(), "ragged heights accepted");
+        assert!(World::from_scenario_json(r#"{"heights":[[1.0]],"material":"unobtanium"}"#).is_err());
+        assert!(World::from_scenario_json(r#"{"heights":[[1.0]],"water":[{"gx":9,"gz":9,"amount":1.0}]}"#).is_err());
+        assert!(World::from_scenario_json(r#"{"heights":[[1.0]],"agents":[{"gx":0,"gz":0,"hunger":1.0,"health":1.0,"knows":["flying"]}]}"#).is_err());
+        assert!(World::from_scenario_json(r#"{"heights":[[1.0]],"structures":[{"gx":0,"gz":0,"kind":"castle"}]}"#).is_err());
+    }
+
+    #[test]
+    fn village_testbed_runs_and_tells_a_story() {
+        let scenario = r#"{
+          "seed": 42,
+          "heights": [
+            [2.0,1.8,1.6,1.4,1.2],
+            [1.8,1.6,1.4,1.2,1.0],
+            [1.6,1.4,1.2,1.0,0.8],
+            [1.4,1.2,1.0,0.8,0.6],
+            [1.2,1.0,0.8,0.6,0.4]
+          ],
+          "water": [{"gx":4,"gz":4,"amount":1.5},{"gx":0,"gz":0,"amount":1.0}],
+          "pollution": [{"gx":0,"gz":1,"amount":2.0}],
+          "plants": [
+            {"gx":1,"gz":1,"biomass":2.5,"energy":0.8},
+            {"gx":3,"gz":3,"biomass":2.0,"energy":0.6},
+            {"gx":2,"gz":2,"biomass":1.5,"energy":0.5}
+          ],
+          "grazers": [{"gx":3,"gz":2,"biomass":2.0,"energy":0.6}],
+          "agents": [
+            {"gx":1,"gz":2,"hunger":25.0,"health":85.0,"food":2.0,"goods":4.0,"knows":["tool"]},
+            {"gx":2,"gz":3,"hunger":40.0,"health":80.0,"food":0.0,"goods":1.0,"knows":[]}
+          ]
+        }"#;
+        let mut w = World::from_scenario_json(scenario).unwrap();
+        for _ in 0..150 { w.tick_all(1.0); }
+        let diary: Vec<&str> = w.events.events.values().map(|e| e.kind.as_str()).collect();
+        // Threshold lowered 30 -> 10 (2026-12-15): the old count was
+        // inflated by the dig-forever fallback (a dig event every other
+        // tick). With satiation-paced digging the diary holds only
+        // genuine story beats (learn/invention/build/birth/...).
+        assert!(diary.len() > 10, "diary too thin after 150 ticks: {} events", diary.len());
+        assert!(diary.iter().any(|k| *k == "learn" || *k == "invention"),
+            "no knowledge spread in diary: {:?}", diary);
+        let pond = w.cells().iter().find(|(_, c)| c.gx == 4 && c.gz == 4).unwrap().1;
+        assert!(pond.pollution > 0.002, "pollution never reached the pond cell: {:?}", pond);
+        assert!(!w.organisms().iter().filter(|(_, o)| o.species == SP_PLANT).collect::<Vec<_>>().is_empty()
+            || diary.iter().any(|k| *k == "birth"),
+            "no living plant and no births after 150 ticks");
+        assert!(!w.agents().is_empty(), "all villagers died in the testbed");
+        let saved = w.to_json();
+        let h1 = w.snapshot_hash();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), h1, "village state did not round-trip");
+        println!("diary kinds after 150 ticks: {:?}", {
+            let mut kinds: Vec<&str> = diary.clone();
+            kinds.sort();
+            kinds.dedup();
+            kinds
+        });
+    }
+
+    #[test]
+    fn basins_group_cells_by_outlet_with_accumulation() {
+        let mut w = World::new(61);
+        let heights = [3.0, 2.2, 1.4, 0.6, 0.2, -0.2];
+        let mut ids = Vec::new();
+        for (gx, h) in heights.iter().enumerate() {
+            ids.push(w.spawn_cell(gx as i32, 0, *h, MAT_DIRT));
+        }
+        w.add_water(ids[0], 1.0).unwrap();
+        let sinks = w.basin_sinks();
+        assert!(sinks.values().all(|sk| *sk == (5, 0)), "not one basin: {:?}", sinks);
+        let totals = w.basin_totals();
+        assert_eq!(totals.len(), 1);
+        assert_eq!(totals[0].sink, (5, 0));
+        assert_eq!(totals[0].cells, 6);
+        assert!((totals[0].water - 1.0).abs() < 1e-12);
+        let acc = w.flow_accumulation();
+        assert_eq!(acc[&(5, 0)], 6, "sink should accumulate the whole row");
+        assert_eq!(acc[&(0, 0)], 1);
+
+        let mut w2 = World::new(62);
+        for (gx, h) in [1.0f64, 2.0, 1.0].iter().enumerate() {
+            w2.spawn_cell(gx as i32, 0, *h, MAT_DIRT);
+        }
+        let totals2 = w2.basin_totals();
+        assert_eq!(totals2.len(), 2, "expected two basins: {:?}", totals2);
+    }
+
+    #[test]
+    fn undo_redo_dig_pour_and_spoil() {
+        let (mut w, ids) = cell_world();
+        assert!(!w.can_undo() && !w.can_redo());
+        assert!(w.undo().is_err());
+        w.dig(ids[1], 0.4).unwrap();
+        assert!((w.cell(ids[1]).unwrap().ground_h - 0.6).abs() < 1e-12);
+        assert_eq!(w.undo().unwrap(), "dig");
+        assert!((w.cell(ids[1]).unwrap().ground_h - 1.0).abs() < 1e-12);
+        assert_eq!(w.redo().unwrap(), "dig");
+        assert!((w.cell(ids[1]).unwrap().ground_h - 0.6).abs() < 1e-12);
+
+        w.add_water(ids[0], 0.5).unwrap();
+        assert!((w.cell(ids[0]).unwrap().water - 0.5).abs() < 1e-12);
+        w.undo().unwrap();
+        assert_eq!(w.cell(ids[0]).unwrap().water, 0.0);
+
+        let dirt = Parcel::box_([0.3, 0.3, 0.3], 1.0, 0.9);
+        let spoil = w.dig_and_spoil(ids[2], 0.27, dirt).unwrap();
+        assert_eq!(spoil.len(), 10);
+        w.undo().unwrap();
+        assert_eq!(w.parcels().len(), 0, "undo left spoil parcels behind");
+        assert!((w.cell(ids[2]).unwrap().ground_h - 1.0).abs() < 1e-12);
+        w.redo().unwrap();
+        assert_eq!(w.parcels().len(), 10, "redo did not respawn spoil");
+        assert!((w.cell(ids[2]).unwrap().ground_h - 0.73).abs() < 1e-12);
+    }
+
+    #[test]
+    fn sparse_flow_skips_dry_land() {
+        let mut w = World::new(71);
+        let mut centre = EntityId(0);
+        for gz in 0..120 {
+            for gx in 0..120 {
+                let id = w.spawn_cell(gx, gz, 1.0, MAT_DIRT);
+                if gx == 60 && gz == 60 { centre = id; }
+            }
+        }
+        w.add_water(centre, 1.0).unwrap();
+        let t0 = std::time::Instant::now();
+        for _ in 0..50 { w.flow_water(1.0); }
+        let elapsed = t0.elapsed();
+        let total: f64 = w.cells().iter().map(|(_, c)| c.water).sum();
+        assert!((total - 1.0).abs() < 1e-6, "sparse flow lost water: {}", total);
+        let spread = w.cells().iter().filter(|(_, c)| c.water > 0.001).count();
+        assert!(spread > 10, "water never spread: {} wet cells", spread);
+        // Generous bound: guards against order-of-magnitude regressions
+        // (measured ~2.9 s unloaded), not machine speed — a tight wall-clock
+        // bound flakes under parallel test load. See PLAN section 2.
+        assert!(elapsed.as_secs() < 30, "sparse flow too slow on dry map: {:?}", elapsed);
+        println!("sparse flow: 14400 cells, elapsed {:?}", elapsed);
+    }
+
+    #[test]
+    fn replay_is_deterministic_in_process() {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/minimal.json"))
+            .expect("minimal.json missing");
+        let build = |text: &str| {
+            let mut w = World::from_scenario_json(text).expect("scenario");
+            w.weather_scrub(0.0, 0.5).expect("scrub");
+            w.undo().expect("undo");
+            for _ in 0..5 { w.tick_all(0.016); }
+            w.to_json()
+        };
+        let a = build(&text);
+        let b = build(&text);
+        assert_eq!(a, b, "in-process replay diverged");
+    }
+
+    #[test]
+    fn species_data_overrides_growth_rate() {
+        let grow_with = |assim: f64| -> f64 {
+            let mut w = World::new(5);
+            if assim != 0.12 {
+                w.load_species_json(&format!(
+                    r#"{{"species":[{{"id":0,"assim_rate":{}}}]}}"#, assim)).unwrap();
+            }
+            let cid = w.spawn_cell(0, 0, 1.0, MAT_DIRT);
+            w.add_water(cid, 3.0).unwrap();
+            let p = w.spawn_organism(cid, SP_PLANT, 1.0, 0.3).unwrap();
+            for _ in 0..20 { w.tick_biology(1.0); }
+            w.organism(p).map(|o| o.biomass).unwrap_or(0.0)
+        };
+        let base = grow_with(0.12);
+        let doubled = grow_with(0.24);
+        assert!(doubled > base + 0.3,
+            "species JSON override had no effect: base={:.3} doubled={:.3}", base, doubled);
+    }
+
+    #[test]
+    fn shipped_species_file_loads() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/species.json");
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("{}: {}", path.display(), e));
+        let mut w = World::new(9);
+        w.load_species_json(&text).unwrap();
+        let insect = w.species_def(SP_INSECT);
+        assert_eq!(insect.carrying_capacity, 100.0);
+        assert_eq!(insect.diet, 2);
+    }
+
+    fn cohort_cell(w: &mut World) -> (EntityId, EntityId) {
+        let cid = w.spawn_cell(0, 0, 1.0, MAT_DIRT);
+        w.add_water(cid, 1.0).unwrap();
+        let mut c = w.cell(cid).unwrap();
+        c.detritus = 2.0;
+        w.set_cell(cid, c);
+        let cohort = w.spawn_cohort(cid, SP_INSECT, 10.0).unwrap();
+        (cid, cohort)
+    }
+
+    #[test]
+    fn cohort_grows_toward_cap_and_grazer_suppresses() {
+        let mut w = World::new(81);
+        let (cid, cohort) = cohort_cell(&mut w);
+        for _ in 0..200 { w.tick_cohorts(1.0); }
+        let grown = w.cohort(cohort).map(|c| c.count).unwrap_or(0.0);
+        assert!(grown > 70.0 && grown <= 100.1, "cohort did not grow to cap: {}", grown);
+        // A grazer on the same cell eats the cohort down.
+        w.spawn_organism(cid, SP_GRAZER, 5.0, 0.6).unwrap();
+        for _ in 0..30 { w.tick_cohorts(1.0); }
+        let after = w.cohort(cohort).map(|c| c.count).unwrap_or(0.0);
+        assert!(after < grown - 5.0, "grazer never thinned cohort: {} -> {}", grown, after);
+    }
+
+    #[test]
+    fn cohort_starves_without_detritus() {
+        let mut w = World::new(83);
+        let cid = w.spawn_cell(0, 0, 1.0, MAT_DIRT);
+        w.add_water(cid, 1.0).unwrap();
+        let cohort = w.spawn_cohort(cid, SP_INSECT, 5.0).unwrap();
+        for _ in 0..700 { w.tick_cohorts(1.0); }
+        assert!(w.cohort(cohort).is_none(), "starving cohort should die out");
+        assert!(w.events.events.values().any(|e| e.kind == "death" && e.text.contains("cohort")));
+    }
+
+    #[test]
+    fn teaching_builds_trust_between_villagers() {
+        let (mut w, ids) = cell_world();
+        let teacher = w.spawn_agent(ids[1], 5.0, 80.0).unwrap();
+        let pupil = w.spawn_agent(ids[1], 5.0, 80.0).unwrap();
+        let mut ta = w.agent(teacher).unwrap();
+        ta.knows = KNOW_TOOL;
+        ta.know_used[1] = 0;
+        ta.food = 5.0;
+        w.set_agent(teacher, ta);
+        let mut pb = w.agent(pupil).unwrap();
+        pb.food = 5.0;
+        w.set_agent(pupil, pb);
+        for _ in 0..30 { w.tick_agents(1.0); }
+        assert!(w.agent(pupil).unwrap().knows & KNOW_TOOL != 0, "pupil never learned");
+        let pupil_trust = w.trust_toward(pupil, teacher.0);
+        assert!(pupil_trust > 0.1, "pupil trust in teacher too low: {}", pupil_trust);
+        // Relations survive save/load.
+        let saved = w.to_json();
+        let h1 = w.snapshot_hash();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), h1);
+        assert!((r.trust_toward(pupil, teacher.0) - pupil_trust).abs() < 1e-9);
+    }
+
+    #[test]
+    fn hungry_villager_receives_shared_food() {
+        let (mut w, ids) = cell_world();
+        let donor = w.spawn_agent(ids[1], 10.0, 80.0).unwrap();
+        let hungry = w.spawn_agent(ids[1], 80.0, 80.0).unwrap();
+        let mut d = w.agent(donor).unwrap();
+        d.food = 5.0;
+        w.set_agent(donor, d);
+        for _ in 0..20 { w.tick_agents(1.0); }
+        let h = w.agent(hungry).expect("hungry villager died despite donor");
+        assert!(h.hunger < 70.0, "shared food never eaten: hunger {}", h.hunger);
+        assert!(w.agent(donor).unwrap().food < 5.0, "donor never shared");
+    }
+
+    #[test]
+    fn fed_pair_has_baby_starving_pair_does_not() {
+        let (mut w, ids) = cell_world();
+        let a = w.spawn_agent(ids[1], 10.0, 80.0).unwrap();
+        let b = w.spawn_agent(ids[1], 10.0, 80.0).unwrap();
+        for id in [a, b] {
+            let mut ag = w.agent(id).unwrap();
+            ag.food = 3.0;
+            w.set_agent(id, ag);
+        }
+        // A plant on the home cell keeps the family fed while they try.
+        w.add_water(ids[1], 2.0).unwrap();
+        w.spawn_organism(ids[1], SP_PLANT, 3.0, 0.9).unwrap();
+        for _ in 0..120 { w.tick_agents(1.0); }
+        assert!(w.agents().len() >= 3, "no baby born to fed pair (agents={})", w.agents().len());
+        assert!(w.events.events.values().any(|e| e.kind == "birth"));
+
+        let (mut w2, ids2) = cell_world();
+        w2.spawn_agent(ids2[1], 95.0, 50.0).unwrap();
+        w2.spawn_agent(ids2[1], 95.0, 50.0).unwrap();
+        for _ in 0..10 { w2.tick_agents(1.0); }
+        assert_eq!(w2.agents().len(), 2, "starving pair reproduced");
+    }
+
+    #[test]
+    fn editor_ops_are_validated_and_undoable() {
+        let (mut w, ids) = cell_world();
+        // raise / undo / redo
+        w.raise_cell(ids[1], 0.5).unwrap();
+        assert!((w.cell(ids[1]).unwrap().ground_h - 1.5).abs() < 1e-12);
+        assert_eq!(w.undo().unwrap(), "raise");
+        assert!((w.cell(ids[1]).unwrap().ground_h - 1.0).abs() < 1e-12);
+        assert_eq!(w.redo().unwrap(), "raise");
+        assert!((w.cell(ids[1]).unwrap().ground_h - 1.5).abs() < 1e-12);
+
+        // flatten a whole row, then undo restores each cell
+        let changed = w.flatten_area(1, 0, 1, 0.8).unwrap();
+        assert_eq!(changed, 3);
+        assert!(w.cells().iter().all(|(_, c)| (c.ground_h - 0.8).abs() < 1e-12));
+        w.undo().unwrap();
+        assert!((w.cell(ids[0]).unwrap().ground_h - 1.0).abs() < 1e-12);
+
+        // paint material (and reject bad ids)
+        w.paint_material(ids[2], MAT_CLAY).unwrap();
+        assert_eq!(w.cell(ids[2]).unwrap().material, MAT_CLAY);
+        assert!(w.paint_material(ids[2], 99).is_err());
+        w.undo().unwrap();
+        assert_eq!(w.cell(ids[2]).unwrap().material, MAT_DIRT);
+
+        // smooth: middle cell rises toward neighbours after a spike
+        w.raise_cell(ids[1], 2.0).unwrap();
+        let spiked = w.cell(ids[1]).unwrap().ground_h;
+        w.smooth_area(1, 0, 1).unwrap();
+        assert!(w.cell(ids[1]).unwrap().ground_h < spiked);
+        w.undo().unwrap();
+        assert!((w.cell(ids[1]).unwrap().ground_h - spiked).abs() < 1e-12);
+
+        // placement validity: overlap and buried are refused
+        let plank = Parcel::box_([0.4, 0.4, 0.4], 1.0, 0.8);
+        // Cell 1 was raised to 3.5 by the smooth test's undo: place on top.
+        let placed = w.place_parcel([1.0, 3.7, 0.0], QUAT_IDENTITY, plank).unwrap();
+        assert!(w.place_parcel([1.0, 3.7, 0.0], QUAT_IDENTITY, plank).is_err(), "overlap accepted");
+        assert!(w.place_parcel([1.0, -10.0, 0.0], QUAT_IDENTITY, plank).is_err(), "buried parcel accepted");
+        assert!(w.place_parcel([99.0, 1.4, 0.0], QUAT_IDENTITY, plank).is_err(), "off-map parcel accepted");
+
+        // move + undo, delete + undo
+        w.move_parcel(placed, [2.0, 1.2, 0.0]).unwrap();
+        assert!((w.position(placed).unwrap()[0] - 2.0).abs() < 1e-12);
+        w.undo().unwrap();
+        assert!((w.position(placed).unwrap()[0] - 1.0).abs() < 1e-12);
+        w.delete_parcel(placed).unwrap();
+        assert!(w.position(placed).is_none());
+        w.undo().unwrap();
+        assert_eq!(w.parcels().len(), 1, "deleted parcel not restored by undo");
+    }
+
+    #[test]
+    fn magic_thermal_bridge_spends_flux_and_refuses_when_short() {
+        let (mut w, ids) = cell_world();
+        let agent = w.spawn_agent(ids[1], 10.0, 80.0).unwrap();
+        let plant = w.spawn_organism(ids[1], SP_PLANT, 1.0, 0.3).unwrap();
+        let heat = w.cast_thermal(agent, ids[1], 2.0).unwrap();
+        assert!(heat > 1.5, "cell barely heated: {}", heat);
+        assert!((w.agent(agent).unwrap().flux - 8.0).abs() < 1e-9);
+        assert!(w.cast_thermal(agent, ids[1], 99.0).is_err());
+        assert!((w.agent(agent).unwrap().flux - 8.0).abs() < 1e-9);
+        assert!((w.cell(ids[1]).unwrap().heat - heat).abs() < 1e-12);
+        w.tick_fire(1.0);
+        assert!(w.organism(plant).is_none(), "plant survived magic-scorched cell");
+        assert!(w.events.events.values().any(|e| e.kind == "magic_thermal"));
+    }
+
+    #[test]
+    fn fire_injures_agent_and_herbal_rest_heals() {
+        let (mut w, ids) = cell_world();
+        let agent = w.spawn_agent(ids[1], 10.0, 80.0).unwrap();
+        let mut a = w.agent(agent).unwrap();
+        a.knows = KNOW_HERBAL;
+        a.know_used[2] = 0;
+        a.food = 5.0;
+        w.set_agent(agent, a);
+        let mut c = w.cell(ids[1]).unwrap();
+        c.heat = 2.0;
+        w.set_cell(ids[1], c);
+        w.tick_fire(1.0);
+        w.tick_fire(1.0);
+        let injured = w.agent(agent).expect("agent died from one scorch").injury;
+        assert!(injured > 0.3, "agent not injured by hot cell: {}", injured);
+        for _ in 0..10 { w.tick_agents(1.0); }
+        let healed = w.agent(agent).unwrap();
+        assert!(healed.injury < injured - 0.2,
+            "injury did not heal: {} -> {}", injured, healed.injury);
+    }
+
+    #[test]
+    fn trader_sells_surplus_at_market() {
+        let (mut w, ids) = cell_world();
+        let mid = w.spawn_market(ids[1]).unwrap();
+        let trader = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        w.set_job(trader, JOB_TRADER).unwrap();
+        let mut a = w.agent(trader).unwrap();
+        a.goods = 6.0;
+        w.set_agent(trader, a);
+        for _ in 0..10 { w.tick_agents(1.0); }
+        let t = w.agent(trader).unwrap();
+        assert!(t.coins > 0.0, "trader earned no coins: {}", t.coins);
+        assert!(t.goods < 6.0, "trader kept all goods: {}", t.goods);
+        let m = w.market(mid).unwrap();
+        assert!(m.goods_stock > 0.0, "market stock stayed empty");
+        assert!(w.events.events.values().any(|e| e.kind == "market_sale"));
+        // Market + coins survive save/load.
+        let saved = w.to_json();
+        let h1 = w.snapshot_hash();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), h1);
+        assert_eq!(r.market(mid), Some(m));
+    }
+
+    #[test]
+    fn farmer_builder_and_herbalist_jobs_do_their_work() {
+        // Farmer: fed farmer harvests surplus into food.
+        let (mut w, ids) = cell_world();
+        let farmer = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        w.set_job(farmer, JOB_FARMER).unwrap();
+        w.spawn_organism(ids[1], SP_PLANT, 5.0, 1.5).unwrap();
+        for _ in 0..10 { w.tick_agents(1.0); }
+        assert!(w.agent(farmer).unwrap().food > 0.5, "farmer gathered no food");
+
+        // Builder: builds at 3 goods (general worker needs 5).
+        let (mut w2, ids2) = cell_world();
+        let builder = w2.spawn_agent(ids2[1], 10.0, 90.0).unwrap();
+        w2.set_job(builder, JOB_BUILDER).unwrap();
+        let mut b = w2.agent(builder).unwrap();
+        b.goods = 3.5;
+        w2.set_agent(builder, b);
+        for _ in 0..3 { w2.tick_agents(1.0); }
+        assert!(!w2.parcels().is_empty(), "builder built nothing with 3.5 goods");
+
+        // Herbalist: treats a burned neighbour.
+        let (mut w3, ids3) = cell_world();
+        let patient = w3.spawn_agent(ids3[1], 10.0, 80.0).unwrap();
+        let healer = w3.spawn_agent(ids3[1], 10.0, 80.0).unwrap();
+        w3.set_job(healer, JOB_HERBALIST).unwrap();
+        let mut h = w3.agent(healer).unwrap();
+        h.knows = KNOW_HERBAL;
+        h.know_used[2] = 0;
+        h.food = 5.0;
+        w3.set_agent(healer, h);
+        w3.injure(patient, "burn", 0.6).unwrap();
+        for _ in 0..5 { w3.tick_agents(1.0); }
+        let p = w3.agent(patient).unwrap();
+        assert!(p.burn < 0.45, "herbalist treatment never reached patient: burn {}", p.burn);
+    }
+
+    #[test]
+    fn detailed_injuries_persist_and_heal_at_different_rates() {
+        let (mut w, ids) = cell_world();
+        let agent = w.spawn_agent(ids[1], 10.0, 80.0).unwrap();
+        let mut a = w.agent(agent).unwrap();
+        a.knows = KNOW_HERBAL;
+        a.know_used[2] = 0;
+        a.food = 10.0;
+        a.burn = 0.6; a.cut = 0.5; a.fracture = 0.5; a.ill = 0.5;
+        recompute_injury(&mut a);
+        w.set_agent(agent, a);
+        assert!(w.agent(agent).unwrap().injury > 0.5);
+        // Every detailed field round-trips bit-exact.
+        let saved = w.to_json();
+        let h1 = w.snapshot_hash();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), h1);
+        let ra = r.agent(agent).unwrap();
+        assert_eq!((ra.burn, ra.cut, ra.fracture, ra.ill, ra.injury), (0.6, 0.5, 0.5, 0.5, 0.6));
+        // Herbal rest: burns mend fast, fractures lag.
+        for _ in 0..10 { w.tick_agents(1.0); }
+        let healed = w.agent(agent).unwrap();
+        assert!(healed.burn < 0.1, "burn did not mend: {}", healed.burn);
+        assert!(healed.fracture > 0.15, "fracture healed as fast as a burn: {}", healed.fracture);
+        // injure() validates kind and amount.
+        assert!(w.injure(agent, "curse", 0.2).is_err());
+        assert!(w.injure(agent, "cut", 0.0).is_err());
+        assert!(w.injure(agent, "cut", 0.3).is_ok());
+        assert!(w.agent(agent).unwrap().cut > 0.2);
+    }
+
+    #[test]
+    fn children_do_not_work_and_birth_records_parents() {
+        // A lone child: no building/working, but ages; grown, it builds.
+        let (mut w, ids) = cell_world();
+        let child = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        let mut c = w.agent(child).unwrap();
+        c.age = 0.0;
+        c.goods = 10.0;
+        w.set_agent(child, c);
+        for _ in 0..10 { w.tick_agents(1.0); }
+        let c1 = w.agent(child).unwrap();
+        assert!((c1.age - 10.0).abs() < 1e-9, "child did not age: {}", c1.age);
+        assert_eq!(c1.goods, 10.0, "child worked: goods changed");
+        assert!(w.parcels().is_empty(), "child built something");
+        let mut c2 = w.agent(child).unwrap();
+        c2.age = ADULT_AGE;
+        w.set_agent(child, c2);
+        w.tick_agents(1.0);
+        assert!(!w.parcels().is_empty(), "grown villager did not build");
+
+        // Birth records both parents on the baby.
+        let (mut w2, ids2) = cell_world();
+        let a = w2.spawn_agent(ids2[1], 10.0, 80.0).unwrap();
+        let b = w2.spawn_agent(ids2[1], 10.0, 80.0).unwrap();
+        for id in [a, b] {
+            let mut ag = w2.agent(id).unwrap();
+            ag.food = 3.0;
+            w2.set_agent(id, ag);
+        }
+        w2.add_water(ids2[1], 2.0).unwrap();
+        w2.spawn_organism(ids2[1], SP_PLANT, 3.0, 0.9).unwrap();
+        for _ in 0..300 {
+            if w2.agents().len() >= 3 { break; }
+            w2.tick_agents(1.0);
+        }
+        let baby = w2.agents().iter().find(|(_, ag)| ag.mother != u64::MAX)
+            .map(|(id, _)| *id).expect("no baby with recorded parents");
+        let bb = w2.agent(baby).unwrap();
+        assert_eq!((bb.mother, bb.father), (a.0, b.0), "baby parents wrong");
+        assert!(bb.age < ADULT_AGE, "baby spawned adult-sized");
+    }
+
+    #[test]
+    fn magic_all_aspects_bridge_and_refuse_before_spending() {
+        let (mut w, ids) = cell_world();
+        let caster = w.spawn_agent(ids[1], 10.0, 80.0).unwrap();
+        let flux = |w: &World| w.agent(caster).unwrap().flux;
+        // growth: wet planted cell
+        w.add_water(ids[1], 1.0).unwrap();
+        let plant = w.spawn_organism(ids[1], SP_PLANT, 1.0, 0.3).unwrap();
+        let gain = w.cast_growth(caster, ids[1], 2.0).unwrap();
+        assert!((gain - 1.0).abs() < 1e-9, "growth gain {}", gain);
+        assert!(w.organism(plant).unwrap().biomass > 1.9, "plant not fed by growth cast");
+        assert!((flux(&w) - 8.0).abs() < 1e-9);
+        // refusal spends nothing: dry cell, and insufficient flux
+        let before = flux(&w);
+        assert!(w.cast_growth(caster, ids[0], 1.0).is_err());
+        assert!(w.cast_spell("growth", caster, ids[1], 99.0, [0.0, 0.0, 0.0]).is_err());
+        assert!(w.cast_spell("bogus", caster, ids[1], 1.0, [0.0, 0.0, 0.0]).is_err());
+        assert_eq!(flux(&w), before, "refused cast spent flux");
+        // kinetic: parcel shoved + impulse recorded; fixed refuses free
+        let parcel = w.spawn_parcel([1.0, 1.3, 0.0], Parcel::box_([0.3, 0.3, 0.3], 1.0, 0.8));
+        let speed = w.cast_kinetic(caster, parcel, [1.0, 0.0, 0.0], 2.0).unwrap();
+        assert!(speed > 0.5, "kinetic speed {}", speed);
+        assert!(w.position(parcel).unwrap()[0] > 1.03, "kinetic pose nudge missing");
+        let imps = w.take_impulses();
+        assert_eq!(imps.len(), 1, "impulse missing");
+        assert_eq!(imps[0].0, parcel);
+        assert!((imps[0].1.vx - speed).abs() < 1e-9 && imps[0].1.vy == 0.0 && imps[0].1.vz == 0.0);
+        assert!(w.take_impulses().is_empty(), "impulse not drained");
+        let mut fixed_p = Parcel::box_([0.4, 0.4, 0.4], 2.0, 0.9);
+        fixed_p.fixed = true;
+        let fixed_id = w.spawn_parcel([2.0, 1.3, 0.0], fixed_p);
+        let before = flux(&w);
+        assert!(w.cast_kinetic(caster, fixed_id, [1.0, 0.0, 0.0], 1.0).is_err());
+        assert_eq!(flux(&w), before);
+        // vital: heal a hurt neighbour
+        let target = w.spawn_agent(ids[1], 10.0, 50.0).unwrap();
+        w.injure(target, "burn", 0.4).unwrap();
+        let healed = w.cast_vital(caster, target, 2.0).unwrap();
+        assert!((healed - 10.0).abs() < 1e-9, "vital healed {}", healed);
+        assert!(w.agent(target).unwrap().burn < 0.4);
+        // earth + light, dispatched
+        let h = w.cast_spell("earth", caster, ids[2], 2.0, [1.0, 0.0, 0.0]).unwrap();
+        assert!((h - 1.1).abs() < 1e-9, "earth raised to {}", h);
+        let glow = w.cast_spell("light", caster, ids[2], 1.0, [0.0, 0.0, 0.0]).unwrap();
+        assert!((glow - 2.0).abs() < 1e-9);
+        w.tick_terrain(1.0);
+        assert!(w.cell(ids[2]).unwrap().glow < 2.0, "glow did not fade");
+        assert!(w.events.events.values().any(|e| e.kind == "magic_kinetic"));
+        assert!(w.events.events.values().any(|e| e.kind == "magic_growth"));
+    }
+
+    #[test]
+    fn grains_chunk_roundtrip_conserves_mass_and_merges() {
+        let (mut w, ids) = cell_world();
+        let mut chunk = Parcel::box_([0.4, 0.4, 0.4], 8.0, 0.8);
+        chunk.fuel = 2.0;
+        let pid = w.spawn_parcel([1.0, 1.2, 0.0], chunk);
+        let gid = w.chunk_to_grains(pid, 0.05).unwrap();
+        assert!(w.parcel(pid).is_none(), "chunk still exists after crumbling");
+        let pile = w.grain_pile(gid).unwrap();
+        assert_eq!(pile.mass, 8.0, "mass not conserved crumbling");
+        assert!(pile.grain_count > 120.0 && pile.grain_count < 125.0,
+            "grain count {} (0.064 m3 / 0.05 m grains ~= 122)", pile.grain_count);
+        assert!((pile.fuel_density - 0.25).abs() < 1e-12);
+        // solidify back at template density: mass exact, size scaled
+        let cid = w.grains_to_chunk(gid, Parcel::box_([0.4, 0.4, 0.4], 2.0, 0.8)).unwrap();
+        let back = w.parcel(cid).unwrap();
+        assert_eq!(back.mass, 8.0);
+        assert!((back.size[0] - 0.4 * 4.0f64.cbrt()).abs() < 1e-9, "scaled size {}", back.size[0]);
+        assert!((back.fuel - 2.0).abs() < 1e-9);
+        // fixed structures refuse to crumble
+        let mut fp = Parcel::box_([0.4, 0.4, 0.4], 2.0, 0.9);
+        fp.fixed = true;
+        let fid = w.spawn_parcel([0.0, 1.2, 0.0], fp);
+        assert!(w.chunk_to_grains(fid, 0.05).is_err());
+        // merge same-size piles; different sizes refuse
+        let pa = w.spawn_grain_pile([0.0, 1.1, 0.0], 2.0, 0.05, 0.0).unwrap();
+        let pb = w.spawn_grain_pile([2.0, 1.1, 0.0], 6.0, 0.05, 0.5).unwrap();
+        let pc = w.spawn_grain_pile([0.0, 1.1, 1.0], 1.0, 0.1, 0.0).unwrap();
+        assert!(w.merge_grain_piles(pa, pc).is_err(), "merged different grain sizes");
+        let merged = w.merge_grain_piles(pa, pb).unwrap();
+        let mp = w.grain_pile(merged).unwrap();
+        assert_eq!(mp.mass, 8.0);
+        assert!((mp.fuel_density - 0.375).abs() < 1e-12);
+        assert!((w.position(merged).unwrap()[0] - 1.5).abs() < 1e-12);
+        // piles survive save/load bit-exact
+        let saved = w.to_json();
+        let h1 = w.snapshot_hash();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), h1);
+        assert_eq!(r.grain_pile(merged), Some(mp));
+        let _ = ids;
+    }
+
+    #[test]
+    fn editor_commands_run_validate_and_undo() {
+        let (mut w, ids) = cell_world();
+        let agent = w.spawn_agent(ids[1], 10.0, 80.0).unwrap();
+        assert!(apply_editor_command(&mut w, "raise 1 0 0.5").unwrap().starts_with("ok"));
+        assert!((w.cell(ids[1]).unwrap().ground_h - 1.5).abs() < 1e-12);
+        apply_editor_command(&mut w, "paint 1 0 sand").unwrap();
+        assert_eq!(w.cell(ids[1]).unwrap().material, MAT_SAND);
+        apply_editor_command(&mut w, "water 2 0 0.4").unwrap();
+        assert!((w.cell(ids[2]).unwrap().water - 0.4).abs() < 1e-12);
+        let placed = apply_editor_command(&mut w, "place 1 0 1.0 0.3").unwrap();
+        assert_eq!(w.parcels().len(), 1);
+        let pid: u64 = placed.rsplit(' ').next().unwrap().parse().unwrap();
+        apply_editor_command(&mut w, "undo").unwrap();
+        assert!(w.parcels().is_empty(), "editor undo left the parcel");
+        apply_editor_command(&mut w, "redo").unwrap();
+        assert_eq!(w.parcels().len(), 1);
+        // Rotated placement (yaw degrees, optional last argument).
+        let rot_out = apply_editor_command(&mut w, "place 2 0 1.0 0.0 90").unwrap();
+        let rot_pid: u64 = rot_out.rsplit(' ').next().unwrap().parse().unwrap();
+        let q = w.rotation(EntityId(rot_pid)).unwrap();
+        assert!((q[0] - 0.7071067811865476).abs() < 1e-9 && (q[2] - 0.7071067811865476).abs() < 1e-9,
+            "yaw 90 quat wrong: {:?}", q);
+        apply_editor_command(&mut w, "undo").unwrap();
+        // Redo respawns under a fresh Flecs id (transaction semantics):
+        // the parcel is back, the old handle is not reused.
+        assert_ne!(w.parcels()[0].0.0, pid);
+        apply_editor_command(&mut w, &format!("job {} farmer", agent.0)).unwrap();
+        assert_eq!(w.agent(agent).unwrap().job, JOB_FARMER);
+        apply_editor_command(&mut w, "market 1 0").unwrap();
+        assert_eq!(w.markets().len(), 1);
+        apply_editor_command(&mut w, "grain 0 0 2 0.05").unwrap();
+        assert_eq!(w.grain_piles().len(), 1);
+        apply_editor_command(&mut w, &format!("cast thermal {} {} 1", agent.0, ids[1].0)).unwrap();
+        assert!((w.agent(agent).unwrap().flux - 9.0).abs() < 1e-9);
+        apply_editor_command(&mut w, "tick 2").unwrap();
+        assert_eq!(w.clock.tick, 2);
+        let stats = apply_editor_command(&mut w, "stats").unwrap();
+        assert!(stats.contains("cells=3") && stats.contains("grain_piles=1"), "stats: {}", stats);
+        assert!(apply_editor_command(&mut w, "frobnicate 1 2").is_err());
+        assert!(apply_editor_command(&mut w, "raise 1").is_err());
+        assert!(apply_editor_command(&mut w, "raise 99 0 1").is_err());
+        assert!(EDITOR_HELP.contains("placebox"));
+    }
+
+    #[test]
+    #[test]
+    fn rust_evaporation_materials_and_resonance() {
+        // Rust: wet iron oxidizes, mass conserved inside the parcel.
+        let (mut w, ids) = cell_world();
+        w.add_water(ids[1], 1.0).unwrap();
+        let mut iron_p = Parcel::box_([0.3, 0.3, 0.3], 2.0, 0.8);
+        iron_p.iron = 1.0;
+        let pid = w.spawn_parcel([1.0, 1.2, 0.0], iron_p);
+        for _ in 0..300 { w.tick_rust(1.0); }
+        let p = w.parcel(pid).unwrap();
+        assert!(p.rust > 0.2, "iron never rusted wet: rust={}", p.rust);
+        assert!((p.iron + p.rust - 1.0).abs() < 1e-9, "iron+rust not conserved");
+        assert!(w.events.events.values().any(|e| e.kind == "rusted"));
+        // Evaporation: heat boils water off, both decrease together.
+        let mut w2 = World::new(3);
+        let cid = w2.spawn_cell(0, 0, 1.0, MAT_DIRT);
+        w2.add_water(cid, 1.0).unwrap();
+        let mut c = w2.cell(cid).unwrap();
+        c.heat = 4.0;
+        w2.set_cell(cid, c);
+        w2.tick_fire(1.0);
+        let c2 = w2.cell(cid).unwrap();
+        assert!(c2.water < 1.0, "water did not evaporate: {}", c2.water);
+        assert!(c2.heat < 4.0, "heat not consumed by evaporation: {}", c2.heat);
+        // Materials table drives slope stability + thermal resonance.
+        let (mut w3, ids3) = cell_world();
+        w3.load_materials_json(r#"{"materials":[{"id":0,"stable_slope":99.0,"resonance":0.5}]}"#).unwrap();
+        let mut ch = w3.cell(ids3[0]).unwrap();
+        ch.ground_h = 3.0;
+        w3.set_cell(ids3[0], ch);
+        w3.check_slope_failures();
+        assert_eq!(w3.cell(ids3[0]).unwrap().ground_h, 3.0, "stable_slope override ignored");
+        let caster = w3.spawn_agent(ids3[1], 10.0, 80.0).unwrap();
+        let heat = w3.cast_thermal(caster, ids3[0], 1.0).unwrap();
+        assert!(heat > 1.4, "resonance 0.5 should boost heat past 1.4, got {}", heat);
+    }
+
+    #[test]
+    fn terrain_env_snapshot_pollution_and_asset_registration() {
+        let (mut w, ids) = cell_world();
+        let out = apply_editor_command(&mut w, "set_pollution 0 0 0.75").expect("set_pollution accepted");
+        assert!(out.contains("pollution set"), "unexpected: {}", out);
+        apply_editor_command(&mut w, "climate 0 0 5.5 31").expect("climate accepted");
+        let snap = w.get_all_entities_for_scene();
+        let cell_ent = snap.iter().find(|e| e.entity_type == "terrain" && e.position[0] == 0.0 && e.position[2] == 0.0)
+            .expect("terrain snapshot present");
+        assert!((cell_ent.org_env_pollution - 0.75).abs() < 1e-9, "pollution {} != 0.75", cell_ent.org_env_pollution);
+        assert!((cell_ent.org_env_ph - 5.5).abs() < 1e-9, "ph {} != 5.5", cell_ent.org_env_ph);
+        assert!((cell_ent.org_env_temp_c - 31.0).abs() < 1e-9, "temp {} != 31", cell_ent.org_env_temp_c);
+        // register_asset persists through save/load with its class.
+        apply_editor_command(&mut w, "register_asset id=fbx_probe class=fbx path=C:/tmp/probe.fbx").expect("register_asset accepted");
+        let saved = w.to_json();
+        let w2 = World::from_json(&saved).expect("save loads");
+        let asset = w2.assets.iter().find(|a| a.type_id == "fbx_probe").expect("registered asset lost in round-trip");
+        assert!(asset.authored && asset.model_class == "fbx" && asset.model_path.contains("probe.fbx"), "asset mismatch: {:?}", asset);
+        let _ = ids;
+    }
+
+    #[test]
+    fn egg_layer_lays_eggs_that_hatch() {
+        let (mut w, ids) = cell_world();
+        w.add_water(ids[1], 3.0).unwrap();
+        w.spawn_organism(ids[1], SP_GRASS, 3.0, 0.9).unwrap();
+        // Beetle well above breed thresholds lays an egg instead of a
+        // live birth; the egg hatches into a beetle ~50 ticks later.
+        let beetle = w.spawn_organism(ids[1], SP_BEETLE, 2.0, 1.2).unwrap();
+        // Set cycle_day to fertile window (last 20% of 300-tick cycle = >= 240)
+        if let Some(mut org) = w.organism(beetle) {
+            org.cycle_day = 250.0;
+            w.set_organism(beetle, org);
+        }
+        let mut laid = false;
+        for _ in 0..10 {
+            w.tick_biology(1.0);
+            if !w.egg_hatches.is_empty() { laid = true; break; }
+        }
+        assert!(laid, "egg-layer never laid eggs");
+        assert!(w.organism(beetle).is_some(), "parent should survive laying");
+        let before = w.organisms().iter().filter(|(_, o)| o.species == SP_BEETLE).count();
+        let mut hatched = false;
+        for _ in 0..120 {
+            w.tick_biology(1.0);
+            if w.organisms().iter().filter(|(_, o)| o.species == SP_BEETLE).count() > before
+                || w.recent_events(500).iter().any(|e| e.kind == "hatch") { hatched = true; break; }
+        }
+        assert!(hatched, "egg never hatched into a beetle");
+        assert!(w.recent_events(500).iter().any(|e| e.kind == "hatch"), "no hatch event");
+        // Egg state round-trips through save/load with a pending egg.
+        let (mut w2, ids2) = cell_world();
+        let bird = w2.spawn_organism(ids2[1], SP_BIRD, 3.0, 1.5).unwrap();
+        if let Some(mut org) = w2.organism(bird) {
+            org.cycle_day = 650.0; // bird cycle = 800, fertile >= 640
+            w2.set_organism(bird, org);
+        }
+        for _ in 0..10 { w2.tick_biology(1.0); if !w2.egg_hatches.is_empty() { break; } }
+        assert!(!w2.egg_hatches.is_empty(), "bird never laid");
+        let saved = w2.to_json();
+        let w3 = World::from_json(&saved).expect("egg save loads");
+        assert_eq!(w3.egg_hatches.len(), w2.egg_hatches.len(), "egg_hatches lost in round-trip");
+    }
+
+    #[test]
+    fn predation_kills_prey_and_links_cause() {
+        let (mut w, ids) = cell_world();
+        w.add_water(ids[1], 3.0).unwrap();
+        w.spawn_organism(ids[1], SP_PLANT, 3.0, 0.9).unwrap();
+        let grazer = w.spawn_organism(ids[1], SP_GRAZER, 1.0, 0.3).unwrap();
+        let pred = w.spawn_organism(ids[1], SP_PREDATOR, 1.2, 0.4).unwrap();
+        for t in 0..60 {
+            w.tick_biology(1.0);
+            assert!(w.organism(pred).is_some(),
+                "predator died at tick {} before killing grazer; grazer={:?} plant={:?}",
+                t, w.organism(grazer), w.organism(w.organisms().iter().find(|(_, o)| o.species == SP_PLANT).map(|(i, _)| *i).unwrap_or(EntityId(0))));
+            if w.organism(grazer).is_none() { break; }
+        }
+        assert!(w.organism(grazer).is_none(), "grazer survived 60 ticks of predation: {:?}", w.organism(grazer));
+        let evs = w.recent_events(500);
+        let pred_events: Vec<_> = evs.iter().filter(|e| e.kind == "predation").collect();
+        assert!(!pred_events.is_empty(), "no predation events recorded");
+        let linked = evs.iter().any(|e| e.kind == "death" && e.cause.is_some() && pred_events.iter().any(|p| Some(p.id) == e.cause));
+        assert!(linked, "no death event causally linked to predation: {:?}", evs.iter().map(|e| (e.id, e.kind.as_str(), e.cause)).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn biology_fungi_predator_movement_infection_senescence() {
+        // Fungi decompose detritus into biomass/energy.
+        let (mut w, ids) = cell_world();
+        let mut c = w.cell(ids[1]).unwrap();
+        c.detritus = 3.0;
+        w.set_cell(ids[1], c);
+        let fungi = w.spawn_organism(ids[1], SP_FUNGI, 0.5, 0.1).unwrap();
+        for _ in 0..30 { w.tick_biology(1.0); }
+        assert!(w.organism(fungi).is_some(), "fungi died on rich detritus");
+        assert!(w.cell(ids[1]).unwrap().detritus < 3.0, "fungi never ate detritus");
+        // Predator eats grazers.
+        let (mut w2, ids2) = cell_world();
+        let grazer = w2.spawn_organism(ids2[1], SP_GRAZER, 3.0, 1.0).unwrap();
+        w2.spawn_organism(ids2[1], SP_PREDATOR, 2.0, 1.0).unwrap();
+        for _ in 0..15 { w2.tick_biology(1.0); }
+        let g = w2.organism(grazer);
+        assert!(g.is_none() || g.unwrap().biomass < 3.0, "predator never bit the grazer");
+        // Grazer wanders to plants on another cell when hungry.
+        let (mut w3, ids3) = cell_world();
+        let plant = w3.spawn_organism(ids3[2], SP_PLANT, 3.0, 0.9).unwrap();
+        let walker = w3.spawn_organism(ids3[0], SP_GRAZER, 2.0, 0.5).unwrap();
+        let mut reached = false;
+        for _ in 0..60 {
+            w3.tick_biology(1.0);
+            if let (Some(g), Some(pl)) = (w3.organism(walker), w3.organism(plant)) {
+                if g.cell == pl.cell { reached = true; break; }
+            }
+        }
+        assert!(reached, "grazer never walked to the plants");
+        // Infection rises in polluted ground.
+        let (mut w4, ids4) = cell_world();
+        w4.add_pollution(ids4[1], 2.0).unwrap();
+        let sick_plant = w4.spawn_organism(ids4[1], SP_PLANT, 2.0, 0.6).unwrap();
+        for _ in 0..40 { w4.tick_biology(1.0); }
+        match w4.organism(sick_plant) {
+            Some(o) => assert!(o.sick > 0.3, "plant never sickened: {}", o.sick),
+            None => assert!(w4.events.events.values().any(|e| e.kind == "infected")),
+        }
+        // Senescence.
+        let (mut w5, ids5) = cell_world();
+        let old = w5.spawn_organism(ids5[1], SP_GRAZER, 2.0, 5.0).unwrap();
+        let mut o = w5.organism(old).unwrap();
+        o.age = 10001.0;
+        w5.set_organism(old, o);
+        w5.tick_biology(1.0);
+        assert!(w5.organism(old).is_none(), "ancient grazer survived senescence");
+    }
+
+    #[test]
+    fn blood_household_store_buyer_festival_and_gossip() {
+        // Bleeding: deep cut drains blood in the first ticks.
+        let (mut w, ids) = cell_world();
+        let a = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        w.injure(a, "cut", 0.28).unwrap();
+        for _ in 0..5 { w.tick_agents(1.0); }
+        assert!(w.agent(a).unwrap().blood < 0.99, "cut never bled: {}", w.agent(a).unwrap().blood);
+        // Household store: surplus deposited, hungry housemate withdraws.
+        let (mut w2, ids2) = cell_world();
+        let rich = w2.spawn_agent(ids2[1], 10.0, 90.0).unwrap();
+        let poor = w2.spawn_agent(ids2[1], 90.0, 90.0).unwrap();
+        let mut r = w2.agent(rich).unwrap(); r.food = 10.0; w2.set_agent(rich, r);
+        w2.tick_agents(1.0);
+        let store = w2.household_store(ids2[1]).expect("no household store after deposit");
+        assert!(store.food > 0.0, "surplus never deposited: {}", store.food);
+        for _ in 0..5 { w2.tick_agents(1.0); }
+        assert!(w2.agent(poor).is_some(), "housemate died despite household store");
+        // Buyer: coins + hunger buys market food at moving prices.
+        let (mut w3, ids3) = cell_world();
+        let mid = w3.spawn_market(ids3[1]).unwrap();
+        let mut m = w3.market(mid).unwrap();
+        m.food_stock = 5.0;
+        w3.set_market(mid, m);
+        let buyer = w3.spawn_agent(ids3[1], 40.0, 90.0).unwrap();
+        let mut b = w3.agent(buyer).unwrap(); b.coins = 10.0; w3.set_agent(buyer, b);
+        w3.tick_agents(1.0);
+        let b2 = w3.agent(buyer).unwrap();
+        assert!(b2.food > 0.0 && b2.coins < 10.0, "buyer never bought: food {} coins {}", b2.food, b2.coins);
+        assert!(w3.market(mid).unwrap().food_stock < 5.0, "market stock never sold");
+        // Festival on day 30.
+        let (mut w4, ids4) = cell_world();
+        w4.spawn_agent(ids4[1], 10.0, 90.0).unwrap();
+        w4.clock.tick = 30 * 24;
+        w4.tick_agents(1.0);
+        assert!(w4.events.events.values().any(|e| e.kind == "festival"), "no festival event");
+        // Gossip transfers known event ids between neighbours.
+        let (mut w5, ids5) = cell_world();
+        let teacher = w5.spawn_agent(ids5[1], 10.0, 90.0).unwrap();
+        let pupil = w5.spawn_agent(ids5[1], 10.0, 90.0).unwrap();
+        w5.dig(ids5[1], 0.1).unwrap();
+        let dig_id = w5.events.next - 1;
+        let mut rel = w5.relations(teacher).unwrap_or_default();
+        rel.known_events.insert(dig_id);
+        w5.set_relations(teacher, rel);
+        let mut learned = false;
+        for _ in 0..100 {
+            w5.tick_agents(1.0);
+            if w5.relations(pupil).map(|r| r.known_events.contains(&dig_id)).unwrap_or(false) { learned = true; break; }
+        }
+        assert!(learned, "gossip never reached the pupil");
+    }
+
+    #[test]
+    fn fisher_herder_cook_jobs_work() {
+        // Fisher catches food at standing water.
+        let (mut w, ids) = cell_world();
+        w.add_water(ids[2], 1.0).unwrap();
+        let fisher = w.spawn_agent(ids[0], 10.0, 90.0).unwrap();
+        w.set_job(fisher, JOB_FISHER).unwrap();
+        for _ in 0..30 { w.tick_agents(1.0); }
+        assert!(w.agent(fisher).unwrap().food > 0.3, "fisher caught nothing");
+        // Herder feeds a grazer with carried food.
+        let (mut w2, ids2) = cell_world();
+        let grazer = w2.spawn_organism(ids2[1], SP_GRAZER, 2.0, 0.1).unwrap();
+        let herder = w2.spawn_agent(ids2[1], 10.0, 90.0).unwrap();
+        w2.set_job(herder, JOB_HERDER).unwrap();
+        let mut h = w2.agent(herder).unwrap(); h.food = 3.0; w2.set_agent(herder, h);
+        for _ in 0..10 { w2.tick_agents(1.0); }
+        assert!(w2.organism(grazer).unwrap().energy > 0.3, "herder never fed the grazer");
+        // Cook converts food at a hot parcel.
+        let (mut w3, ids3) = cell_world();
+        let mut hot = Parcel::box_([0.4, 0.4, 0.4], 1.0, 0.8);
+        hot.temp_k = 900.0;
+        w3.spawn_parcel([1.0, 1.3, 0.0], hot);
+        let cook = w3.spawn_agent(ids3[1], 10.0, 90.0).unwrap();
+        w3.set_job(cook, JOB_COOK).unwrap();
+        let mut ck = w3.agent(cook).unwrap(); ck.food = 2.0; w3.set_agent(cook, ck);
+        for _ in 0..40 { w3.tick_agents(1.0); }
+        assert!(w3.agent(cook).unwrap().food > 2.0 || w3.events.events.values().any(|e| e.kind == "cooked"),
+            "cook never cooked");
+    }
+
+    #[test]
+    fn magic_mind_binding_time_bridges() {
+        let (mut w, ids) = cell_world();
+        let caster = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        let target = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        let mut ca = w.agent(caster).unwrap();
+        ca.knows = KNOW_TOOL;
+        ca.know_used[1] = 0;
+        w.set_agent(caster, ca);
+        // Mind: trust/attention influence only — skills are learned, never granted.
+        let got = w.cast_mind(caster, target, 2.0).unwrap();
+        assert!((got - 0.2).abs() < 1e-9, "mind magnitude {}", got);
+        assert!(w.agent(target).unwrap().knows & KNOW_TOOL == 0, "mind cast must not implant skills");
+        assert!(w.agent(target).unwrap().attention > 1.4, "mind cast did not raise attention");
+        assert!((w.agent(caster).unwrap().flux - 8.0).abs() < 1e-9);
+        assert!(w.trust_toward(target, caster.0) > 0.1);
+        // Binding toggles fixed.
+        let pid = w.spawn_parcel([1.0, 1.3, 0.0], Parcel::box_([0.3, 0.3, 0.3], 1.0, 0.8));
+        assert_eq!(w.cast_binding(caster, pid, 1.0).unwrap(), 1.0);
+        assert!(w.parcel(pid).unwrap().fixed);
+        assert_eq!(w.cast_binding(caster, pid, 1.0).unwrap(), 0.0);
+        assert!(!w.parcel(pid).unwrap().fixed);
+        // Time: sped-up cell grows plants faster (differential fixture).
+        let grow = |sped: bool| -> f64 {
+            let (mut ww, iids) = cell_world();
+            let cast = ww.spawn_agent(iids[1], 10.0, 90.0).unwrap();
+            ww.add_water(iids[1], 3.0).unwrap();
+            let pl = ww.spawn_organism(iids[1], SP_PLANT, 1.0, 0.3).unwrap();
+            if sped { ww.cast_time(cast, iids[1], 10.0).unwrap(); }
+            for _ in 0..20 { ww.tick_biology(1.0); }
+            ww.organism(pl).map(|o| o.biomass).unwrap_or(0.0)
+        };
+        assert!(grow(true) > grow(false) + 0.05, "time-sped cell did not grow faster");
+        // Refusals spend nothing.
+        let before = w.agent(caster).unwrap().flux;
+        assert!(w.cast_mind(caster, caster, 1.0).is_err());
+        assert!(w.cast_spell("mind", caster, ids[1], 1.0, [0.0, 0.0, 0.0]).is_err());
+        assert_eq!(w.agent(caster).unwrap().flux, before);
+    }
+
+    #[test]
+    fn resolver_act_perceive_and_assemble() {
+        let (mut w, ids) = cell_world();
+        let a = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        let b = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        let plant = w.spawn_organism(ids[1], SP_PLANT, 3.0, 0.9).unwrap();
+        let parcel = w.spawn_parcel([2.0, 1.3, 0.0], Parcel::box_([0.3, 0.3, 0.3], 1.0, 0.8));
+        // Perception radius.
+        let seen = w.perceive(a, 2.5);
+        assert!(seen.iter().any(|p| p.id == plant), "plant not perceived");
+        assert!(w.perceive(a, 0.5).iter().all(|p| p.id != parcel), "far parcel perceived too well");
+        // Hand harvest + push.
+        w.act(a, "harvest", plant.0, 1.0).unwrap();
+        assert!(w.agent(a).unwrap().food > 0.2, "hand harvest gathered no food");
+        let x0 = w.position(parcel).unwrap()[0];
+        w.act(a, "push", parcel.0, 2.0).unwrap();
+        assert!(w.position(parcel).unwrap()[0] > x0, "hand push never moved the parcel");
+        // Trade food for goods by hand.
+        let mut aa = w.agent(a).unwrap(); aa.food = 2.0; w.set_agent(a, aa);
+        let mut bb = w.agent(b).unwrap(); bb.goods = 2.0; w.set_agent(b, bb);
+        w.act(a, "trade", b.0, 1.0).unwrap();
+        assert!(w.agent(a).unwrap().goods >= 1.0 && w.agent(b).unwrap().food >= 1.0, "trade failed");
+        // Hit bruises.
+        w.act(a, "hit", b.0, 0.3).unwrap();
+        assert!(w.agent(b).unwrap().bruise > 0.2, "hit never bruised");
+        // Resolver atomicity: one bad effect refuses the whole batch.
+        let food_before = w.agent(a).unwrap().food;
+        let bad = vec![
+            Effect::TransferFood { from: a, to: b, amount: 0.5 },
+            Effect::Injure { target: b, kind: "curse".into(), amount: 0.5 },
+        ];
+        assert!(w.commit_effects(&bad, "test", "should fail", vec![a.0]).is_err());
+        assert_eq!(w.agent(a).unwrap().food, food_before, "failed batch still applied");
+        // Assemble two loose parcels into a recorded invention.
+        let mut p1 = Parcel::box_([0.3, 0.3, 0.3], 1.0, 0.8); p1.fuel = 0.5;
+        let mut p2 = Parcel::box_([0.25, 0.25, 0.25], 2.0, 0.8); p2.fuel = 0.5;
+        let part1 = w.spawn_parcel([1.0, 1.2, 0.0], p1);
+        let part2 = w.spawn_parcel([1.0, 1.2, 0.5], p2);
+        let made = w.assemble(a, &[part1.0, part2.0], "stone tool").unwrap();
+        assert!(w.parcel(part1).is_none() && w.parcel(part2).is_none(), "parts not consumed");
+        assert!((w.parcel(made).unwrap().mass - 3.0).abs() < 1e-9);
+        assert!(w.agent(a).unwrap().knows & KNOW_TOOL != 0, "assembly did not teach tool skill");
+        assert!(w.events.events.values().any(|e| e.kind == "discovery"));
+    }
+
+    #[test]
+    #[test]
+    fn viewer_json_is_plain_floats_with_grains_and_hash() {
+        let (mut w, ids) = cell_world();
+        w.spawn_grain_pile([1.0, 1.1, 0.0], 8.0, 0.05, 0.0).unwrap();
+        let s = w.to_viewer_json();
+        let v: serde_json::Value = serde_json::from_str(&s).unwrap();
+        assert_eq!(v["v"], 1);
+        assert!(v["hash"].as_str().unwrap().len() > 0);
+        assert_eq!(v["cells"].as_array().unwrap().len(), 3);
+        assert!(v["grain_pts"].as_array().unwrap().len() >= 3);
+        // plain small decimals, never 19-digit f64 bit patterns
+        assert!(!s.contains("4611686018427387904"), "bit-pattern leak in viewer json");
+        // editor command writes the same shape
+        apply_editor_command(&mut w, "tick 1").unwrap();
+        let out = apply_editor_command(&mut w, "viewersnap target_viewer_test.json").unwrap();
+        assert!(out.starts_with("ok:"), "{}", out);
+        std::fs::remove_file("target_viewer_test.json").ok();
+        let _ = ids;
+    }
+
+    fn grain_particle_positions_are_deterministic_and_capped() {
+        let (mut w, ids) = cell_world();
+        let pile = w.spawn_grain_pile([1.0, 1.1, 0.0], 8.0, 0.05, 0.0).unwrap();
+        let pos = w.grain_particle_positions(500);
+        let g = w.grain_pile(pile).unwrap();
+        assert_eq!(pos.len(), g.grain_count.ceil() as usize);
+        assert!(pos.iter().all(|p| p.iter().all(|v| v.is_finite())));
+        assert_eq!(pos, w.grain_particle_positions(500), "particle seeding not deterministic");
+        assert_eq!(w.grain_particle_positions(5).len(), 5);
+        let _ = ids;
+    }
+
+
+    #[test]
+    fn dem_writeback_updates_pile_mass_and_centroid() {
+        let (mut w, _ids) = cell_world();
+        let pile = w.spawn_grain_pile([1.0, 1.1, 0.0], 8.0, 0.05, 0.0).unwrap();
+        let before = w.grain_pile(pile).unwrap();
+        let per_grain = before.mass / before.grain_count;
+        let pts: Vec<[f64; 3]> = (0..10).map(|_| [2.0, 1.0, 3.0]).collect();
+        assert_eq!(w.update_grain_pile_from_positions(pile, &pts).unwrap(), 10);
+        let after = w.grain_pile(pile).unwrap();
+        assert_eq!(after.grain_count, 10.0);
+        assert!((after.mass - 10.0 * per_grain).abs() < 1e-9, "mass {} vs {}", after.mass, 10.0 * per_grain);
+        assert_eq!(w.position(pile), Some([2.0, 1.0, 3.0]));
+        assert!(w.events.events.values().any(|e| e.kind == "dem_writeback"));
+    }
+
+    #[test]
+    fn cell_chemistry_acid_buffer_and_freeze() {
+        let (mut w, ids) = cell_world();
+        w.add_pollution(ids[0], 2.0).unwrap();
+        w.add_pollution(ids[1], 2.0).unwrap();
+        let mut st = w.cell(ids[1]).unwrap();
+        st.material = MAT_STONE;
+        w.set_cell(ids[1], st);
+        w.add_water(ids[2], 0.5).unwrap();
+        let mut cold = w.cell(ids[2]).unwrap();
+        cold.temp_c = -5.0;
+        w.set_cell(ids[2], cold);
+        for _ in 0..5 { w.tick_terrain(1.0); }
+        let dirt = w.cell(ids[0]).unwrap();
+        let stone = w.cell(ids[1]).unwrap();
+        assert!(dirt.ph < 6.8, "dirt ph did not acidify: {}", dirt.ph);
+        assert!(stone.ph > dirt.ph, "stone did not buffer better: {} vs {}", stone.ph, dirt.ph);
+        let frozen = w.cell(ids[2]).unwrap();
+        assert!(frozen.ice > 0.03, "water never froze: ice {}", frozen.ice);
+        assert!(frozen.water < 0.5, "freezing did not draw water down");
+    }
+
+    #[test]
+    fn anatomy_clot_slows_bleeding_and_mind_raises_attention() {
+        let (mut w, ids) = cell_world();
+        let a = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        let set = |w: &mut World, clot: f64| {
+            let mut ag = w.agent(a).unwrap();
+            ag.cut = 0.29; ag.vessel = 0.0; ag.clot = clot; ag.blood = 1.0; ag.health = 90.0; ag.hunger = 10.0;
+            w.set_agent(a, ag);
+        };
+        set(&mut w, 0.0);
+        w.tick_agents(1.0);
+        let drop_no_clot = 1.0 - w.agent(a).unwrap().blood;
+        set(&mut w, 1.0);
+        w.tick_agents(1.0);
+        let drop_clot = 1.0 - w.agent(a).unwrap().blood;
+        assert!(drop_no_clot > 0.004, "no bleeding without clot: {}", drop_no_clot);
+        assert!(drop_clot < drop_no_clot * 0.5, "clot did not slow bleeding: {} vs {}", drop_clot, drop_no_clot);
+        let b = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        w.cast_mind(a, b, 1.0).unwrap();
+        assert!(w.agent(b).unwrap().attention > 1.4, "mind cast did not raise attention");
+    }
+
+    #[test]
+    fn promises_kept_then_broken() {
+        let (mut w, ids) = cell_world();
+        let b = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        let a = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        let mut aa = w.agent(a).unwrap();
+        aa.food = 5.0;
+        w.set_agent(a, aa);
+        w.make_promise(a, b, "food", 1.0, 100).unwrap();
+        assert!(w.plan_for(a).iter().any(|x| x.contains("promise")), "plan hides promise: {:?}", w.plan_for(a));
+        w.tick_agents(1.0);
+        assert!(w.agent(b).unwrap().food >= 1.0, "promise was not paid");
+        assert!(w.events.events.values().any(|e| e.kind == "promise_kept"));
+        w.make_promise(a, b, "food", 1.0, 0).unwrap();
+        w.clock.advance(5);
+        let food_before = w.agent(b).unwrap().food;
+        w.tick_agents(1.0);
+        assert!(w.events.events.values().any(|e| e.kind == "promise_broken"));
+        assert!((w.agent(b).unwrap().food - food_before).abs() < 1e-9);
+    }
+
+    #[test]
+    fn recipes_craft_validates_skill_and_goods() {
+        let (mut w, ids) = cell_world();
+        let a = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        let mut aa = w.agent(a).unwrap();
+        aa.goods = 3.0;
+        w.set_agent(a, aa);
+        assert!(w.craft(a, "herbal_remedy").is_err(), "skill-less remedy crafted");
+        assert!(w.craft(a, "nope").is_err());
+        let parcels_before = w.parcels().len();
+        assert!(w.craft(a, "charcoal").unwrap().starts_with("ok"));
+        assert_eq!(w.agent(a).unwrap().goods, 1.0);
+        assert_eq!(w.parcels().len(), parcels_before + 1, "charcoal parcel not made");
+        w.craft(a, "cooked_meal").unwrap();
+        assert!(w.agent(a).unwrap().food >= 2.0, "cooked meal gave no food");
+    }
+
+    #[test]
+    fn bonds_follow_when_anchor_moves() {
+        let (mut w, ids) = cell_world();
+        let caster = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        let pa = w.spawn_parcel([0.0, 0.5, 0.0], Parcel::box_([0.4, 0.4, 0.4], 1.0, 0.8));
+        let pb = w.spawn_parcel([1.0, 0.5, 0.0], Parcel::box_([0.4, 0.4, 0.4], 1.0, 0.8));
+        w.cast_binding_to(caster, pa, pb, 1.0).unwrap();
+        w.set_position(pa, [5.0, 0.5, 2.0]);
+        w.enforce_bonds();
+        assert_eq!(w.position(pb), Some([6.0, 0.5, 2.0]));
+        w.release_binding(pa).unwrap();
+        w.set_position(pa, [0.0, 0.5, 0.0]);
+        w.enforce_bonds();
+        assert_eq!(w.position(pb), Some([6.0, 0.5, 2.0]), "released bond still dragged");
+    }
+
+    #[test]
+    fn school_lesson_well_drink_and_inheritance() {
+        // School: child learns tool making from an adult at the school.
+        let (mut w, ids) = cell_world();
+        let school_parcel = w.spawn_parcel([1.0, 1.3, 0.0], Parcel::box_([0.8, 0.6, 0.8], 2.0, 0.9));
+        w.set_school(school_parcel, School { lessons: 0 });
+        let teacher = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        let mut t = w.agent(teacher).unwrap();
+        t.knows = KNOW_TOOL;
+        w.set_agent(teacher, t);
+        let child = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        let mut ch = w.agent(child).unwrap();
+        ch.age = 100.0;
+        w.set_agent(child, ch);
+        w.tick_agents(1.0);
+        assert!(w.agent(child).unwrap().knows & KNOW_TOOL != 0, "school lesson never happened");
+        assert!(w.school(school_parcel).unwrap().lessons >= 1);
+        // Well: thirsty villager drinks.
+        let (mut w2, ids2) = cell_world();
+        let well_parcel = w2.spawn_parcel([1.0, 1.3, 0.0], Parcel::box_([0.8, 0.6, 0.8], 3.0, 0.9));
+        w2.set_well(well_parcel, Well { level: 1.0 });
+        let thirsty = w2.spawn_agent(ids2[1], 80.0, 90.0).unwrap();
+        w2.tick_agents(1.0);
+        assert!(w2.agent(thirsty).unwrap().hunger < 70.0, "well drink did not help: {}", w2.agent(thirsty).unwrap().hunger);
+        // Inheritance: the dead villager's stores land in the household.
+        let (mut w3, ids3) = cell_world();
+        let dead = w3.spawn_agent(ids3[1], 100.0, 90.0).unwrap();
+        let mut d = w3.agent(dead).unwrap();
+        d.food = 3.0; d.goods = 2.0; d.coins = 7.0; d.health = -5.0;
+        w3.set_agent(dead, d);
+        w3.tick_agents(1.0);
+        assert!(w3.agent(dead).is_none(), "villager did not die");
+        let hs = w3.household_store(ids3[1]).expect("no household store after death");
+        assert!(hs.food >= 2.9 && hs.goods >= 1.9 && hs.coins >= 6.9, "inheritance missing: {:?}", hs);
+        assert!(w3.events.events.values().any(|e| e.kind == "inheritance"));
+    }
+
+    #[test]
+    fn background_zoom_roundtrip() {
+        let (mut w, ids) = cell_world();
+        w.load_species_json(r#"{"species":[{"id":1,"biomass_per":0.5}]}"#).unwrap();
+        let org = w.spawn_organism(ids[1], SP_GRAZER, 2.0, 1.0).unwrap();
+        let cohort = w.backgroundify_organism(org).unwrap();
+        assert!(w.organism(org).is_none());
+        let co = w.cohort(cohort).unwrap();
+        assert!((co.count - 4.0).abs() < 1e-9, "cohort count {}", co.count);
+        let back = w.zoom_in_cohort(cohort, 1.0).unwrap();
+        assert!((w.organism(back).unwrap().biomass - 1.0).abs() < 1e-9);
+        assert!((w.cohort(cohort).unwrap().count - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn assets_report_gltf_character_and_weathering() {
+        let (mut w, _ids) = cell_world();
+        let report = w.asset_needs_report();
+        assert!(report.iter().any(|x| x.contains("missing authored model: house")), "house not in needs report: {:?}", report);
+        let gltf = r#"{"asset":{"version":"2.0"},"meshes":[{}],"skins":[{}],"accessors":[{"type":"VEC3","min":[-1,0,-1],"max":[1,2,1]}]}"#;
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/materials.json");
+        let info = w.import_gltf("house", &path.to_string_lossy(), gltf).unwrap();
+        assert_eq!(info.meshes, 1);
+        assert_eq!(info.skins, 1);
+        assert_eq!(info.bounds_max, [1.0, 2.0, 1.0]);
+        let report2 = w.asset_needs_report();
+        assert!(!report2.iter().any(|x| x.contains("missing authored model: house")), "house still reported missing: {:?}", report2);
+        let c1 = generate_character(42, ADULT_AGE);
+        let c2 = generate_character(42, ADULT_AGE);
+        assert_eq!(c1, c2, "character generation not seed-reproducible");
+        let kid = generate_character(42, 100.0);
+        assert!(kid.height_m < c1.height_m, "child is not smaller");
+        let mut p = Parcel::box_([0.4, 0.4, 0.4], 2.0, 0.8);
+        p.iron = 1.0;
+        p.rust = 1.0;
+        assert!((parcel_weathering(&p) - 0.375).abs() < 1e-12);
+        let mut cell = TerrainCell::new(0, 0, 1.0, MAT_DIRT);
+        cell.wet_history = 0.8;
+        assert!(cell_weathering(&cell) > 0.3);
+    }
+
+    #[test]
+    fn coarse_fine_water_agreement_within_20pct() {
+        let make = || {
+            let mut w = World::new(1);
+            let mut ids = Vec::new();
+            for (gx, h) in [(0, 1.0), (1, 0.4), (2, 0.2), (3, 0.2)] {
+                ids.push(w.spawn_cell(gx, 0, h, MAT_DIRT));
+            }
+            w.add_water(ids[0], 1.0).unwrap();
+            (w, ids)
+        };
+        let (mut coarse, cids) = make();
+        for _ in 0..8 { coarse.flow_water(1.0); }
+        let coarse_moved: f64 = cids[1..].iter().map(|id| coarse.cell(*id).unwrap().water).sum();
+        let (mut fine, fids) = make();
+        for _ in 0..80 { fine.flow_water(0.1); }
+        let fine_moved: f64 = fids[1..].iter().map(|id| fine.cell(*id).unwrap().water).sum();
+        assert!(fine_moved > 0.02, "fine flow moved almost nothing: {}", fine_moved);
+        let rel = (coarse_moved - fine_moved).abs() / fine_moved;
+        assert!(rel <= 0.20 + 1e-9, "coarse {:.4} vs fine {:.4} disagree by {:.1}%", coarse_moved, fine_moved, rel * 100.0);
+    }
+
+    #[test]
+    fn perception_light_memory_and_plan() {
+        let (mut w, ids) = cell_world();
+        let a = w.spawn_agent(ids[1], 90.0, 90.0).unwrap();
+        let mut cell = w.cell(ids[1]).unwrap();
+        cell.glow = 1.0;
+        w.set_cell(ids[1], cell);
+        let lit = w.effective_perception_radius(a, 4.0);
+        assert!(lit > 4.8, "light did not extend perception: {:.2}", lit);
+        w.remember(a, ids[2].0, 999);
+        let seen = w.perceive_detailed(a, 4.0);
+        assert!(seen.iter().any(|x| x.id == ids[2] && x.remembered), "remembered cell not flagged: {:?}", seen);
+        let plan = w.plan_for(a);
+        assert!(plan.iter().any(|x| x.contains("food")), "hungry plan does not seek food: {:?}", plan);
+    }
+
+    #[test]
+    fn terrace_settlecheck_and_snap_editor_commands() {
+        let mut w = World::new(31);
+        let mut ids = Vec::new();
+        for gz in 0..3 {
+            for gx in 0..3 {
+                ids.push(w.spawn_cell(gx, gz, 1.0, MAT_DIRT));
+            }
+        }
+        let out = apply_editor_command(&mut w, "terrace 1 1 1 0.3").unwrap();
+        assert!(out.starts_with("ok"));
+        assert!(w.cell(ids[0]).unwrap().ground_h < 0.99, "terrace did not step neighbours down");
+        assert!((w.cell(ids[4]).unwrap().ground_h - 1.0).abs() < 1e-12, "terrace moved the centre");
+        let floating = w.spawn_parcel([1.0, 3.0, 1.0], Parcel::box_([0.4, 0.4, 0.4], 1.0, 0.8));
+        let report = apply_editor_command(&mut w, &format!("settlecheck {}", floating.0)).unwrap();
+        assert!(report.contains("would fall"), "settlecheck blind to floating parcel: {}", report);
+        apply_editor_command(&mut w, "snap on").unwrap();
+        apply_editor_command(&mut w, "place 0 0 1.0 0.0").unwrap();
+        let placed = w.parcels().iter().filter(|(_, pos, _)| (pos[0] - 0.5).abs() < 1e-9 && (pos[2] - 0.5).abs() < 1e-9).count();
+        assert_eq!(placed, 1, "snap did not half-cell the placement");
+    }
+
+    #[test]
+    fn shell_editor_commands_transform_spawn_reparent_exposure_roundtrip() {
+        let mut w = World::new(77);
+        for gz in 0..3 {
+            for gx in 0..3 {
+                w.spawn_cell(gx, gz, 1.0, MAT_DIRT);
+            }
+        }
+        // Spawn via the shell wrapper form (what the Electron frontend emits).
+        let out = apply_editor_command(&mut w, "apply_editor_command spawn_entity kind=barrel name=buoy_prop_03 x=1 z=1").unwrap();
+        assert!(out.contains("spawned barrel"), "{}", out);
+        let barrel = w.parcels().iter().find(|(_, _, p)| p.fuel > 1.0).map(|(id, _, _)| *id).expect("barrel parcel");
+        // Transform pos/rot/scale lands in sim state and in the snapshot.
+        let out = apply_editor_command(&mut w, &format!("apply_editor_command transform id={} pos=2,1.52,2 rot=0,45,0 scale=1,2,1", barrel.0)).unwrap();
+        assert!(out.starts_with("ok"), "{}", out);
+        let pos = w.position(barrel).unwrap();
+        assert!((pos[0] - 2.0).abs() < 1e-9 && (pos[2] - 2.0).abs() < 1e-9, "pos {:?}", pos);
+        let row = w.get_all_entities_for_scene().into_iter().find(|e| e.id == barrel.0.to_string()).unwrap();
+        assert_eq!(row.name, "buoy_prop_03");
+        assert!((row.rotation[1] - 45.0).abs() < 1e-3, "rot {:?}", row.rotation);
+        assert!((row.scale[1] - 2.0).abs() < 1e-9, "scale {:?}", row.scale);
+        // Reparent + cycle refusal; visibility/component tags.
+        let out = apply_editor_command(&mut w, &format!("reparent_entity id={} parent=root_main", barrel.0)).unwrap();
+        assert!(out.contains("root"));
+        let out = apply_editor_command(&mut w, "spawn_entity kind=agent x=0 z=0").unwrap();
+        assert!(out.contains("spawned agent"), "{}", out);
+        let agent_id = w.agents()[0].0;
+        apply_editor_command(&mut w, &format!("reparent_entity id={} parent={}", barrel.0, agent_id.0)).unwrap();
+        assert!(apply_editor_command(&mut w, &format!("reparent_entity id={} parent={}", agent_id.0, barrel.0)).is_err(), "cycle must be refused");
+        apply_editor_command(&mut w, &format!("apply_editor_command set_visibility id={} visible=false", barrel.0)).unwrap();
+        apply_editor_command(&mut w, &format!("apply_editor_command add_component id={} component=RigidBody", barrel.0)).unwrap();
+        let row = w.get_all_entities_for_scene().into_iter().find(|e| e.id == barrel.0.to_string()).unwrap();
+        assert!(!row.visible);
+        assert_eq!(row.components, vec!["RigidBody".to_string()]);
+        assert_eq!(row.parent_id, agent_id.0.to_string());
+        // Exposure doses land on the parcel (aging pass runs without error).
+        apply_editor_command(&mut w, &format!("apply_editor_command set_exposure id={} years=8.5 sunUv=0.8 hydration=0.6 saltMolKg=0.68", barrel.0)).unwrap();
+        let p = w.parcel(barrel).unwrap();
+        assert!(p.sun_dose > 1.0 && p.wet_cycles > 1.0, "doses {:?} {:?}", p.sun_dose, p.wet_cycles);
+        // Terrain expansion east by one column adds one cell per row.
+        let before = w.cells().len();
+        let out = apply_editor_command(&mut w, "apply_editor_command expand_terrain dir=east cells=1").unwrap();
+        assert!(out.contains("3 cells added"), "{}", out);
+        assert_eq!(w.cells().len(), before + 3);
+        // Batch macro runs; delete removes the barrel but skips terrain.
+        let out = apply_editor_command(&mut w, "apply_editor_command batch_macro kind=ground_all_props").unwrap();
+        assert!(out.starts_with("ok"), "{}", out);
+        let first_cell = w.cells()[0].0;
+        let out = apply_editor_command(&mut w, &format!("apply_editor_command delete_entity id={},{}", barrel.0, first_cell.0)).unwrap();
+        assert!(out.contains("deleted 1"), "{}", out);
+        assert!(!w.is_alive(barrel));
+        assert!(w.is_alive(first_cell));
+        // Save/load round-trip preserves editor state (hash equality).
+        apply_editor_command(&mut w, "apply_editor_command spawn_entity kind=crate x=1 z=2").unwrap();
+        let saved = w.to_json();
+        let h1 = w.snapshot_hash();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), h1, "editor state did not round-trip");
+    }
+
+    #[test]
+    fn assembly_spawn_overlap_places_stacked_parts_and_undoes() {
+        // Voxel Workshop path (2026-12-14): stacked parts overlap by
+        // design; spawn_entity size=/y=/overlap=1 must place them at
+        // final transforms, transform overlap=1 must move them, and
+        // undo must roll the force-place back. Without overlap=1 the
+        // second spawn is refused ("overlaps an existing parcel").
+        let mut w = World::new(78);
+        for gz in 0..3 {
+            for gx in 0..3 {
+                w.spawn_cell(gx, gz, 1.0, MAT_DIRT);
+            }
+        }
+        let out = apply_editor_command(&mut w, "apply_editor_command spawn_entity kind=box name=asm_Base x=1 y=0.75 z=1 size=1.1,0.5,1.1 overlap=1").unwrap();
+        assert!(out.contains("spawned box"), "{}", out);
+        let root = w.parcels().iter().find(|(_, _, p)| (p.size[0] - 1.1).abs() < 1e-9).map(|(id, _, _)| *id).expect("root part");
+        // Same footprint while root occupies it: refused without overlap.
+        assert!(apply_editor_command(&mut w, "spawn_entity kind=prop name=asm_Shaft x=1 y=1.6 z=1 size=0.28,1.5,0.28").is_err(), "overlap must be refused by default");
+        let out = apply_editor_command(&mut w, "apply_editor_command spawn_entity kind=prop name=asm_Shaft x=1 y=1.6 z=1 size=0.28,1.5,0.28 overlap=1").unwrap();
+        assert!(out.contains("spawned prop"), "{}", out);
+        let shaft = w.parcels().iter().find(|(_, _, p)| (p.size[0] - 0.28).abs() < 1e-9).map(|(id, _, _)| *id).expect("shaft part");
+        // Transform into a deeper overlap also needs the flag.
+        let out = apply_editor_command(&mut w, &format!("apply_editor_command transform id={} pos=1,1.2,1 overlap=1", shaft.0)).unwrap();
+        assert!(out.starts_with("ok"), "{}", out);
+        apply_editor_command(&mut w, &format!("apply_editor_command reparent_entity id={} parent={}", shaft.0, root.0)).unwrap();
+        let row = w.get_all_entities_for_scene().into_iter().find(|e| e.id == shaft.0.to_string()).unwrap();
+        assert_eq!(row.parent_id, root.0.to_string());
+        assert_eq!(row.name, "asm_Shaft");
+        // Undo transform-move, then the shaft spawn (reparent is editor
+        // state, not a sim transaction, so it has no undo step).
+        assert!(w.undo().is_ok());
+        assert!(w.undo().is_ok());
+        assert!(!w.is_alive(shaft), "force-placed spawn must be undoable");
+        assert!(w.is_alive(root), "root part must survive shaft undo");
+        // Frontend-emitted kinds that used to be refused (audit B4):
+        // hierarchy/palette rock + workshop/modal primitive must spawn.
+        let out = apply_editor_command(&mut w, "apply_editor_command spawn_entity kind=rock x=0 z=0 overlap=1").unwrap();
+        assert!(out.contains("spawned rock"), "{}", out);
+        let out = apply_editor_command(&mut w, "apply_editor_command spawn_entity kind=primitive x=2 z=2 overlap=1").unwrap();
+        assert!(out.contains("spawned primitive"), "{}", out);
+    }
+
+    #[test]
+    fn dynamic_parcel_gravity_settles_and_muscle_link_pulls() {
+        // Physics/Soft-Tissue labs (2026-12-14): dynamic=1 parcels fall
+        // under gravity and rest on the ground; static parcels hover;
+        // muscle_link PD-pulls a displaced parcel back toward rest.
+        let mut w = World::new(79);
+        for gz in 0..3 {
+            for gx in 0..3 {
+                w.spawn_cell(gx, gz, 1.0, MAT_DIRT);
+            }
+        }
+        let out = apply_editor_command(&mut w, "apply_editor_command spawn_entity kind=sphere dynamic=1 name=faller x=1 y=4 z=1").unwrap();
+        assert!(out.contains("spawned sphere"), "{}", out);
+        let faller = w.parcels().iter().find(|(_, _, p)| p.radius > 0.0).map(|(id, _, _)| *id).expect("faller");
+        let y0 = w.position(faller).unwrap()[1];
+        assert!(y0 > 3.5, "faller spawn height {}", y0);
+        apply_editor_command(&mut w, "apply_editor_command spawn_entity kind=box name=static_box x=2 y=4 z=2").unwrap();
+        let static_box = w.parcels().iter().find(|(_, _, p)| p.radius == 0.0 && p.mass > 1.0).map(|(id, _, _)| *id).expect("static box");
+        let sy0 = w.position(static_box).unwrap()[1];
+        for _ in 0..240 {
+            w.tick_all(0.016);
+        }
+        let y1 = w.position(faller).unwrap()[1];
+        assert!((y1 - 1.5).abs() < 0.05, "dynamic sphere should rest at ground+radius=1.5, got {}", y1);
+        let sy1 = w.position(static_box).unwrap()[1];
+        assert!((sy1 - sy0).abs() < 1e-9, "static parcel must not fall: {} -> {}", sy0, sy1);
+        // set_velocity impulse + muscle link pull-back.
+        let out = apply_editor_command(&mut w, &format!("apply_editor_command set_velocity id={} vx=2 vy=3 vz=0", faller.0)).unwrap();
+        assert!(out.contains("gravity on"), "{}", out);
+        let out = apply_editor_command(&mut w, &format!("apply_editor_command muscle_link a={} b={} stiffness=0.8", static_box.0, faller.0)).unwrap();
+        assert!(out.contains("muscle"), "{}", out);
+        let before = w.position(faller).unwrap();
+        for _ in 0..60 {
+            w.tick_all(0.016);
+        }
+        let after = w.position(faller).unwrap();
+        assert!(after[0] > before[0], "muscle should pull faller toward anchor: {:?} -> {:?}", before, after);
+        // Events feed the Debugger: a dig produces a traversable event.
+        apply_editor_command(&mut w, "dig 0 0 0.2").unwrap();
+        let recent = w.recent_events(10);
+        assert!(!recent.is_empty() && recent.iter().any(|e| e.kind == "dig"), "recent_events missing dig: {:?}", recent.iter().map(|e| &e.kind).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn dynamic_parcels_collide_land_on_box_and_bounce_apart() {
+        // Parcel-vs-parcel (2026-12-14): a dynamic sphere rests on a
+        // static box top; two dynamic spheres driven together separate
+        // with exchanged normal velocity instead of interpenetrating.
+        let mut w = World::new(80);
+        for gz in 0..3 {
+            for gx in 0..3 {
+                w.spawn_cell(gx, gz, 1.0, MAT_DIRT);
+            }
+        }
+        // Static box platform: centre y=1.5 (ground 1.0 + half 0.5), top at 2.0.
+        let out = apply_editor_command(&mut w, "apply_editor_command spawn_entity kind=box name=platform x=1 y=1.5 z=1 size=2,1,2").unwrap();
+        assert!(out.contains("spawned box"), "{}", out);
+        let out = apply_editor_command(&mut w, "apply_editor_command spawn_entity kind=sphere dynamic=1 name=faller2 x=1 y=4 z=1 overlap=1").unwrap();
+        assert!(out.contains("spawned sphere"), "{}", out);
+        let faller = w.parcels().iter().find(|(_, _, p)| p.radius > 0.0).map(|(id, _, _)| *id).expect("faller");
+        for _ in 0..240 {
+            w.tick_all(0.016);
+        }
+        let y = w.position(faller).unwrap()[1];
+        assert!((y - 2.5).abs() < 0.06, "sphere should rest on box top (2.0+0.5=2.5), got {}", y);
+        // Head-on pair: velocities along x reverse after contact.
+        apply_editor_command(&mut w, "apply_editor_command spawn_entity kind=sphere dynamic=1 name=duel_a x=0 y=1.6 z=2 overlap=1").unwrap();
+        apply_editor_command(&mut w, "apply_editor_command spawn_entity kind=sphere dynamic=1 name=duel_b x=2 y=1.6 z=2 overlap=1").unwrap();
+        let find = |w: &mut World, nm: &str| {
+            let id = w.get_all_entities_for_scene().into_iter().find(|e| e.name == nm).map(|e| EntityId(e.id.parse::<u64>().unwrap())).expect(nm);
+            id
+        };
+        let a = find(&mut w, "duel_a");
+        let b = find(&mut w, "duel_b");
+        apply_editor_command(&mut w, &format!("apply_editor_command set_velocity id={} vx=2 vy=0 vz=0", a.0)).unwrap();
+        apply_editor_command(&mut w, &format!("apply_editor_command set_velocity id={} vx=-2 vy=0 vz=0", b.0)).unwrap();
+        let ax0 = w.position(a).unwrap()[0];
+        let bx0 = w.position(b).unwrap()[0];
+        for _ in 0..90 {
+            w.tick_all(0.016);
+        }
+        let ax1 = w.position(a).unwrap()[0];
+        let bx1 = w.position(b).unwrap()[0];
+        let va = w.parcel_velocity(a).unwrap();
+        let vb = w.parcel_velocity(b).unwrap();
+        assert!(ax1 < ax0 + 1.2, "duel_a should not pass through duel_b: {} -> {}", ax0, ax1);
+        assert!(va[0] < 0.5, "duel_a x-velocity should reverse/damp after contact, got {}", va[0]);
+        assert!(vb[0] > -0.5, "duel_b x-velocity should reverse/damp after contact, got {}", vb[0]);
+        assert!(bx1 > ax1, "centres must stay ordered: a={} b={}", ax1, bx1);
+        let _ = bx0;
+    }
+
+    #[test]
+    fn attached_script_ticks_every_tick_and_persists() {
+        // Per-entity script tick (2026-12-14): a script attached to a
+        // dynamic parcel runs every tick_all with {self} substituted;
+        // definitions + attachments survive save/load (hash-stable).
+        let mut w = World::new(81);
+        for gz in 0..3 {
+            for gx in 0..3 {
+                w.spawn_cell(gx, gz, 1.0, MAT_DIRT);
+            }
+        }
+        apply_editor_command(&mut w, "apply_editor_command spawn_entity kind=sphere dynamic=1 name=scripted x=1 y=3 z=1").unwrap();
+        let id = w.parcels().iter().find(|(_, _, p)| p.radius > 0.0).map(|(i, _, _)| *i).expect("scripted parcel");
+        // Script sets upward velocity every tick (hovers against gravity).
+        w.define_script("hover", vec!["apply_editor_command set_velocity id={self} vx=0 vy=1.5 vz=0".to_string()]);
+        let out = apply_editor_command(&mut w, &format!("apply_editor_command attach_script id={} name=hover", id.0)).unwrap();
+        assert!(out.contains("attached"), "{}", out);
+        let y0 = w.position(id).unwrap()[1];
+        for _ in 0..60 {
+            w.tick_all(0.016);
+        }
+        let y1 = w.position(id).unwrap()[1];
+        assert!(y1 > y0, "scripted parcel should climb/hold against gravity: {} -> {}", y0, y1);
+        assert_eq!(w.script_attached(id), Some("hover"));
+        // Detach stops the effect.
+        apply_editor_command(&mut w, &format!("apply_editor_command detach_script id={}", id.0)).unwrap();
+        assert_eq!(w.script_attached(id), None);
+        // Re-attach + persistence round-trip with hash equality.
+        apply_editor_command(&mut w, &format!("apply_editor_command attach_script id={} name=hover", id.0)).unwrap();
+        let saved = w.to_json();
+        let h1 = w.snapshot_hash();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), h1, "scripts did not round-trip");
+        assert_eq!(r.script_attached(id), Some("hover"));
+        let listed = apply_editor_command(&mut w, "apply_editor_command list_scripts").unwrap();
+        assert!(listed.contains("hover"), "{}", listed);
+    }
+
+    #[test]
+    fn slope_failures_conserve_sediment_and_bedrock_dig_is_silent() {
+        // Regression (2026-12-14): slope-failure snapshot overwrites
+        // destroyed sediment when a cell both loses to its lowest
+        // neighbour and gains from an uphill one in the same tick.
+        // Delta accumulation conserves the total. Also: digging at
+        // MIN_GROUND_H is a silent no-op (no causal-event spam).
+        let mut w = World::new(82);
+        let mut ids: BTreeMap<(i32, i32), EntityId> = BTreeMap::new();
+        for gx in -1..=1 {
+            for gz in -1..=1 {
+                ids.insert((gx, gz), w.spawn_cell(gx, gz, 0.0, 1));
+            }
+        }
+        let set_h = |w: &mut World, gx: i32, gz: i32, h: f64| {
+            let id = ids[&(gx, gz)];
+            let mut c = w.cell(id).unwrap();
+            c.ground_h = h;
+            w.set_cell(id, c);
+        };
+        set_h(&mut w, 0, 0, 3.4);
+        set_h(&mut w, 1, 0, 1.7);
+        set_h(&mut w, -1, 0, 1.7);
+        set_h(&mut w, 0, -1, 1.7);
+        set_h(&mut w, 0, 1, 1.7);
+        let sum = |w: &World| w.terrain_snapshot().iter().map(|c| c.height).sum::<f64>();
+        let before = sum(&w);
+        w.check_slope_failures();
+        let after = sum(&w);
+        assert!((after - before).abs() < 1e-9, "sediment not conserved: {} -> {}", before, after);
+        // Bedrock dig: silent, no event, height unchanged.
+        let corner = ids[&(1, 1)];
+        {
+            let mut c = w.cell(corner).unwrap();
+            c.ground_h = MIN_GROUND_H;
+            w.set_cell(corner, c);
+        }
+        let ev_before = w.recent_events(1000).len();
+        let removed = w.dig(corner, 0.5).unwrap();
+        assert_eq!(removed, 0.0);
+        let ev_after = w.recent_events(1000).len();
+        assert_eq!(ev_before, ev_after, "bedrock dig must not emit causal events");
+        assert_eq!(w.cell(corner).unwrap().ground_h, MIN_GROUND_H);
+    }
+
+    #[test]
+    fn starter_agent_does_not_mine_centre_to_bedrock() {
+        // Regression (2026-12-14): the fallback dig branch had no
+        // satiation — the starter agent dug its home cell 0.1 m every
+        // other tick until bedrock, sinking the island out of frame.
+        // Dig now stops at the goods stock target (5.0), is bedrock-
+        // guarded, and is paced (~2 digs/s at 60 Hz).
+        let mut w = World::new(83);
+        let mut center = None;
+        for gx in -1..=1 {
+            for gz in -1..=1 {
+                let id = w.spawn_cell(gx, gz, 1.0, 1);
+                if gx == 0 && gz == 0 { center = Some(id); }
+            }
+        }
+        let center = center.unwrap();
+        let _ = w.spawn_agent(center, 0.5, 1.0);
+        let _ = w.spawn_organism(center, 0, 10.0, 10.0);
+        for _ in 0..3000 {
+            w.tick_all(1.0 / 60.0);
+        }
+        let ch = w.cell(center).unwrap().ground_h;
+        assert!(ch > 0.0, "centre cell mined too deep: ground_h={}", ch);
+        let digs = w.recent_events(1000).iter().filter(|e| e.kind == "dig").count();
+        assert!(digs < 50, "dig event spam: {} dig events in 3000 ticks", digs);
+    }
+
+    #[test]
+    fn organism_habitat_appetite_traits_and_detail() {
+        // Habitat: an oak on a wet cell outgrows one on a dry cell.
+        let (mut w, ids) = cell_world();
+        w.add_water(ids[1], 2.0).unwrap();
+        let wet = w.spawn_organism(ids[1], SP_TREE_OAK, 0.5, 0.2).unwrap();
+        let dry = w.spawn_organism(ids[0], SP_TREE_OAK, 0.5, 0.2).unwrap();
+        for _ in 0..25 { w.tick_biology(1.0); }
+        let bw = w.organism(wet).map(|o| o.biomass).unwrap_or(0.0);
+        let bd = w.organism(dry).map(|o| o.biomass).unwrap_or(0.0);
+        assert!(bw > bd + 0.05, "wet oak {} should outgrow dry oak {}", bw, bd);
+        // Appetite: species_set appetite=5 makes the grazer gain faster.
+        let run = |appetite: Option<f64>| -> f64 {
+            let (mut w2, ids2) = cell_world();
+            w2.add_water(ids2[1], 1.0).unwrap();
+            w2.spawn_organism(ids2[1], SP_PLANT, 6.0, 1.0).unwrap();
+            let g = w2.spawn_organism(ids2[1], SP_GRAZER, 2.0, 0.4).unwrap();
+            if let Some(a) = appetite {
+                apply_editor_command(&mut w2, &format!("apply_editor_command species_set id=1 field=appetite value={}", a)).unwrap();
+            }
+            for _ in 0..12 { w2.tick_biology(1.0); }
+            w2.organism(g).map(|o| o.biomass).unwrap_or(0.0)
+        };
+        let normal = run(None);
+        let hungry = run(Some(5.0));
+        assert!(hungry > normal, "appetite=5 grazer {} should outgain normal {}", hungry, normal);
+        // Ambient detail: an ambient agent does not drink (body only).
+        let (mut w3, ids3) = cell_world();
+        apply_editor_command(&mut w3, "apply_editor_command well 1 0").unwrap();
+        let sleeper = w3.spawn_agent(ids3[1], 90.0, 90.0).unwrap();
+        apply_editor_command(&mut w3, &format!("apply_editor_command agent_trait id={} name=detail value=0", sleeper.0)).unwrap();
+        for _ in 0..3 { w3.tick_agents(1.0); }
+        let h0 = w3.agent(sleeper).map(|a| a.hunger).unwrap_or(0.0);
+        assert!(h0 >= 90.0, "ambient agent drank/decided: hunger {}", h0);
+        // Gluttony lowers the drink threshold (same agent, full detail).
+        apply_editor_command(&mut w3, &format!("apply_editor_command agent_trait id={} name=detail value=2", sleeper.0)).unwrap();
+        apply_editor_command(&mut w3, &format!("apply_editor_command agent_trait id={} name=gluttony value=1", sleeper.0)).unwrap();
+        let mut a3 = w3.agent(sleeper).unwrap();
+        a3.hunger = 45.0;
+        w3.set_agent(sleeper, a3);
+        w3.tick_agents(1.0);
+        let h1 = w3.agent(sleeper).map(|a| a.hunger).unwrap_or(100.0);
+        assert!(h1 < 45.0, "gluttonous agent did not drink at hunger 45: {}", h1);
+        // Wrath slows positive trust growth.
+        let t1 = w3.spawn_agent(ids3[1], 0.0, 90.0).unwrap();
+        let t2 = w3.spawn_agent(ids3[1], 0.0, 90.0).unwrap();
+        w3.adjust_trust(t1, t2.0, 0.5);
+        let trust_plain = w3.relations(t1).and_then(|r| r.trust.get(&t2.0).copied()).unwrap_or(0.0);
+        apply_editor_command(&mut w3, &format!("apply_editor_command agent_trait id={} name=wrath value=1", t1.0)).unwrap();
+        w3.adjust_trust(t1, t2.0, 0.5);
+        let trust_wrath = w3.relations(t1).and_then(|r| r.trust.get(&t2.0).copied()).unwrap_or(0.0);
+        assert!(trust_wrath < trust_plain + 0.3, "wrath did not slow trust: plain {} wrath {}", trust_plain, trust_wrath);
+        // Traits survive save/load hash-stable.
+        let saved = w3.to_json();
+        let hh = w3.snapshot_hash();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), hh);
+    }
+
+    #[test]
+    fn organisms_species_edit_and_lifecycle() {
+        let (mut w, ids) = cell_world();
+        w.add_water(ids[1], 2.0).unwrap();
+        // Spawn an oak through the editor command surface.
+        let out = apply_editor_command(&mut w, "apply_editor_command spawn_organism species=tree_oak gx=1 gz=0").unwrap();
+        assert!(out.contains("tree_oak"), "spawn output: {}", out);
+        let oak = w.organisms().iter().find(|(_, o)| o.species == SP_TREE_OAK).map(|(id, _)| *id).unwrap();
+        let b0 = w.organism(oak).unwrap().biomass;
+        for _ in 0..30 { w.tick_biology(1.0); }
+        let b1 = w.organism(oak).expect("oak died while growing").biomass;
+        assert!(b1 > b0, "oak did not grow: {} -> {}", b0, b1);
+        // Species edit: zero assimilation stops growth.
+        apply_editor_command(&mut w, "apply_editor_command species_set id=5 field=assim_rate value=0").unwrap();
+        let listed = apply_editor_command(&mut w, "apply_editor_command species_list").unwrap();
+        assert!(listed.contains("tree_oak") && listed.contains("assim=0"), "species_list: {}", listed);
+        for _ in 0..10 { w.tick_biology(1.0); }
+        let b2 = w.organism(oak).map(|o| o.biomass).unwrap_or(0.0);
+        assert!(b2 <= b1 + 0.01, "oak grew with assim=0: {} -> {}", b1, b2);
+        // Per-instance lifespan override: this oak dies of old age promptly.
+        apply_editor_command(&mut w, &format!("apply_editor_command organism_set id={} field=lifespan value=5", oak.0)).unwrap();
+        for _ in 0..10 { w.tick_biology(1.0); }
+        assert!(w.organism(oak).is_none(), "lifespan override did not kill the oak");
+        // Bacteria bloom on the detritus the oak left behind.
+        apply_editor_command(&mut w, "apply_editor_command species_set id=5 field=assim_rate value=0.1").unwrap();
+        let bout = apply_editor_command(&mut w, "apply_editor_command spawn_organism species=bacteria gx=1 gz=0").unwrap();
+        assert!(bout.contains("bacteria"), "{}", bout);
+        let bac = w.organisms().iter().find(|(_, o)| o.species == SP_BACTERIA).map(|(id, _)| *id).unwrap();
+        let bb0 = w.organism(bac).unwrap().biomass;
+        // Bloom on the oak's detritus (then starve when it's gone — assert the bloom).
+        let mut bb_peak = bb0;
+        for _ in 0..30 {
+            w.tick_biology(1.0);
+            if let Some(o) = w.organism(bac) { bb_peak = bb_peak.max(o.biomass); }
+        }
+        assert!(bb_peak > bb0 * 2.0, "bacteria did not bloom on detritus: {} -> peak {}", bb0, bb_peak);
+        // Virus drains/sickens its host.
+        let host = w.spawn_organism(ids[1], SP_PLANT, 3.0, 2.0).unwrap();
+        w.spawn_organism(ids[1], SP_VIRUS, 0.3, 0.5).unwrap();
+        for _ in 0..20 { w.tick_biology(1.0); }
+        let h = w.organism(host);
+        assert!(h.map(|o| o.sick > 0.0).unwrap_or(true), "virus did not sicken host: {:?}", h);
+        // Beetle roams toward producer cells.
+        w.spawn_organism(ids[2], SP_GRASS, 1.0, 0.5).unwrap();
+        let beetle = w.spawn_organism(ids[0], SP_BEETLE, 0.3, 0.08).unwrap();
+        let c0 = w.organism(beetle).unwrap().cell;
+        let mut moved = false;
+        for _ in 0..60 {
+            w.tick_biology(1.0);
+            if w.organism(beetle).map(|o| o.cell != c0).unwrap_or(false) { moved = true; break; }
+        }
+        assert!(moved, "beetle never roamed (cell {})", c0);
+        // Save/load round-trip: overrides + species mods hash-stable.
+        let _ = apply_editor_command(&mut w, &format!("apply_editor_command organism_set id={} field=size_mul value=2.5", host.0));
+        apply_editor_command(&mut w, "apply_editor_command species_set id=5 field=assim_rate value=0.13").unwrap();
+        let saved = w.to_json();
+        let h1 = w.snapshot_hash();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), h1);
+        let def5 = r.species.iter().find(|d| d.id == SP_TREE_OAK).unwrap();
+        assert!((def5.assim_rate - 0.13).abs() < 1e-9, "species mod lost in save/load: {}", def5.assim_rate);
+    }
+
+    #[test]
+    fn script_every_log_breakpoints_and_layers() {
+        // @every lines fire every n-th script tick; `log` pushes
+        // script_log events; break_on persists through save/load with
+        // hash equality; same-layer parcels skip collision.
+        let mut w = World::new(84);
+        for gz in 0..3 {
+            for gx in 0..3 {
+                w.spawn_cell(gx, gz, 1.0, MAT_DIRT);
+            }
+        }
+        apply_editor_command(&mut w, "apply_editor_command spawn_entity kind=sphere dynamic=1 name=every_sphere x=1 y=3 z=1").unwrap();
+        let id = w.parcels().iter().find(|(_, _, p)| p.radius > 0.0).map(|(i, _, _)| *i).expect("sphere");
+        w.define_script("ticker", vec!["@every 3 log heartbeat {self}".to_string()]);
+        apply_editor_command(&mut w, &format!("apply_editor_command attach_script id={} name=ticker", id.0)).unwrap();
+        for _ in 0..9 {
+            w.tick_all(0.016);
+        }
+        let logs = w.recent_events(100).iter().filter(|e| e.kind == "script_log").count();
+        assert_eq!(logs, 3, "expected 3 heartbeat logs in 9 ticks, got {}", logs);
+        // Breakpoints round-trip.
+        apply_editor_command(&mut w, "apply_editor_command break_on kind=script_log").unwrap();
+        let listed = apply_editor_command(&mut w, "apply_editor_command list_breaks").unwrap();
+        assert!(listed.contains("script_log"), "{}", listed);
+        let saved = w.to_json();
+        let h1 = w.snapshot_hash();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), h1, "break_kinds did not round-trip");
+        assert!(r.break_kinds.contains("script_log"));
+        // Layer skip: two same-layer dynamic spheres driven together
+        // pass through each other instead of separating.
+        let mut w2 = World::new(85);
+        for gz in 0..3 {
+            for gx in 0..3 {
+                w2.spawn_cell(gx, gz, 1.0, MAT_DIRT);
+            }
+        }
+        apply_editor_command(&mut w2, "apply_editor_command spawn_entity kind=sphere dynamic=1 name=lay_a x=0 y=1.6 z=1 overlap=1").unwrap();
+        apply_editor_command(&mut w2, "apply_editor_command spawn_entity kind=sphere dynamic=1 name=lay_b x=2 y=1.6 z=1 overlap=1").unwrap();
+        let mut spheres: Vec<EntityId> = w2.parcels().iter().filter(|(_, _, p)| p.radius > 0.0).map(|(i, _, _)| *i).collect();
+        spheres.sort();
+        for s in &spheres {
+            w2.editor_components.entry(s.0).or_default().insert("layer:1".to_string());
+        }
+        apply_editor_command(&mut w2, &format!("apply_editor_command set_velocity id={} vx=2 vy=0 vz=0", spheres[0].0)).unwrap();
+        apply_editor_command(&mut w2, &format!("apply_editor_command set_velocity id={} vx=-2 vy=0 vz=0", spheres[1].0)).unwrap();
+        for _ in 0..90 {
+            w2.tick_all(0.016);
+        }
+        let xa = w2.position(spheres[0]).unwrap()[0];
+        let xb = w2.position(spheres[1]).unwrap()[0];
+        assert!(xa > xb, "same-layer spheres should pass through each other: a={} b={}", xa, xb);
+    }
+
+
+    #[test]
+    fn script_vars_branches_and_substitution() {
+        // `@set`/`@inc` per-entity vars, `{var:name}`/`{pos_y}`
+        // substitution, block `@if/@else/@endif` (nested) + inline
+        // `@if`, vars listed via editor command and persisted.
+        let mut w = World::new(86);
+        for gz in 0..3 {
+            for gx in 0..3 {
+                w.spawn_cell(gx, gz, 1.0, MAT_DIRT);
+            }
+        }
+        apply_editor_command(&mut w, "apply_editor_command spawn_entity kind=sphere dynamic=1 name=branch_sphere x=1 y=3 z=1").unwrap();
+        let id = w.parcels().iter().find(|(_, _, p)| p.radius > 0.0).map(|(i, _, _)| *i).expect("sphere");
+        w.define_script("brancher", vec![
+            "@inc count 1".to_string(),
+            "@if var:count ge 3".to_string(),
+            "log reached {var:count}".to_string(),
+            "@if pos_y gt 0".to_string(),
+            "log nested-ok".to_string(),
+            "@endif".to_string(),
+            "@else".to_string(),
+            "log below {var:count}".to_string(),
+            "@endif".to_string(),
+            "@if pos_y gt 0 log alive {self}".to_string(),
+            "@if var:missing eq 0 log zero-default".to_string(),
+        ]);
+        apply_editor_command(&mut w, &format!("apply_editor_command attach_script id={} name=brancher", id.0)).unwrap();
+        for _ in 0..5 {
+            w.tick_all(0.016);
+        }
+        let logs: Vec<String> = w.recent_events(200).iter()
+            .filter(|e| e.kind == "script_log")
+            .map(|e| e.text.clone())
+            .collect();
+        assert!(logs.iter().any(|m| m.contains("reached 3") || m.contains("reached 4") || m.contains("reached 5")), "true branch logs: {:?}", logs);
+        assert!(logs.iter().any(|m| m.contains("below 1") || m.contains("below 2")), "else branch logs: {:?}", logs);
+        assert!(logs.iter().any(|m| m.contains("nested-ok")), "nested logs: {:?}", logs);
+        assert!(logs.iter().any(|m| m.contains("zero-default")), "inline+default logs: {:?}", logs);
+        assert!(!logs.iter().any(|m| m.contains("reached 1") || m.contains("reached 2")), "false positives: {:?}", logs);
+        let listed = apply_editor_command(&mut w, &format!("apply_editor_command list_script_vars id={}", id.0)).unwrap();
+        assert!(listed.contains("count=5"), "{}", listed);
+        // @set overrides; editor set/clear commands work too.
+        w.define_script("setter", vec!["@set mode 7".to_string(), "@set mode {var:count}".to_string()]);
+        apply_editor_command(&mut w, &format!("apply_editor_command attach_script id={} name=setter", id.0)).unwrap();
+        w.tick_all(0.016);
+        assert_eq!(w.script_vars.get(&(id.0, "mode".to_string())).copied(), Some(5.0));
+        apply_editor_command(&mut w, &format!("apply_editor_command set_script_var id={} name=hp value=42", id.0)).unwrap();
+        assert_eq!(w.script_vars.get(&(id.0, "hp".to_string())).copied(), Some(42.0));
+        // Vars round-trip through save/load with hash equality.
+        let saved = w.to_json();
+        let h1 = w.snapshot_hash();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), h1, "script_vars did not round-trip");
+        assert_eq!(r.script_vars.get(&(id.0, "count".to_string())).copied(), Some(5.0));
+        apply_editor_command(&mut w, &format!("apply_editor_command clear_script_vars id={}", id.0)).unwrap();
+        assert!(w.script_vars.iter().all(|((eid, _), _)| *eid != id.0));
+    }
+
+    #[test]
+    fn minimal_second_scenario_loads_ticks_and_roundtrips() {
+        // Phase 12 proof: a different scenario (clay world, species and
+        // recipe overrides, no village jobs) runs on the same core via
+        // data alone — the content-pack shape of the generalized engine.
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/minimal.json");
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {}", path.display(), e));
+        let mut w = World::from_scenario_json(&text).unwrap();
+        assert_eq!(w.cells().len(), 12);
+        assert_eq!(w.agents().len(), 1);
+        assert_eq!(w.shrines().len(), 1);
+        assert!(w.recipe("torch").is_some(), "scenario recipe not loaded");
+        let aid = w.agents()[0].0;
+        let mut a = w.agent(aid).unwrap();
+        a.goods = 2.0;
+        w.set_agent(aid, a);
+        assert!(w.craft(aid, "torch").unwrap().starts_with("ok"));
+        for _ in 0..30 {
+            w.clock.advance(1);
+            w.tick_all(1.0);
+        }
+        let saved = w.to_json();
+        let h1 = w.snapshot_hash();
+        let r = World::from_json(&saved).unwrap();
+        assert_eq!(r.snapshot_hash(), h1, "minimal scenario state did not round-trip");
+    }
+
+    #[test]
+    fn perf_budget_tiers_and_check_budget() {
+        let ultra = DeviceTier::UltraLow.perf_budget();
+        let low = DeviceTier::Low.perf_budget();
+        let stdb = DeviceTier::Standard.perf_budget();
+        assert!(ultra.max_agents < low.max_agents && low.max_agents < stdb.max_agents);
+        assert!(ultra.max_cells < low.max_cells && low.max_cells < stdb.max_cells);
+        assert_eq!(ultra.target_ms_per_tick, 16.0);
+        let (mut w, ids) = cell_world();
+        let settings = EngineSettings { device_tier: DeviceTier::UltraLow, granular: GranularBackend::RigidOnly, ..EngineSettings::default() };
+        assert!(w.check_budget(&settings).unwrap().contains("budget ok"));
+        for _ in 0..65 { w.spawn_agent(ids[1], 10.0, 80.0).unwrap(); }
+        let err = w.check_budget(&settings).unwrap_err();
+        assert!(err.contains("agents 65 > 64"), "budget err: {}", err);
+    }
+    // ----- completion batch tests (2026-12-10) -----
+    fn completion_grid(w: &mut World, gw: i32, gh: i32) -> Vec<EntityId> {
+        let mut ids = Vec::new();
+        for gz in 0..gh { for gx in 0..gw { ids.push(w.spawn_cell(gx, gz, 1.0, MAT_DIRT)); } }
+        ids
+    }
+
+
+    #[test]
+    fn materials_computed_from_elements() {
+        let mut w = World::new(1);
+        // Stone composition from data/materials.json defaults: density
+        // is the mass-weighted elemental mean (~1891), not the old
+        // hand table (2600).
+        let stone = w.material_def(MAT_STONE).clone();
+        assert!(!stone.elements.is_empty(), "stone has no composition");
+        assert!((stone.density - 1891.0).abs() < 2.0, "stone density {} not computed", stone.density);
+        assert!(stone.flux_capacity > 15.0 && stone.resonance > 0.15, "stone flux/resonance {:?}", stone);
+        // Explicit elements in JSON recompute, explicit numbers then win.
+        w.load_materials_json(r#"{"materials":[{"id":3,"elements":[["Fe",1.0]],"crystallinity":0.5}]}"#).unwrap();
+        let ironish = w.material_def(MAT_STONE).clone();
+        assert!((ironish.density - 7870.0).abs() < 1.0, "pure Fe density way off: {}", ironish.density);
+        // Unknown element is rejected.
+        assert!(w.load_materials_json(r#"{"materials":[{"id":3,"elements":[["Xx",1.0]]}]}"#).is_err());
+    }
+
+    #[test]
+    fn extended_materials_56_load_with_computed_props() {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/materials_extended.json"))
+            .expect("materials_extended.json missing");
+        let mut w = World::new(2);
+        w.load_materials_json(&text).unwrap();
+        let ext: Vec<_> = w.materials.iter().filter(|m| m.id >= 5).collect();
+        assert!(ext.len() >= 56, "only {} extended materials", ext.len());
+        for m in &ext {
+            assert!(m.density > 50.0 && m.heat_capacity > 50.0, "{} bad computed props d={} h={}", m.name, m.density, m.heat_capacity);
+            assert!(!m.elements.is_empty(), "{} has no composition", m.name);
+        }
+        let iron = w.materials.iter().find(|m| m.name == "iron").unwrap();
+        assert!(iron.density > 6000.0, "iron density {}", iron.density);
+    }
+
+    #[test]
+    fn deb_derived_matches_tuned_reference_species() {
+        let grazer = SpeciesDef::grazer();
+        let (_a, m) = grazer.deb_derived();
+        assert!((m - 0.045).abs() < 0.002, "grazer derived maint {} != tuned 0.045", m);
+        let plant = SpeciesDef::plant();
+        let (a, mp) = plant.deb_derived();
+        assert!((a - 0.12).abs() < 0.005, "plant derived assim {}", a);
+        assert!(mp > 0.008 && mp < 0.035, "plant derived maint {}", mp);
+        // Long-lived species maintain cheaper per unit time.
+        let mut short = SpeciesDef::grazer(); short.lifespan = 600.0;
+        let (_, ms) = short.deb_derived();
+        assert!(ms > m * 1.3, "short-lived maint {} should exceed {}", ms, m);
+    }
+
+    #[test]
+    fn anatomy_segments_mass_and_character_com() {
+        let segs = anatomy_segments();
+        let total: f64 = segs.iter().map(|s| s.mass_frac).sum();
+        assert!((total - 1.0).abs() < 1e-9, "segment fractions sum {}", total);
+        let ch = generate_character(42, 2000.0);
+        assert!(ch.com_z > 0.4 * ch.height_m && ch.com_z < 0.7 * ch.height_m, "com_z {} for h {}", ch.com_z, ch.height_m);
+        assert!(ch.total_inertia > 0.5 && ch.total_inertia < 30.0, "inertia {}", ch.total_inertia);
+        let ch2 = generate_character(42, 2000.0);
+        assert_eq!(ch, ch2, "same seed must reproduce the same character");
+    }
+
+    #[test]
+    fn fungi_plant_mutualism_and_grazer_competition() {
+        // Plant with fungi neighbour gains more energy than a lone plant.
+        let run = |with_fungi: bool, with_rival: bool| -> f64 {
+            let mut w = World::new(5);
+            let ids = completion_grid(&mut w, 3, 3);
+            let c = ids[1 * 3 + 1];
+            let mut cell = w.cell(c).unwrap(); cell.water = 1.0; cell.detritus = 2.0; w.set_cell(c, cell);
+            w.spawn_organism(c, SP_PLANT, 2.0, 0.5).unwrap();
+            if with_fungi { w.spawn_organism(c, SP_FUNGI, 4.0, 0.5).unwrap(); }
+            if with_rival {
+                w.spawn_organism(c, SP_PLANT, 3.0, 0.5).unwrap();
+                let g1 = w.spawn_organism(c, SP_GRAZER, 3.0, 1.0).unwrap();
+                let g2 = w.spawn_organism(c, SP_GRAZER, 3.0, 1.0).unwrap();
+                let _ = (g1, g2);
+            }
+            for _ in 0..150 {
+                // keep the cell fed so the mutualism signal isn't
+                // masked by detritus exhaustion in both arms
+                let mut c2 = w.cell(c).unwrap(); c2.detritus = 2.0; c2.water = 1.0; w.set_cell(c, c2);
+                w.tick_biology(1.0);
+            }
+            w.organisms().iter().filter(|(_, o)| o.species == SP_PLANT)
+                .map(|(_, o)| o.biomass).sum::<f64>()
+        };
+        let solo = run(false, false);
+        let sym = run(true, false);
+        assert!(sym > solo * 1.03, "fungi mutualism no effect: solo {} sym {}", solo, sym);
+        let crowded = run(false, true);
+        assert!(crowded < solo * 1.6, "competition sanity: crowded {} solo {}", crowded, solo);
+    }
+
+    #[test]
+    fn open_invention_without_recipe() {
+        let mut w = World::new(9);
+        let ids = completion_grid(&mut w, 3, 3);
+        let agent = w.spawn_agent(ids[4], 10.0, 90.0).unwrap();
+        let mut a = w.agent(agent).unwrap(); a.goods = 10.0; w.set_agent(agent, a);
+        // Refuses before spending when broke.
+        let broke = w.spawn_agent(ids[0], 10.0, 90.0).unwrap();
+        assert!(w.invent(broke, &["wood", "sharp"], 5.0).is_err());
+        let h1 = w.invent(agent, &["Wood", "sharp", "handle"], 2.0).unwrap();
+        let h2 = w.invent(agent, &["handle", "wood", "sharp"], 2.0).unwrap();
+        assert_eq!(h1, h2, "same tag set must hash to the same skill regardless of order/case");
+        assert_eq!(w.agent(agent).unwrap().invented.iter().filter(|x| **x != 0).count(), 1, "re-invention must not duplicate");
+        // Crafting works with no recipe anywhere in the data.
+        let pid = w.craft_invented(agent, h1, 1.0).unwrap();
+        assert!(w.parcel(pid).is_some());
+        assert!(w.craft_invented(agent, 0xdead, 1.0).is_err(), "unknown skill must refuse");
+        // Invented skills survive save/load.
+        let saved = w.to_json();
+        let w2 = World::from_json(&saved).unwrap();
+        assert!(w2.agent(agent).unwrap().invented.contains(&h1), "invented skill lost in save/load");
+    }
+
+    #[test]
+    fn caravan_route_travels_and_arrives() {
+        let mut w = World::new(11);
+        let ids = completion_grid(&mut w, 12, 3);
+        let m1 = w.spawn_market(ids[1]).unwrap();
+        let m2 = w.spawn_market(ids[10]).unwrap();
+        let _ = (m1, m2);
+        // Force stock on the destination market.
+        for (mid, _) in w.markets() {
+            let mut m = w.market(mid).unwrap(); m.goods_stock = 20.0; w.set_market(mid, m);
+        }
+        let mut departed = false; let mut arrived = false;
+        for _ in 0..600 {
+            w.clock.advance(1);
+            w.tick_agents(1.0);
+            if w.events.events.values().any(|e| e.kind == "caravan_departed") { departed = true; }
+            if w.events.events.values().any(|e| e.kind == "caravan_arrived") { arrived = true; break; }
+        }
+        assert!(departed, "caravan never departed");
+        assert!(arrived, "caravan never arrived within 600 ticks");
+        assert!(w.caravan.is_none(), "caravan state not cleared after arrival");
+    }
+
+    #[test]
+    fn save_migration_v1_loads_and_ticks() {
+        let mut w = World::new(13);
+        let ids = completion_grid(&mut w, 3, 3);
+        w.spawn_agent(ids[4], 10.0, 90.0).unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(&w.to_json()).unwrap();
+        // Downgrade to a v1-shaped save: strip version + truncate rows.
+        v.as_object_mut().unwrap().remove("save_version");
+        v.as_object_mut().unwrap().remove("inventions");
+        v.as_object_mut().unwrap().remove("caravan");
+        if let Some(agents) = v.get_mut("agents").and_then(|x| x.as_array_mut()) {
+            for a in agents.iter_mut() { if let Some(r) = a.as_array_mut() { r.truncate(15); } }
+        }
+        let w2 = World::from_json(&v.to_string()).expect("v1 save must migrate and load");
+        assert_eq!(w2.agents().len(), 1);
+        let mut w2 = w2;
+        w2.tick_agents(1.0); // must not panic on migrated defaults
+    }
+
+    // ----- Ring-Craft engine completion tests -----
+
+    #[test]
+    fn ledger_balances_after_cast_and_regen() {
+        let (mut w, ids) = cell_world();
+        let caster = w.spawn_agent(ids[1], 10.0, 80.0).unwrap();
+        assert!(w.flux_balance().abs() < 1e-9, "initial balance {}", w.flux_balance());
+        w.cast_thermal(caster, ids[1], 2.0).unwrap();
+        assert!(w.flux_balance().abs() < 1e-6, "balance after thermal {}", w.flux_balance());
+        assert!(w.residue_total() > 0.0, "thermal cast left no residue");
+        w.tick_agents(1.0);
+        assert!(w.flux_balance().abs() < 1e-6, "balance after regen tick {}", w.flux_balance());
+    }
+
+    #[test]
+    fn electricity_charge_conserves_and_sparks() {
+        let (mut w, ids) = cell_world();
+        w.set_charge(ids[1], 1000.0);
+        w.tick_electric(1.0);
+        let total: f64 = w.cells().iter().map(|(id, _)| w.charge_of(*id)).sum::<f64>() + w.ground_charge;
+        assert!((total - 1000.0).abs() < 1e-6, "charge total {} != 1000", total);
+        assert!(w.events.events.values().any(|e| e.kind == "spark"), "no breakdown spark");
+    }
+
+    #[test]
+    fn inscription_prepare_trigger_and_break() {
+        let (mut w, ids) = cell_world();
+        let caster = w.spawn_agent(ids[1], 10.0, 80.0).unwrap();
+        let mut a = w.agent(caster).unwrap(); a.goods = 5.0; w.set_agent(caster, a);
+        let ins = w.inscribe(caster, "heat_trigger_glow", ids[1], 1.0).unwrap();
+        assert!((w.agent(caster).unwrap().goods - 4.5).abs() < 1e-9, "medium not consumed");
+        let state = w.inscription(ins).unwrap();
+        assert_eq!(state.state, INSC_ARMED);
+        // Heat the substrate cell past the trigger value (2.0): tick triggers it.
+        let mut c = w.cell(ids[1]).unwrap(); c.heat = 5.0; w.set_cell(ids[1], c);
+        w.tick_inscriptions(1.0);
+        assert!(w.cell(ids[1]).unwrap().glow > 0.0, "heat-triggered inscription did not glow");
+        w.break_inscription(ins).unwrap();
+        assert_eq!(w.inscription(ins).unwrap().state, INSC_BROKEN);
+        assert!(w.trigger_inscription(ins, None).is_err(), "broken inscription triggered");
+        assert!(w.flux_balance().abs() < 1e-6, "inscription balance {}", w.flux_balance());
+    }
+
+    #[test]
+    fn store_tap_transfer_conserve_energy() {
+        let (mut w, ids) = cell_world();
+        let caster = w.spawn_agent(ids[1], 10.0, 80.0).unwrap();
+        let cell = w.cell(ids[1]).unwrap();
+        let res = w.spawn_reservoir([1.0, cell.ground_h + 0.3, 1.0], 50.0, 0.0).unwrap();
+        let mut req = ActRequest::simple(CH_THERMAL, res, 4.0);
+        req.pattern = Some("store_energy".to_string());
+        let out = w.act_pattern(caster, req).unwrap();
+        assert!((out.spent - 4.0).abs() < 1e-9);
+        assert!((w.source(res).unwrap().amount - 3.6).abs() < 1e-9);
+        assert!(w.flux_balance().abs() < 1e-6, "store balance {}", w.flux_balance());
+        let mut req2 = ActRequest::simple(CH_THERMAL, res, 2.0);
+        req2.pattern = Some("tap_energy".to_string());
+        w.act_pattern(caster, req2).unwrap();
+        assert!((w.agent(caster).unwrap().flux - 8.0).abs() < 1e-9, "tap did not return energy");
+        assert!(w.flux_balance().abs() < 1e-6, "tap balance {}", w.flux_balance());
+    }
+
+    #[test]
+    fn beliefs_adopt_spread_and_survive_save() {
+        let (mut w, ids) = cell_world();
+        w.load_lore_json(r#"{"lore":[{"id":"test-omen","kind":"omen","era":"village","region":"home_village","title":"Test Omen","text":"Crows mean rain.","practice":"watch_sky","confidence_seed":0.8}]}"#).unwrap();
+        let a = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        let b = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        let cell = w.cell(ids[1]).unwrap();
+        let shrine = w.spawn_parcel([1.0, cell.ground_h + 0.25, 1.0], Parcel::box_([0.5, 0.5, 0.5], 2.0, 0.9));
+        w.set_shrine(shrine, Shrine { ceremonies: 0 });
+        for _ in 0..300 {
+            w.clock.advance(1);
+            w.tick_beliefs(1.0);
+            if w.belief_of(a, "test-omen") > 0.0 && w.belief_of(b, "test-omen") > 0.0 { break; }
+        }
+        assert!(w.belief_of(a, "test-omen") > 0.0, "agent a never adopted belief");
+        assert!(w.belief_of(b, "test-omen") > 0.0, "belief never spread to agent b");
+        let saved = w.to_json();
+        let w2 = World::from_json(&saved).unwrap();
+        assert_eq!(w2.belief_of(a, "test-omen"), w.belief_of(a, "test-omen"), "belief lost in save/load");
+    }
+
+    #[test]
+    fn parcel_displaces_water_downhill() {
+        let (mut w, ids) = cell_world();
+        let mut center = w.cell(ids[1]).unwrap(); center.ground_h = 1.0; center.water = 1.0; w.set_cell(ids[1], center);
+        let mut right = w.cell(ids[2]).unwrap(); right.ground_h = 0.5; right.water = 0.0; w.set_cell(ids[2], right);
+        let _pid = w.spawn_parcel([1.0, 1.5, 0.0], Parcel::box_([2.0, 1.0, 2.0], 10.0, 0.8));
+        let before = w.cell(ids[1]).unwrap().water;
+        w.tick_parcel_water(1.0);
+        assert!(w.cell(ids[2]).unwrap().water > 0.05, "displaced water did not reach downhill neighbour");
+        assert!(w.cell(ids[1]).unwrap().water < before, "source cell water did not fall");
+    }
+
+    #[test]
+    fn calendar_advances_and_seasons() {
+        let (mut w, ids) = cell_world();
+        let _ = ids;
+        assert_eq!(w.season_at(0), 0);
+        assert_eq!(w.season_at(24 * 90), 1);
+        w.clock.tick = 24;
+        w.tick_calendar(1.0);
+        assert_eq!(w.calendar_day, 1);
+    }
+
+    #[test]
+    fn materials_compute_electric_properties() {
+        let mut w = World::new(3);
+        w.load_materials_json(r#"{"materials":[{"id":60,"name":"ironx","elements":[["Fe",1.0]],"crystallinity":0.5}]}"#).unwrap();
+        let iron = w.material_def(60);
+        assert!(iron.electric_conductivity > 0.8, "iron conductivity {}", iron.electric_conductivity);
+        assert!(iron.couplings[CH_ELECTRIC] > 0.8);
+        let dirt = w.material_def(MAT_DIRT);
+        assert!(iron.dielectric_strength < dirt.dielectric_strength,
+            "metal dielectric {} should be below dirt {}", iron.dielectric_strength, dirt.dielectric_strength);
+        // Explicit resonance_profile overrides computed couplings.
+        w.load_materials_json(r#"{"materials":[{"id":60,"resonance_profile":[0,0,-0.5,0,0,0,0,0,0]}]}"#).unwrap();
+        assert_eq!(w.material_def(60).couplings[CH_ELECTRIC], -0.5);
+    }
+
+    #[test]
+    fn anatomy_leg_function_slows_with_fracture() {
+        let (mut w, ids) = cell_world();
+        let a = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        assert!(leg_function(&w.agent(a).unwrap()) > 0.95);
+        w.injure(a, "fracture", 0.8).unwrap();
+        let ag = w.agent(a).unwrap();
+        assert!(leg_function(&ag) < 0.7, "leg function {}", leg_function(&ag));
+        assert!(move_factor(&ag) < 0.8, "move factor {}", move_factor(&ag));
+        let segs = body_segment_states(&ag);
+        assert!(segs.iter().any(|s| s.segment.contains("leg_l") && s.damage > 0.3), "leg damage missing: {:?}", segs);
+    }
+
+    #[test]
+    fn save_v3_roundtrip_preserves_ringcraft_state() {
+        let (mut w, ids) = cell_world();
+        let caster = w.spawn_agent(ids[1], 10.0, 80.0).unwrap();
+        w.cast_thermal(caster, ids[1], 2.0).unwrap();
+        w.cast_electric(caster, ids[1], 3.0).unwrap();
+        let cell = w.cell(ids[1]).unwrap();
+        let res = w.spawn_reservoir([1.0, cell.ground_h + 0.3, 1.0], 50.0, 5.0).unwrap();
+        let _ = res;
+        let h1 = w.snapshot_hash();
+        let saved = w.to_json();
+        assert!(saved.contains("\"save_version\":3"), "save is not v3");
+        let w2 = World::from_json(&saved).unwrap();
+        assert_eq!(w2.snapshot_hash(), h1, "v3 round-trip hash mismatch");
+        assert!(w2.flux_balance().abs() < 1e-6, "loaded balance {}", w2.flux_balance());
+    }
+
+    #[test]
+    fn long_chain_storm_spark_fire_detritus() {
+        let (mut w, ids) = cell_world();
+        let plant = w.spawn_organism(ids[1], SP_PLANT, 2.0, 0.5).unwrap();
+        let det0 = w.cell(ids[1]).unwrap().detritus;
+        w.set_charge(ids[1], 1000.0);
+        w.tick_electric(1.0);
+        assert!(w.events.events.values().any(|e| e.kind == "spark"), "chain: no spark");
+        assert!(w.cell(ids[1]).unwrap().heat > 1.0, "chain: spark left no heat");
+        w.tick_fire(1.0);
+        assert!(w.organism(plant).is_none(), "chain: plant survived spark-fire");
+        assert!(w.cell(ids[1]).unwrap().detritus > det0, "chain: dead plant did not become detritus");
+    }
+
+    #[test]
+    fn electric_shock_injures_via_resolver() {
+        let (mut w, ids) = cell_world();
+        let a = w.spawn_agent(ids[1], 10.0, 90.0).unwrap();
+        w.set_charge(ids[1], 1000.0);
+        w.tick_electric(1.0);
+        let ag = w.agent(a).unwrap();
+        assert!(ag.nerve > 0.0, "shock did not injure via resolver: nerve {}", ag.nerve);
+        assert!(w.events.events.values().any(|e| e.kind == "shock"), "no shock event");
+    }
+
+    #[test]
+    fn fixed_structure_weathers_on_wet_ground() {
+        let (mut w, ids) = cell_world();
+        let mut c = w.cell(ids[1]).unwrap(); c.wet_history = 1.0; w.set_cell(ids[1], c);
+        let mut p = Parcel::box_([1.0, 1.0, 1.0], 5.0, 0.8);
+        p.fixed = true; p.fuel = 2.0;
+        let pid = w.spawn_parcel([1.0, 1.5, 0.0], p);
+        w.tick_weathering(10.0);
+        let after = w.parcel(pid).unwrap();
+        assert!(after.fuel < 2.0 && after.ash > 0.0, "structure did not weather: fuel {} ash {}", after.fuel, after.ash);
+        assert!((after.fuel + after.ash - 2.0).abs() < 1e-9, "weathering mass not conserved");
+    }
+
+    #[test]
+    fn spawn_character_body_segments_sum_and_bond() {
+        let (mut w, ids) = cell_world();
+        let body = w.spawn_character_body(ids[1], 42, 70.0).unwrap();
+        assert_eq!(body.len(), anatomy_segments().len());
+        let total: f64 = body.iter().filter_map(|id| w.parcel(*id)).map(|p| p.mass).sum();
+        assert!((total - 70.0).abs() < 1e-6, "segment mass sum {}", total);
+        assert!(w.muscles().len() >= 9, "body muscles missing: {}", w.muscles().len());
+    }
+
+    #[test]
+    fn muscle_pulls_displaced_segment_back() {
+        let (mut w, ids) = cell_world();
+        let body = w.spawn_character_body(ids[1], 42, 70.0).unwrap();
+        let foot = body[10];
+        let orig = w.position(foot).unwrap();
+        let mut displaced = orig; displaced[0] += 1.0;
+        w.set_position(foot, displaced);
+        for _ in 0..8 { w.tick_muscles(1.0); }
+        let now = w.position(foot).unwrap();
+        assert!((now[0] - orig[0]).abs() < 0.5, "muscle did not pull foot back: orig {:?} now {:?}", orig, now);
+    }
+
+}

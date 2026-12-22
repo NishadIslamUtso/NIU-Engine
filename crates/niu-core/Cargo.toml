@@ -1,0 +1,39 @@
+[package]
+name = "niu-core"
+version = "0.1.0"
+edition = "2021"
+description = "NIU Engine core library - simulation, world, and RPC server"
+
+[dependencies]
+waken-core = { path = "../waken-core" }
+waken-chrono = { path = "../waken-chrono", optional = true }
+waken-dem = { path = "../waken-dem", optional = true }
+waken-fsi = { path = "../waken-fsi", optional = true }
+
+serde = { workspace = true }
+serde_json = { workspace = true }
+oneshot = "0.2"
+wasmi = "2"
+libloading = { workspace = true }
+rand = "0.8"
+chacha20poly1305 = "0.10"  # Symmetric encryption for DTLS-lite over UDP
+aead = "0.5"  # AEAD traits for chacha20poly1305
+generic-array = "0.14"  # GenericArray type for nonce construction
+# UDP transport uses std::net::UdpSocket + std::sync::mpsc only
+
+[features]
+# Chrono rigid (NSC) + DEM (GPU) inside the core tick. Requires an
+# MSVC-target build (Chrono libs are MSVC-built):
+#   cargo build --release --target x86_64-pc-windows-msvc --features chrono
+chrono = ["dep:waken-chrono", "dep:waken-dem"]
+
+# SPH fluid-solid coupling (FSI) inside the core tick. Requires
+# MSVC-target build (Chrono libs are MSVC-built):
+#   cargo build --release --target x86_64-pc-windows-msvc --features sph
+sph = ["dep:waken-fsi"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+opt-level = 3
