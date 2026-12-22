@@ -246,7 +246,7 @@ impl ChronoSession {
         {
             let pos_map: BTreeMap<u64, [f64; 3]> = current.iter().map(|(id, pp, _)| (id.0, *pp)).collect();
             let quat_map: BTreeMap<u64, Quat> = current.iter()
-                .filter_map(|(id, _, _)| world.rotation(*id).ok().map(|q| (id.0, q)))
+                .filter_map(|(id, _, _) | world.rotation(*id).map(|q| ( id.0, q )))
                 .collect();
             let ids_to_sync: Vec<u64> = self.known.keys().copied().collect();
             if !ids_to_sync.is_empty() {
@@ -303,8 +303,8 @@ impl ChronoSession {
     /// Returns (pair_count, Vec<(body_id, [force3], [torque3])>), one entry per unique body found in contacts.
     pub fn get_contact_forces(&self, max_pairs: usize) -> Result<(usize, Vec<(u64, [f64; 3], [f64; 3])>), String> {
         let mut ids_out = vec![0u64; max_pairs];
-        let force_out = vec![0.0_f64; 3 * max_pairs];
-        let torque_out = vec![0_f64; 3 * max_pairs];
+        let mut force_out = vec![0.0_f64; 3 * max_pairs];
+        let mut torque_out = vec![0_f64; 3 * max_pairs];
         let n = unsafe { waken_chrono_get_all_contact_forces(self.handle, ids_out.as_mut_ptr(), force_out.as_mut_ptr(), torque_out.as_mut_ptr(), max_pairs as c_int) };
         if n < 0 { return Err(format!("get_contact_forces failed with code {}", n)); }
         let mut result = Vec::new();
@@ -312,7 +312,7 @@ impl ChronoSession {
             let id = ids_out[i];
             result.push((id, [force_out[i*3], force_out[i*3+1], force_out[i*3+2]], [torque_out[i*3], torque_out[i*3+1], torque_out[i*3+2]]));
         }
-        Ok((n as usize, result, String::new()))
+        Ok((n as usize, result))
     }
 
     /// Update BCE boundary positions from current body poses (FSI deeper sync).

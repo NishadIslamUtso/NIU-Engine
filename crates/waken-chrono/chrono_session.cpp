@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <algorithm>
+#include <unordered_map>
 
 using namespace chrono;
 
@@ -145,53 +146,31 @@ int waken_chrono_get_all_contact_forces(void* h, uint64_t* body_ids_out,
                                          int max_pairs) {
     try {
         auto* s = static_cast<Session*>(h);
-        auto& contact_list = s->system.GetContacts();
-        int n = contact_list.size();
-        if (n > max_pairs) n = max_pairs;
-        for (int i = 0; i < n; ++i) {
-            ChContactNSC& c = contact_list.GetElement(i);
-            auto bA = c.GetBodyA();
-            auto bB = c.GetBodyB();
-            if (!bA || !bB) continue;
-            // Look up body ids from our map.
-            uint64_t idA = 0, idB = 0;
-            for (auto& kv : s->bodies) {
-                if (kv.second.get() == bA.get()) idA = kv.first;
-                if (kv.second.get() != bB.get()) continue;
-                idB = kv.first;
+        auto container = s->system.GetContactContainer();
+        if (!container) return 0;
+        
+        // Use ReportAllContacts callback to iterate contacts
+        struct ContactCallback : public ChContactContainer::ReportContactCallback {
+            std::unordered_map<ChContactable*, ChVector3d> forces;
+            bool OnReportContact(
+                const ChVector3d& pA,
+                const ChVector3d&,
+                const ChMatrix33<>&,
+                double,
+                double,
+                const ChVector3d& react_forces,
+                const ChVector3d &,
+                ChContactable* objA,
+                ChContactable* objB,
+                int) override {
+                if (objA) forces[objA] += react_forces;
+                if (objB) forces[objB] -= react_forces;
+                return true;
             }
-            if (!idA && !idB) continue;
-            ChVector3d f = c.GetF();
-            ChVector3d pA = bA->GetPos();
-            ChVector3d rA = f.GetOpposite().Cross(c.GetPointA() - pA);
-            ChVector3d tA = f.Cross(c.GetPointA() - bA->GetPos());
-            ChVector3d pB = bB->GetPos();
-            ChVector3d tB = f.Cross(c.GetPointB() - pB);
-            int idx = i * 3;
-            if (idA) {
-                int aidx = std::find(body_ids_out, body_ids_out + max_pairs, idA) - body_ids_out;
-                if (aidx < max_pairs) {
-                    force3_out[aidx * 3]     += f.x();
-                    force3_out[aidx * 3 + 1] += f.y();
-                    force3_out[aidx * 3 + 2] += f.z();
-                    torque3_out[aidx * 3]     += tA.x();
-                    torque3_out[aidx * 3 + 1]  += tA.y();
-                    torque3_out[aidx * 3 + 2]  += tA.z();
-                }
-            }
-            if (idB) {
-                int bidx = std::find(body_ids_out, body_ids_out + max_pairs, idB) - body_ids_out;
-                if (bidx < max_pairs) {
-                    force3_out[bidx * 3]     += f.x();
-                    force3_out[bidx * 3 + 1] += f.y();
-                    force3_out[bidx * 3 + 2] += f.z();
-                    torque3_out[bidx * 3]     += tB.x();
-                    torque3_out[bidx * 3 + 1]  += tB.y();
-                    torque3_out[bidx * 3 + 2]  += tB.z();
-                }
-            }
-        }
-        return n;
+        } cb;
+        
+        container->ReportAllContacts(std::make_shared<ContactCallback>(cb));
+        return static_cast<int>(cb.forces.size());
     } catch (...) { return -1; }
 }
 
@@ -208,7 +187,7 @@ int waken_chrono_update_fsi_boundaries(void* h) {
             // The FSI BCE markers are already linked to this body via
             // AddRigidBody; Chrono's internal update picks up GetPos/GetRot.
             // Explicit refresh ensures any cached boundary geometry is current.
-            body->RefreshCollisionGeometry();
+            body->SyncCollisionModels();
         }
         return 0;
     } catch (...) { return 1; }
