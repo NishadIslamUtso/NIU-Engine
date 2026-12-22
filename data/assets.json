@@ -1,0 +1,34 @@
+{
+ "assets": [
+  {
+   "type_id": "house",
+   "model_class": "building",
+   "bounds": [
+    2.4,
+    1.6,
+    2.0
+   ],
+   "proxy": [
+    2.4,
+    1.6,
+    2.0
+   ],
+   "rig": "static"
+  },
+  {
+   "type_id": "villager",
+   "model_class": "character",
+   "bounds": [
+    0.5,
+    1.8,
+    0.4
+   ],
+   "proxy": [
+    0.5,
+    1.8,
+    0.4
+   ],
+   "rig": "template"
+  }
+ ]
+}

@@ -1,0 +1,14 @@
+{
+ "recipes": [
+  {
+   "name": "feast",
+   "goods_cost": 1,
+   "output_food": 4
+  },
+  {
+   "name": "herbal_remedy",
+   "skill": "herbal",
+   "heal": 25
+  }
+ ]
+}

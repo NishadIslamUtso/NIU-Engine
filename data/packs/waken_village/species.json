@@ -1,0 +1,58 @@
+{
+ "species": [
+  {
+   "id": 0,
+   "name": "plant",
+   "diet": 0,
+   "assim_rate": 0.12,
+   "maint_rate": 0.02,
+   "reserve_fraction": 0.3,
+   "growth_frac": 0.5,
+   "water_use_ratio": 0.5,
+   "nutrient_use_ratio": 0.1,
+   "nutrient_boost": 0.25,
+   "nutrient_cap": 4.0,
+   "pollution_coeff": 1.0,
+   "seed_biomass": 3.0,
+   "seed_cost": 0.5,
+   "seedling_biomass": 0.2,
+   "seedling_energy": 0.1,
+   "lifespan": 20000.0,
+   "maint_exponent": 1.0,
+   "deb": true
+  },
+  {
+   "id": 1,
+   "name": "grazer",
+   "diet": 1,
+   "maint_rate": 0.045,
+   "reserve_fraction": 0.3,
+   "growth_frac": 0.5,
+   "pollution_coeff": 1.0,
+   "bite_fraction": 0.25,
+   "bite_cap": 0.15,
+   "assim_efficiency": 0.6,
+   "breed_biomass": 4.0,
+   "breed_energy_min": 1.0,
+   "breed_cost_biomass": 1.0,
+   "breed_cost_energy": 0.5,
+   "offspring_biomass": 1.0,
+   "offspring_energy": 0.3,
+   "maint_exponent": 0.75,
+   "lifespan": 6000.0,
+   "deb": true
+  },
+  {
+   "id": 2,
+   "name": "insect",
+   "diet": 2,
+   "pollution_coeff": 1.0,
+   "carrying_capacity": 100.0,
+   "cohort_growth": 0.05,
+   "cohort_mortality": 0.01,
+   "biomass_per": 0.01,
+   "lifespan": 2000.0,
+   "maint_exponent": 0.75
+  }
+ ]
+}

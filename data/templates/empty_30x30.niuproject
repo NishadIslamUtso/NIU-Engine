@@ -1,0 +1,55 @@
+{
+  "format": "niu-project-v1",
+  "exportedAt": "2026-12-17T00:00:00.000Z",
+  "coreScene": {
+    "seed": 12345,
+    "material": "dirt",
+    "heights": []
+  },
+  "meta": {
+    "settings": {
+      "deviceTier": "standard",
+      "granular": "rigid_only",
+      "shadowMapSize": 2048,
+      "maxTextureSize": 2048,
+      "maxGrains": 4096,
+      "maxParticles": 1024,
+      "bloomEnabled": true,
+      "renderLodBias": 1.0,
+      "simCadenceMs": 16.0,
+      "headlessSim": false,
+      "demStepSize": 0.002,
+      "autosaveSec": 120
+    },
+    "displayFlags": {
+      "sun": true,
+      "shadows": true,
+      "fog": true,
+      "chunkGrid": true,
+      "water": true,
+      "proxies": true,
+      "realisticPbr": false,
+      "postBloom": true,
+      "splitView": false,
+      "secondView": "2dTop"
+    },
+    "shaderGraph": {
+      "graphNodes": [],
+      "liveSyncToScene": false,
+      "roughness": 0.85,
+      "metallic": 0.0,
+      "mossBlend": 0.22,
+      "fresnel": 0.45
+    },
+    "rigState": {
+      "entities": [],
+      "playing": false,
+      "time": 0
+    },
+    "scripts": [],
+    "prefabs": [],
+    "visualScript": [],
+    "particleGraph": [],
+    "shaderGraphDoc": []
+  }
+}

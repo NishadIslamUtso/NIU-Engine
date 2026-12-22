@@ -1,0 +1,264 @@
+{
+  "lore": [
+    {
+      "id": "alveria-church-bell-ghost",
+      "kind": "ghost_story",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "The Bell That Rings Itself",
+      "text": "In a churchyard tale, a bell rings without hands on storm nights, warning that a soul buried without rites still seeks the road home.",
+      "practice": "avoid_churchyard_at_night",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "alveria-plague-mark",
+      "kind": "folk_explanation",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Bad Air and Plague Marks",
+      "text": "Sickness is blamed on corrupt air, comets, and houses marked by death; red crosses and prayers are used to guard doors.",
+      "practice": "mark_door_and_pray",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "alveria-witch-suspicion",
+      "kind": "rumour",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "The Miller's Wife and the Storm",
+      "text": "After a roof is torn off in a storm, neighbours whisper that the miller's wife was seen speaking to the wind at dusk.",
+      "practice": "shun_suspected_witch",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "alveria-friday-ill-omen",
+      "kind": "superstition",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Friday Ill-omened For Journeys",
+      "text": "Beginning a journey on a Friday is avoided; travellers wait for the next morning or hear mass first for luck.",
+      "practice": "delay_friday_journeys",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "alveria-milk-witch",
+      "kind": "rumour",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "The Milk Witch",
+      "text": "When milk sours in many houses at once, talk blames a witch stealing the cream; neighbours watch the dairy door at dusk.",
+      "practice": "watch_dairy_at_dusk",
+      "confidence_seed": 0.45
+    },
+    {
+      "id": "alveria-bread-omen",
+      "kind": "omen",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Bread Risingrink Wrong",
+      "text": "Bread that fails to rise before a feast is read as a household warning; the baker checks the door and hearth for ill luck before serving.",
+      "practice": "check_hearth_before_feast",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "alveria-crossroads-burial",
+      "kind": "custom",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Crossroads Burial Tale",
+      "text": "Suicides and strangers were said to be buried at crossroads with a stake, so their spirits would not find the village road home.",
+      "practice": "avoid_crossroads_at_night",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "inst-alveria-guild-license",
+      "kind": "institution",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Guild License for Drafters",
+      "text": "Only guild-licensed drafters may sell marked work in town markets; unlicensed marks are scraped off by the market court and the maker fined.",
+      "practice": "require_guild_license",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "inst-alveria-manor-dues",
+      "kind": "institution",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Manor Dues and Labour Days",
+      "text": "Tenants owe labour days and grain dues to the manor; missing them brings the reeve, not excuses, whatever the weather.",
+      "practice": "owe_labour_days",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "alveria-iron-threshold",
+      "kind": "custom",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Iron at the Threshold",
+      "text": "Iron nails, hooks, or a horseshoe are fixed at door thresholds and cradles to keep spirits and witchcraft out. The old powers are said to hate cold iron, and no whisper slips past it into the house.",
+      "practice": "fix_iron_at_threshold",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "alveria-animal-omens",
+      "kind": "omen",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Birds and Crossing Beasts",
+      "text": "Crows settling on a roof, an owl flying over a house, or a cat or hare crossing the road all portend misfortune; meeting a wolf, a serpent, or a toad is read the other way, as a good sign for the journey.",
+      "practice": "turn_back_for_bad_animal_omen",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "alveria-stjohn-herbs",
+      "kind": "ritual",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "St John's Day Herbs",
+      "text": "On St John's Day, special herbs are gathered and burned in the fields to protect the crops from storms, and crosses are raised against the tempest before it gathers.",
+      "practice": "burn_stjohn_herbs_in_fields",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "alveria-cruentation",
+      "kind": "folk_explanation",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "The Bleeding Corpse",
+      "text": "A murdered corpse is believed to bleed afresh when the killer is brought into its presence, so suspects were made to stand by the body and the wound itself was taken as testimony.",
+      "practice": "confront_suspect_with_corpse",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "alveria-revenants",
+      "kind": "ghost_story",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "The Walking Dead",
+      "text": "Revenants are not wisps but corpses that climb from the grave to plague the living — explained variously as demons animating the dead, or unshriven sinners refused rest. Burning the body was the surest way to lay such a spirit.",
+      "practice": "burn_revenant_corpse",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "alveria-witch-pact",
+      "kind": "rumour",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "The Witch's Pact",
+      "text": "A witch is believed to renounce baptism, sign a pact with the Devil in blood, fly by ointment to the sabbath, and keep a familiar in animal shape. Her maleficium — blighted crops, sick cattle, impotence — is blamed on that bargain.",
+      "practice": "accuse_witch_of_pact",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "alveria-purgatory-souls",
+      "kind": "folk_explanation",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Souls in Purgatory",
+      "text": "Souls not yet clean wander between death and judgement, expiating sins in purgatory's fire. The living shorten their stay with masses and prayers, and unshriven dead are heard in night processions, clamouring for remembrance.",
+      "practice": "pray_masses_for_souls",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "alveria-possession-exorcism",
+      "kind": "ritual",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Possession and Exorcism",
+      "text": "A demoniac speaks in tongues, loathes sacred things, and shows impossible strength; the cause is a devil lodged in the body. Priests answer with exorcism rites, holy water, relics, and fasting until the spirit is driven out.",
+      "practice": "call_priest_for_exorcism",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "alveria-restless-dead",
+      "kind": "belief",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "The Unquiet Dead",
+      "text": "A person who dies violently or far from home is said to stay as a bhoot — an unsatisfied spirit that cannot rest until its rites are finished. In alveria villages a lamp is kept burning the first nights after such a death so the dead finds the way home.",
+      "practice": "keep_lamp_for_restless_dead",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "alveria-churel-tree",
+      "kind": "belief",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "She Who Waits by the Tree",
+      "text": "A woman who died in childbirth is feared as a churel: a beautiful woman with feet turned backwards who waits where paths cross and under old trees, calling travellers by name. Elders in alveria warn that answering a familiar voice at dusk invites trouble, and food is left at the tree's foot to turn her aside.",
+      "practice": "leave_food_at_crossroads_tree",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "alveria-fourteen-lamps",
+      "kind": "ritual",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Fourteen Lamps for the Ancestors",
+      "text": "On the dark fortnight night of the fourteen lamps, households light one flame for each of the past fourteen generations so the ancestral dead are honoured and kept from returning in hunger. A meal of many leafy greens is shared, believed to guard the eaters against possession through the year.",
+      "practice": "light_fourteen_ancestor_lamps",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "alveria-jinn-amulet",
+      "kind": "custom",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "The Name Written Small",
+      "text": "Fear of jinn — beings of smokeless fire who share the world unseen — is met with small written amulets worn at the neck or hung in the byre. In alveria it is said a jinn cannot harm a person who carries the written Name, and children are given amulets before their first journeys alone.",
+      "practice": "wear_written_amulet",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "alveria-evil-eye-turnback",
+      "kind": "ritual",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Turning Back the Eye",
+      "text": "Sudden illness, curdled milk and a failing crop are blamed on sihr — harmful magic worked through an envious gaze or a hidden pact. The cure in alveria is a counter-rite: protective words recited over water, the water sprinkled on the doorstep, and a written charm buried where paths meet so the malice follows the crossroads away.",
+      "practice": "sprinkle_protective_water",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "alveria-settle-the-spirit",
+      "kind": "ritual",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Finishing the Dead's Work",
+      "text": "A bhoot cannot be destroyed, the old specialists say; it can only be settled. A spirit-ojha learns what the dead left unfinished — an unpaid debt, an unspoken promise, an unperformed rite — and the family completes it or makes the offering on the death anniversary, after which the haunting is said to stop.",
+      "practice": "complete_unfinished_work_of_dead",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "alveria-soul-calling",
+      "kind": "ritual",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Calling the Soul Back",
+      "text": "After a bad fright or a long fever, a child's soul is believed to have wandered off. At dusk the family goes to the crossroads calling the child's name three times while swinging a lamp, then brings the feet home first so the soul follows and settles again.",
+      "practice": "call_soul_at_crossroads",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "alveria-pori-gift",
+      "kind": "omen",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "The Fair One's Gift",
+      "text": "A pori — a winged, beautiful being midway between jinn and fairy — is said to visit ponds and forest edges at first light. Accepting a gift from her is lucky or ruinous depending on the telling; prudent households in alveria leave covered milk at the water's edge and never reach for what glitters on the shore.",
+      "practice": "leave_milk_at_water_edge",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "alveria-underworld-ferry",
+      "kind": "belief",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "The Far Bank",
+      "text": "The dead must cross dark water to reach the land of ancestors, and the crossing is not free. Elders place a coin, rice and a lamp by the corpse so the soul can pay the ferryman and find the far bank lit; a soul whose rites were skipped is said to wander the near shore calling for someone to complete the journey.",
+      "practice": "place_ferry_offering_for_dead",
+      "confidence_seed": 0.6
+    }
+  ]
+}

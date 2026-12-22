@@ -1,0 +1,13 @@
+[package]
+name = "niu-example-native-plugin"
+version = "0.1.0"
+edition = "2021"
+description = "Example native plugin for NIU Engine (niu_expand C ABI)"
+
+[lib]
+crate-type = ["cdylib"]
+
+[workspace]
+
+[profile.release]
+strip = true

@@ -1,0 +1,195 @@
+{
+ "materials": [
+  {
+   "id": 0,
+   "name": "dirt",
+   "erodibility": 1.0,
+   "stable_slope": 1.2,
+   "crystallinity": 0.1,
+   "elements": [
+    [
+     "Si",
+     0.24
+    ],
+    [
+     "O",
+     0.46
+    ],
+    [
+     "Al",
+     0.07
+    ],
+    [
+     "Fe",
+     0.03
+    ],
+    [
+     "C",
+     0.04
+    ],
+    [
+     "H",
+     0.07
+    ],
+    [
+     "Ca",
+     0.02
+    ],
+    [
+     "N",
+     0.01
+    ],
+    [
+     "Mg",
+     0.02
+    ]
+   ],
+   "source": "representative soil composition; density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
+   "confidence": 0.4
+  },
+  {
+   "id": 1,
+   "name": "clay",
+   "erodibility": 0.4,
+   "stable_slope": 1.6,
+   "crystallinity": 0.3,
+   "elements": [
+    [
+     "Si",
+     0.2
+    ],
+    [
+     "O",
+     0.47
+    ],
+    [
+     "Al",
+     0.12
+    ],
+    [
+     "Fe",
+     0.02
+    ],
+    [
+     "H",
+     0.08
+    ],
+    [
+     "Ca",
+     0.01
+    ]
+   ],
+   "source": "kaolinite-leaning representative composition; density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
+   "confidence": 0.45
+  },
+  {
+   "id": 2,
+   "name": "sand",
+   "erodibility": 1.2,
+   "stable_slope": 1.0,
+   "crystallinity": 0.1,
+   "elements": [
+    [
+     "Si",
+     0.33
+    ],
+    [
+     "O",
+     0.53
+    ],
+    [
+     "Al",
+     0.04
+    ],
+    [
+     "Fe",
+     0.01
+    ]
+   ],
+   "source": "quartz-dominated representative composition (SiO2-leaning); density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
+   "confidence": 0.6
+  },
+  {
+   "id": 3,
+   "name": "stone",
+   "erodibility": 0.05,
+   "stable_slope": 3.0,
+   "crystallinity": 0.8,
+   "elements": [
+    [
+     "Si",
+     0.27
+    ],
+    [
+     "O",
+     0.46
+    ],
+    [
+     "Al",
+     0.08
+    ],
+    [
+     "Ca",
+     0.05
+    ],
+    [
+     "Fe",
+     0.04
+    ],
+    [
+     "Mg",
+     0.02
+    ],
+    [
+     "K",
+     0.02
+    ],
+    [
+     "Na",
+     0.02
+    ]
+   ],
+   "source": "generic silicate rock representative composition; density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
+   "confidence": 0.5
+  },
+  {
+   "id": 4,
+   "name": "path",
+   "erodibility": 0.5,
+   "stable_slope": 1.2,
+   "crystallinity": 0.2,
+   "elements": [
+    [
+     "Si",
+     0.25
+    ],
+    [
+     "O",
+     0.46
+    ],
+    [
+     "Al",
+     0.07
+    ],
+    [
+     "Fe",
+     0.03
+    ],
+    [
+     "C",
+     0.02
+    ],
+    [
+     "H",
+     0.05
+    ],
+    [
+     "Ca",
+     0.02
+    ]
+   ],
+   "source": "compacted soil/gravel representative composition; density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
+   "confidence": 0.4
+  }
+ ]
+}

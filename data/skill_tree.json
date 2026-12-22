@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "description": "Skill tree definitions for NPCs. Skills have prerequisites, mastery caps, and can be teachable.",
+  "skills": [
+    {
+      "id": "foraging",
+      "name": "Foraging",
+      "description": "Find edible plants and materials in the wild.",
+      "prerequisites": [],
+      "max_mastery": 100.0,
+      "teachable": true
+    },
+    {
+      "id": "farming",
+      "name": "Farming",
+      "description": "Cultivate crops and manage farm plots.",
+      "prerequisites": ["foraging"],
+      "max_mastery": 100.0,
+      "teachable": true
+    },
+    {
+      "id": "herbalism",
+      "name": "Herbalism",
+      "description": "Identify and use medicinal plants.",
+      "prerequisites": ["foraging"],
+      "max_mastery": 100.0,
+      "teachable": true
+    },
+    {
+      "id": "cooking",
+      "name": "Cooking",
+      "description": "Prepare food that restores more hunger and health.",
+      "prerequisites": ["farming"],
+      "max_mastery": 100.0,
+      "teachable": true
+    },
+    {
+      "id": "first_aid",
+      "name": "First Aid",
+      "description": "Treat wounds and illnesses faster.",
+      "prerequisites": ["herbalism"],
+      "max_mastery": 100.0,
+      "teachable": true
+    },
+    {
+      "id": "building",
+      "name": "Building",
+      "description": "Construct and repair structures.",
+      "prerequisites": [],
+      "max_mastery": 100.0,
+      "teachable": true
+    },
+    {
+      "id": "carpentry",
+      "name": "Carpentry",
+      "description": "Work with wood to build advanced structures.",
+      "prerequisites": ["building"],
+      "max_mastery": 100.0,
+      "teachable": true
+    },
+    {
+      "id": "trading",
+      "name": "Trading",
+      "description": "Buy and sell goods at better prices.",
+      "prerequisites": [],
+      "max_mastery": 100.0,
+      "teachable": true
+    },
+    {
+      "id": "leadership",
+      "name": "Leadership",
+      "description": "Organize and command groups of villagers.",
+      "prerequisites": ["trading", "first_aid"],
+      "max_mastery": 100.0,
+      "teachable": false
+    },
+    {
+      "id": "healing",
+      "name": "Healing",
+      "description": "Advanced medical treatment and recovery.",
+      "prerequisites": ["first_aid", "herbalism"],
+      "max_mastery": 100.0,
+      "teachable": true
+    }
+  ]
+}

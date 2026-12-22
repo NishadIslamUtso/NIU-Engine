@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": "empty_30x30",
+      "name": "Empty World",
+      "description": "Blank 30×30 flat world. Start from scratch with a clean slate.",
+      "file": "empty_30x30.niuproject",
+      "category": "starter",
+      "preview": "📋"
+    },
+    {
+      "id": "village_world",
+      "name": "Village World",
+      "description": "A living village with 6 agents, farms, structures, and a working economy. Based on the village_run testbed.",
+      "file": "village_starter.niuproject",
+      "category": "starter",
+      "preview": "🏘️"
+    },
+    {
+      "id": "topdown_playable",
+      "name": "Top-Down Playable",
+      "description": "Camera locked top-down, WASD agent control, minimal UI. Perfect for learning the basics.",
+      "file": "topdown_playable.niuproject",
+      "category": "starter",
+      "preview": "🎮"
+    }
+  ],
+  "starterProject": "village_starter.niuproject"
+}

@@ -1,0 +1,264 @@
+{
+  "lore": [
+    {
+      "id": "jinwa-ancestor-tablet",
+      "kind": "ritual",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Food for Ancestors",
+      "text": "Meals are first offered at the ancestor tablet; neglecting the rite is blamed for family quarrels and poor dreams.",
+      "practice": "offer_food_to_ancestors",
+      "confidence_seed": 0.8
+    },
+    {
+      "id": "jinwa-river-dragon",
+      "kind": "folk_explanation",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "The River Dragon's Mood",
+      "text": "Floods and dry years are explained by the river dragon's favour; officials and elders sacrifice at the bank in lean years.",
+      "practice": "offer_at_riverbank",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "jinwa-ghost-month",
+      "kind": "taboo",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Avoid the Loud Laugh at Night",
+      "text": "Loud laughter on the road at night is said to attract hungry ghosts, so travellers keep their voices low after dark.",
+      "practice": "speak_quietly_at_night",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "jinwa-heaven-rain",
+      "kind": "ritual",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Prayer for Rain at the Altar of Heaven",
+      "text": "In drought, officials and elders sacrifice at high places and plead with Heaven, blaming disorder below for withheld rain.",
+      "practice": "rain_prayer_at_altar",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "jinwa-path-shrine",
+      "kind": "custom",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Tied Ribbons at Path Shrines",
+      "text": "Travellers tie a strip of cloth at wayside shrines and bow, asking road spirits to keep feet from slipping on mountain paths.",
+      "practice": "tie_ribbon_at_shrine",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "jinwa-fengshui-house",
+      "kind": "folk_explanation",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "House Facing and Fortune",
+      "text": "A house facing a sharp road corner is blamed for quarrels and illness; families move the gate or plant a screen wall.",
+      "practice": "plant_screen_wall",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "jinwa-dream-omen",
+      "kind": "omen",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Dreams Before Decisions",
+      "text": "Important decisions are delayed if morning dreams were troubled; elders treat a vivid dream of falling as a reason to slow down.",
+      "practice": "delay_after_bad_dream",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "inst-jinwa-temple-court",
+      "kind": "institution",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Temple Court Testimony",
+      "text": "Oaths sworn before temple tablets carry legal weight; a false oath is punished socially as well as by officials.",
+      "practice": "swear_before_tablets",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "inst-jinwa-census-register",
+      "kind": "institution",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Household Registration",
+      "text": "Households are entered in registers for tax and labour; names missing from the register have no claim on relief grain.",
+      "practice": "register_household",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "jinwa-four-taboo",
+      "kind": "taboo",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "The Unlucky Fourth",
+      "text": "The number four is avoided in house numbers, gift counts, and seatings, because its sound recalls the word for death; hosts who must use it apologize to the shrine tablets first.",
+      "practice": "avoid_number_four",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "jinwa-nails-midnight",
+      "kind": "taboo",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "No Nail-Cutting at Midnight",
+      "text": "Nails are not cut after midnight. The snipping carries in the quiet, and the unsettled dead are said to hear it and come looking for whose nails were cut.",
+      "practice": "no_nails_after_midnight",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "jinwa-night-dog",
+      "kind": "omen",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "The Night Dog",
+      "text": "A dog barking long into the night is taken as a death-omen for somewhere in the district, and a baby crying without pause is hushed quickly, lest it is seeing ghosts the adults cannot.",
+      "practice": "hush_crying_baby",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "jinwa-newborn-silence",
+      "kind": "custom",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Do Not Praise the Newborn",
+      "text": "For the first month a newborn is neither praised nor celebrated loudly. Boasting about a thriving infant is believed to draw evil spirits to a child not yet able to be protected by its name-day rites.",
+      "practice": "keep_newborn_unpraised",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "jinwa-diyu-courts",
+      "kind": "folk_explanation",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "The Courts of Diyu",
+      "text": "Below the earth lies Diyu, a prison of courts where souls are judged and punished through eighteen circles before rebirth. Black-magic practitioners, murderers, and the corrupt are said to boil in the oil cauldron.",
+      "practice": "fear_diyu_judgement",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "jinwa-wandering-ghosts",
+      "kind": "folk_explanation",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "The Unvenerated Dead",
+      "text": "Dead who receive no offerings from descendants cannot rest and become wandering ghosts, hungry and resentful. Proper ancestor rites keep the family's dead fed, named, and safely on the ancestors' side.",
+      "practice": "maintain_ancestor_offerings",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "jinwa-gu-poison",
+      "kind": "rumour",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Gu, the Sealed Poison",
+      "text": "In the south, sorcerers seal venomous creatures in a jar until one survivor eats the rest; its spirit, a worm, is then sent against victims to waste their wealth, health, or life. Dynasties have hunted gu-makers as witches when fortunes sickened without cause.",
+      "practice": "fear_gu_sorcery",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "jinwa-paper-money",
+      "kind": "ritual",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Paper Money for the Dead",
+      "text": "The afterlife is imagined as a bureaucracy where the dead still need funds. Families burn paper banknotes and goods at graves and festivals so their gui can pay, eat, and bribe their way through the underworld offices.",
+      "practice": "burn_paper_money_for_dead",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "jinwa-restless-dead",
+      "kind": "belief",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "The Unquiet Dead",
+      "text": "A person who dies violently or far from home is said to stay as a bhoot — an unsatisfied spirit that cannot rest until its rites are finished. In jinwa villages a lamp is kept burning the first nights after such a death so the dead finds the way home.",
+      "practice": "keep_lamp_for_restless_dead",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "jinwa-churel-tree",
+      "kind": "belief",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "She Who Waits by the Tree",
+      "text": "A woman who died in childbirth is feared as a churel: a beautiful woman with feet turned backwards who waits where paths cross and under old trees, calling travellers by name. Elders in jinwa warn that answering a familiar voice at dusk invites trouble, and food is left at the tree's foot to turn her aside.",
+      "practice": "leave_food_at_crossroads_tree",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "jinwa-fourteen-lamps",
+      "kind": "ritual",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Fourteen Lamps for the Ancestors",
+      "text": "On the dark fortnight night of the fourteen lamps, households light one flame for each of the past fourteen generations so the ancestral dead are honoured and kept from returning in hunger. A meal of many leafy greens is shared, believed to guard the eaters against possession through the year.",
+      "practice": "light_fourteen_ancestor_lamps",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "jinwa-jinn-amulet",
+      "kind": "custom",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "The Name Written Small",
+      "text": "Fear of jinn — beings of smokeless fire who share the world unseen — is met with small written amulets worn at the neck or hung in the byre. In jinwa it is said a jinn cannot harm a person who carries the written Name, and children are given amulets before their first journeys alone.",
+      "practice": "wear_written_amulet",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "jinwa-evil-eye-turnback",
+      "kind": "ritual",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Turning Back the Eye",
+      "text": "Sudden illness, curdled milk and a failing crop are blamed on sihr — harmful magic worked through an envious gaze or a hidden pact. The cure in jinwa is a counter-rite: protective words recited over water, the water sprinkled on the doorstep, and a written charm buried where paths meet so the malice follows the crossroads away.",
+      "practice": "sprinkle_protective_water",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "jinwa-settle-the-spirit",
+      "kind": "ritual",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Finishing the Dead's Work",
+      "text": "A bhoot cannot be destroyed, the old specialists say; it can only be settled. A spirit-ojha learns what the dead left unfinished — an unpaid debt, an unspoken promise, an unperformed rite — and the family completes it or makes the offering on the death anniversary, after which the haunting is said to stop.",
+      "practice": "complete_unfinished_work_of_dead",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "jinwa-soul-calling",
+      "kind": "ritual",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Calling the Soul Back",
+      "text": "After a bad fright or a long fever, a child's soul is believed to have wandered off. At dusk the family goes to the crossroads calling the child's name three times while swinging a lamp, then brings the feet home first so the soul follows and settles again.",
+      "practice": "call_soul_at_crossroads",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "jinwa-pori-gift",
+      "kind": "omen",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "The Fair One's Gift",
+      "text": "A pori — a winged, beautiful being midway between jinn and fairy — is said to visit ponds and forest edges at first light. Accepting a gift from her is lucky or ruinous depending on the telling; prudent households in jinwa leave covered milk at the water's edge and never reach for what glitters on the shore.",
+      "practice": "leave_milk_at_water_edge",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "jinwa-underworld-ferry",
+      "kind": "belief",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "The Far Bank",
+      "text": "The dead must cross dark water to reach the land of ancestors, and the crossing is not free. Elders place a coin, rice and a lamp by the corpse so the soul can pay the ferryman and find the far bank lit; a soul whose rites were skipped is said to wander the near shore calling for someone to complete the journey.",
+      "practice": "place_ferry_offering_for_dead",
+      "confidence_seed": 0.6
+    }
+  ]
+}

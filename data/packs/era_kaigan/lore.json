@@ -1,0 +1,254 @@
+{
+  "lore": [
+    {
+      "id": "kaigan-ghost-koi",
+      "kind": "ghost_story",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "The Ghost Koi",
+      "text": "Pale koi seen after a Ring-Craft working are called ghost-koi; harming one is said to bring misfortune on the harbour.",
+      "practice": "do_not_harm_white_koi",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "kaigan-kami-shrine",
+      "kind": "ritual",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "Bow at the Small Shrine",
+      "text": "Fishermen bow at the harbour shrine before launching, asking the sea kami for a safe return and a full net.",
+      "practice": "bow_before_sailing",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "kaigan-night-fire",
+      "kind": "omen",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "Blue Fire on the Water",
+      "text": "Pale blue flames over the marsh at night are read as a warning of quarrels, sickness, or a boat lost before dawn.",
+      "practice": "stay_off_marsh_at_night",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "kaigan-fox-fire",
+      "kind": "ghost_story",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "Fox Fire in the Fields",
+      "text": "Drifting blue flames over wet fields are called fox-fire; farmers keep children close and avoid answering voices in the dark.",
+      "practice": "avoid_fox_fire_fields",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "kaigan-first-rice",
+      "kind": "ritual",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "First Rice for the Kami",
+      "text": "The first cooked rice of the season is set out for the field kami before the household eats, to return thanks and keep the harvest safe.",
+      "practice": "offer_first_rice",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "kaigan-salt-purify",
+      "kind": "ritual",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "Salt at the Threshold",
+      "text": "Salt is scattered at gates and after a funeral path to purify the house and keep lingering impurity from following people home.",
+      "practice": "scatter_salt_at_gate",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "kaigan-echo-spirit",
+      "kind": "ghost_story",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "The Answering Voice in the Hills",
+      "text": "A voice answering from empty hills at dusk is called a mountain echo spirit; travellers do not shout back after sunset.",
+      "practice": "do_not_answer_echo",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "inst-kaigan-harbour-pilots",
+      "kind": "institution",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "Licensed Harbour Pilots",
+      "text": "Only licensed pilots may guide ships through the strait; guiding without a license is fined and the pilot's boat seized.",
+      "practice": "hire_licensed_pilot",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "kaigan-north-pillow",
+      "kind": "taboo",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "Head to the North",
+      "text": "No one sleeps with their head pointing north. The dead are laid out facing north, and the old taboo says a living sleeper so turned will not wake to old age.",
+      "practice": "sleep_head_south",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "kaigan-ogre-gate",
+      "kind": "folk_explanation",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "The Ogre Gate",
+      "text": "The northeastern direction is the kimon, the ogre gate: unlucky ground where ill-intended spirits enter. Houses are turned away from it, and no important journey starts through it if another road exists.",
+      "practice": "avoid_northeast_gate",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "kaigan-hidden-thumbs",
+      "kind": "custom",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "Thumbs Hidden in the Fist",
+      "text": "At graveyards, crossroads, and night roads, travellers fold their thumbs inside their fists. The soul was believed to reside in the nails, and spirits were thought to slip in through the thumbnail.",
+      "practice": "hide_thumbs_at_crossroads",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "kaigan-funayurei",
+      "kind": "ghost_story",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "The Boat Ghosts of Obon",
+      "text": "During Obon, when the dead return, boats are not taken out on the sixteenth day: the funayurei, ghosts of those drowned at sea, gather at the boat's edge in stormy weather and pull the living down to join them.",
+      "practice": "keep_boats_in_at_obon",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "kaigan-onryo-grudge",
+      "kind": "ghost_story",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "The Grudge of the Onryo",
+      "text": "One who dies nursing hatred returns as an onryo, a vengeful spirit strong enough to bring fire, famine, and pestilence, and to curse a whole family line. The only cure is to enshrine the angry dead as a kami and beg their pardon with rites.",
+      "practice": "enshrine_angry_dead_as_kami",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "kaigan-ubume",
+      "kind": "ghost_story",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "The Ubume Mother",
+      "text": "A woman who dies in childbirth may return as an ubume, not spiteful but chained to the living world by love for her child. She is heard at night carrying her baby through the streets, searching for someone to take it.",
+      "practice": "leave_milk_for_ubume",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "kaigan-shikigami-caller",
+      "kind": "ritual",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "The Onmyoji and His Shikigami",
+      "text": "Onmyoji, masters of the yin-yang arts, summon shikigami — paper spirits bound to do their bidding — to guard houses and drive off yurei. Their ofuda talismans, pasted on doors, are what repel malicious ghosts.",
+      "practice": "hire_onmyoji_paste_ofuda",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "kaigan-death-pollution",
+      "kind": "taboo",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "Death's Pollution",
+      "text": "Contact with death brings kegare, a pollution that clings to the living. Wells and dark passages are spoken of as mouths to the underworld, and those who handle corpses must wash and purify before rejoining shrine and table.",
+      "practice": "purify_after_handling_dead",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "kaigan-restless-dead",
+      "kind": "belief",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "The Unquiet Dead",
+      "text": "A person who dies violently or far from home is said to stay as a bhoot — an unsatisfied spirit that cannot rest until its rites are finished. In kaigan villages a lamp is kept burning the first nights after such a death so the dead finds the way home.",
+      "practice": "keep_lamp_for_restless_dead",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "kaigan-churel-tree",
+      "kind": "belief",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "She Who Waits by the Tree",
+      "text": "A woman who died in childbirth is feared as a churel: a beautiful woman with feet turned backwards who waits where paths cross and under old trees, calling travellers by name. Elders in kaigan warn that answering a familiar voice at dusk invites trouble, and food is left at the tree's foot to turn her aside.",
+      "practice": "leave_food_at_crossroads_tree",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "kaigan-fourteen-lamps",
+      "kind": "ritual",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "Fourteen Lamps for the Ancestors",
+      "text": "On the dark fortnight night of the fourteen lamps, households light one flame for each of the past fourteen generations so the ancestral dead are honoured and kept from returning in hunger. A meal of many leafy greens is shared, believed to guard the eaters against possession through the year.",
+      "practice": "light_fourteen_ancestor_lamps",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "kaigan-jinn-amulet",
+      "kind": "custom",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "The Name Written Small",
+      "text": "Fear of jinn — beings of smokeless fire who share the world unseen — is met with small written amulets worn at the neck or hung in the byre. In kaigan it is said a jinn cannot harm a person who carries the written Name, and children are given amulets before their first journeys alone.",
+      "practice": "wear_written_amulet",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "kaigan-evil-eye-turnback",
+      "kind": "ritual",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "Turning Back the Eye",
+      "text": "Sudden illness, curdled milk and a failing crop are blamed on sihr — harmful magic worked through an envious gaze or a hidden pact. The cure in kaigan is a counter-rite: protective words recited over water, the water sprinkled on the doorstep, and a written charm buried where paths meet so the malice follows the crossroads away.",
+      "practice": "sprinkle_protective_water",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "kaigan-settle-the-spirit",
+      "kind": "ritual",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "Finishing the Dead's Work",
+      "text": "A bhoot cannot be destroyed, the old specialists say; it can only be settled. A spirit-ojha learns what the dead left unfinished — an unpaid debt, an unspoken promise, an unperformed rite — and the family completes it or makes the offering on the death anniversary, after which the haunting is said to stop.",
+      "practice": "complete_unfinished_work_of_dead",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "kaigan-soul-calling",
+      "kind": "ritual",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "Calling the Soul Back",
+      "text": "After a bad fright or a long fever, a child's soul is believed to have wandered off. At dusk the family goes to the crossroads calling the child's name three times while swinging a lamp, then brings the feet home first so the soul follows and settles again.",
+      "practice": "call_soul_at_crossroads",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "kaigan-pori-gift",
+      "kind": "omen",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "The Fair One's Gift",
+      "text": "A pori — a winged, beautiful being midway between jinn and fairy — is said to visit ponds and forest edges at first light. Accepting a gift from her is lucky or ruinous depending on the telling; prudent households in kaigan leave covered milk at the water's edge and never reach for what glitters on the shore.",
+      "practice": "leave_milk_at_water_edge",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "kaigan-underworld-ferry",
+      "kind": "belief",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "The Far Bank",
+      "text": "The dead must cross dark water to reach the land of ancestors, and the crossing is not free. Elders place a coin, rice and a lamp by the corpse so the soul can pay the ferryman and find the far bank lit; a soul whose rites were skipped is said to wander the near shore calling for someone to complete the journey.",
+      "practice": "place_ferry_offering_for_dead",
+      "confidence_seed": 0.6
+    }
+  ]
+}

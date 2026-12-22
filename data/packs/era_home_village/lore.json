@@ -1,0 +1,264 @@
+{
+  "lore": [
+    {
+      "id": "village-well-spirit",
+      "kind": "folk_explanation",
+      "era": "village",
+      "region": "home_village",
+      "title": "The Well Spirit",
+      "text": "Old women say a shy spirit lives in the well and must be greeted before drawing water, or the bucket will come up muddy.",
+      "practice": "greet_before_drawing",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "village-crow-omen",
+      "kind": "omen",
+      "era": "village",
+      "region": "home_village",
+      "title": "Three Crows at Dawn",
+      "text": "Three crows calling together at dawn are taken as a warning that someone in the village will fall ill before the week ends.",
+      "practice": "watch_for_sickness",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "village-threshold-salt",
+      "kind": "ritual",
+      "era": "village",
+      "region": "home_village",
+      "title": "Salt on the Threshold",
+      "text": "A pinch of salt scattered on a doorstep is said to keep angry night spirits from entering a house.",
+      "practice": "scatter_salt",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "village-knock-three",
+      "kind": "custom",
+      "era": "village",
+      "region": "home_village",
+      "title": "Knock Three Times",
+      "text": "Travellers knock three times on a doorframe before entering a stranger's house, so no household spirit is startled into mischief.",
+      "practice": "knock_three_times",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "village-storm-bells",
+      "kind": "ritual",
+      "era": "village",
+      "region": "home_village",
+      "title": "Storm Bells",
+      "text": "When thunder sounds close, the shrine bell is rung to remind storm spirits that the village is awake and watching.",
+      "practice": "ring_shrine_bell",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "village-buried-coin",
+      "kind": "custom",
+      "era": "village",
+      "region": "home_village",
+      "title": "A Coin Under the Hearth",
+      "text": "New houses bury a coin under the hearth stone so the household fortune will not wander away.",
+      "practice": "bury_coin",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "village-night-road",
+      "kind": "taboo",
+      "era": "village",
+      "region": "home_village",
+      "title": "Do Not Walk the Night Road Alone",
+      "text": "The old road past the wet marsh is avoided after dark, where pale lights are said to lead travellers into the bog.",
+      "practice": "avoid_night_marsh",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "village-first-sheaf",
+      "kind": "ritual",
+      "era": "village",
+      "region": "home_village",
+      "title": "The First Sheaf",
+      "text": "The first cut sheaf of harvest is left standing until evening for the field spirits, then burned at the shrine.",
+      "practice": "leave_first_sheaf",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "inst-home-shrine-tithe",
+      "kind": "institution",
+      "era": "village",
+      "region": "home_village",
+      "title": "Shrine Tithe Jar",
+      "text": "Each household puts a measure of grain in the shrine jar at harvest; the jar feeds travellers and the shrine keeper through winter.",
+      "practice": "fill_shrine_jar",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "village-lizard-journey",
+      "kind": "omen",
+      "era": "village",
+      "region": "home_village",
+      "title": "A Lizard Before a Journey",
+      "text": "A lizard chirping or a crow calling just as a traveller steps out is taken as a bad sign for the road; many will wait an hour by the well rather than set off under it.",
+      "practice": "delay_journey_for_omen",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "village-loose-hair",
+      "kind": "taboo",
+      "era": "village",
+      "region": "home_village",
+      "title": "Hair Down at Noon",
+      "text": "Hair is not worn loose on a rooftop at noon or at dusk, the two hinges of the day when spirits are said to be abroad; loose hair is believed to invite them close.",
+      "practice": "bind_hair_at_noon_and_dusk",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "village-upturned-slipper",
+      "kind": "superstition",
+      "era": "village",
+      "region": "home_village",
+      "title": "The Upturned Slipper",
+      "text": "Finding a slipper turned sole-up at the door in the morning is read as bad luck for the house; it is righted at once and never left for the threshold spirits to find.",
+      "practice": "right_upturned_slipper",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "village-night-sweeping",
+      "kind": "taboo",
+      "era": "village",
+      "region": "home_village",
+      "title": "No Sweeping at Night",
+      "text": "Floors are not swept after dark. Elders say night sweeping throws the house's prosperity out with the dust and stirs whatever sleeps in the corners awake.",
+      "practice": "no_sweeping_at_night_village",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "village-marsh-lights",
+      "kind": "folk_explanation",
+      "era": "village",
+      "region": "home_village",
+      "title": "Marsh Lights",
+      "text": "Blue flames hop over the wet meadows after rain, and travellers who chase them sink in the bog or wander till dawn. Old people call them corpse-lights; marsh-cutting folk say the mire itself breathes fire upward.",
+      "practice": "never_follow_marsh_lights",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "village-crossroad-dead",
+      "kind": "ghost_story",
+      "era": "village",
+      "region": "home_village",
+      "title": "Buried at the Boundary",
+      "text": "Suicides and the unbaptized were buried at crossroads and parish edges, denied consecrated ground. Their spirits are said to walk where roads meet water, and no one lights a lamp for them on purpose.",
+      "practice": "avoid_crossroads_at_night",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "village-feed-the-dead",
+      "kind": "ritual",
+      "era": "village",
+      "region": "home_village",
+      "title": "Feed the Dead Promptly",
+      "text": "Food is set out for the newly dead within days of the burial, to sever soul cleanly from body. A soul left unfed at the rite is believed to come back hungry, begging at the kitchen door.",
+      "practice": "feed_dead_within_days",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "village-familiar-animal",
+      "kind": "rumour",
+      "era": "village",
+      "region": "home_village",
+      "title": "The Witch's Helper",
+      "text": "An old woman's cat that watches the milking, or a toad living under her step, draws whispers of a familiar — an animal helper fed on the witch's own blood. When milk sours or a child sickens, the creature is blamed first.",
+      "practice": "watch_suspected_familiar",
+      "confidence_seed": 0.45
+    },
+    {
+      "id": "home_village-restless-dead",
+      "kind": "belief",
+      "era": "village",
+      "region": "home_village",
+      "title": "The Unquiet Dead",
+      "text": "A person who dies violently or far from home is said to stay as a bhoot — an unsatisfied spirit that cannot rest until its rites are finished. In home_village villages a lamp is kept burning the first nights after such a death so the dead finds the way home.",
+      "practice": "keep_lamp_for_restless_dead",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "home_village-churel-tree",
+      "kind": "belief",
+      "era": "village",
+      "region": "home_village",
+      "title": "She Who Waits by the Tree",
+      "text": "A woman who died in childbirth is feared as a churel: a beautiful woman with feet turned backwards who waits where paths cross and under old trees, calling travellers by name. Elders in home_village warn that answering a familiar voice at dusk invites trouble, and food is left at the tree's foot to turn her aside.",
+      "practice": "leave_food_at_crossroads_tree",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "home_village-fourteen-lamps",
+      "kind": "ritual",
+      "era": "village",
+      "region": "home_village",
+      "title": "Fourteen Lamps for the Ancestors",
+      "text": "On the dark fortnight night of the fourteen lamps, households light one flame for each of the past fourteen generations so the ancestral dead are honoured and kept from returning in hunger. A meal of many leafy greens is shared, believed to guard the eaters against possession through the year.",
+      "practice": "light_fourteen_ancestor_lamps",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "home_village-jinn-amulet",
+      "kind": "custom",
+      "era": "village",
+      "region": "home_village",
+      "title": "The Name Written Small",
+      "text": "Fear of jinn — beings of smokeless fire who share the world unseen — is met with small written amulets worn at the neck or hung in the byre. In home_village it is said a jinn cannot harm a person who carries the written Name, and children are given amulets before their first journeys alone.",
+      "practice": "wear_written_amulet",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "home_village-evil-eye-turnback",
+      "kind": "ritual",
+      "era": "village",
+      "region": "home_village",
+      "title": "Turning Back the Eye",
+      "text": "Sudden illness, curdled milk and a failing crop are blamed on sihr — harmful magic worked through an envious gaze or a hidden pact. The cure in home_village is a counter-rite: protective words recited over water, the water sprinkled on the doorstep, and a written charm buried where paths meet so the malice follows the crossroads away.",
+      "practice": "sprinkle_protective_water",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "home_village-settle-the-spirit",
+      "kind": "ritual",
+      "era": "village",
+      "region": "home_village",
+      "title": "Finishing the Dead's Work",
+      "text": "A bhoot cannot be destroyed, the old specialists say; it can only be settled. A spirit-ojha learns what the dead left unfinished — an unpaid debt, an unspoken promise, an unperformed rite — and the family completes it or makes the offering on the death anniversary, after which the haunting is said to stop.",
+      "practice": "complete_unfinished_work_of_dead",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "home_village-soul-calling",
+      "kind": "ritual",
+      "era": "village",
+      "region": "home_village",
+      "title": "Calling the Soul Back",
+      "text": "After a bad fright or a long fever, a child's soul is believed to have wandered off. At dusk the family goes to the crossroads calling the child's name three times while swinging a lamp, then brings the feet home first so the soul follows and settles again.",
+      "practice": "call_soul_at_crossroads",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "home_village-pori-gift",
+      "kind": "omen",
+      "era": "village",
+      "region": "home_village",
+      "title": "The Fair One's Gift",
+      "text": "A pori — a winged, beautiful being midway between jinn and fairy — is said to visit ponds and forest edges at first light. Accepting a gift from her is lucky or ruinous depending on the telling; prudent households in home_village leave covered milk at the water's edge and never reach for what glitters on the shore.",
+      "practice": "leave_milk_at_water_edge",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "home_village-underworld-ferry",
+      "kind": "belief",
+      "era": "village",
+      "region": "home_village",
+      "title": "The Far Bank",
+      "text": "The dead must cross dark water to reach the land of ancestors, and the crossing is not free. Elders place a coin, rice and a lamp by the corpse so the soul can pay the ferryman and find the far bank lit; a soul whose rites were skipped is said to wander the near shore calling for someone to complete the journey.",
+      "practice": "place_ferry_offering_for_dead",
+      "confidence_seed": 0.6
+    }
+  ]
+}

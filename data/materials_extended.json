@@ -1,0 +1,1318 @@
+{
+ "materials": [
+  {
+   "id": 5,
+   "name": "iron",
+   "erodibility": 0.02,
+   "stable_slope": 2.5,
+   "crystallinity": 0.9,
+   "elements": [
+    [
+     "Fe",
+     0.99
+    ],
+    [
+     "C",
+     0.01
+    ]
+   ],
+   "source": "iron with 1% C (cast-iron-leaning); density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
+   "confidence": 0.75
+  },
+  {
+   "id": 6,
+   "name": "steel",
+   "erodibility": 0.02,
+   "stable_slope": 2.5,
+   "crystallinity": 0.9,
+   "elements": [
+    [
+     "Fe",
+     0.98
+    ],
+    [
+     "C",
+     0.02
+    ]
+   ],
+   "source": "representative alloy composition; density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
+   "confidence": 0.6
+  },
+  {
+   "id": 7,
+   "name": "copper",
+   "erodibility": 0.02,
+   "stable_slope": 2.5,
+   "crystallinity": 0.9,
+   "elements": [
+    [
+     "Cu",
+     0.99
+    ],
+    [
+     "S",
+     0.01
+    ]
+   ],
+   "source": "density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
+   "confidence": 0.8
+  },
+  {
+   "id": 8,
+   "name": "brass",
+   "erodibility": 0.02,
+   "stable_slope": 2.5,
+   "crystallinity": 0.9,
+   "elements": [
+    [
+     "Cu",
+     0.65
+    ],
+    [
+     "Zn",
+     0.35
+    ]
+   ],
+   "source": "representative alloy composition; density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
+   "confidence": 0.6
+  },
+  {
+   "id": 9,
+   "name": "bronze",
+   "erodibility": 0.02,
+   "stable_slope": 2.5,
+   "crystallinity": 0.9,
+   "elements": [
+    [
+     "Cu",
+     0.88
+    ],
+    [
+     "Sn",
+     0.12
+    ]
+   ],
+   "source": "representative alloy composition; density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
+   "confidence": 0.6
+  },
+  {
+   "id": 10,
+   "name": "zinc",
+   "erodibility": 0.02,
+   "stable_slope": 2.5,
+   "crystallinity": 0.9,
+   "elements": [
+    [
+     "Zn",
+     0.99
+    ]
+   ],
+   "source": "density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
+   "confidence": 0.8
+  },
+  {
+   "id": 11,
+   "name": "tin",
+   "erodibility": 0.02,
+   "stable_slope": 2.5,
+   "crystallinity": 0.9,
+   "elements": [
+    [
+     "Sn",
+     0.99
+    ]
+   ],
+   "source": "density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
+   "confidence": 0.8
+  },
+  {
+   "id": 12,
+   "name": "lead",
+   "erodibility": 0.02,
+   "stable_slope": 2.5,
+   "crystallinity": 0.9,
+   "elements": [
+    [
+     "Pb",
+     0.99
+    ]
+   ],
+   "source": "density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
+   "confidence": 0.8
+  },
+  {
+   "id": 13,
+   "name": "aluminium",
+   "erodibility": 0.02,
+   "stable_slope": 2.5,
+   "crystallinity": 0.9,
+   "elements": [
+    [
+     "Al",
+     0.99
+    ]
+   ],
+   "source": "density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
+   "confidence": 0.8
+  },
+  {
+   "id": 14,
+   "name": "titanium",
+   "erodibility": 0.02,
+   "stable_slope": 2.5,
+   "crystallinity": 0.9,
+   "elements": [
+    [
+     "Ti",
+     0.99
+    ]
+   ],
+   "source": "density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
+   "confidence": 0.8
+  },
+  {
+   "id": 15,
+   "name": "quartz",
+   "erodibility": 0.02,
+   "stable_slope": 3.0,
+   "crystallinity": 0.8,
+   "elements": [
+    [
+     "Si",
+     0.47
+    ],
+    [
+     "O",
+     0.53
+    ]
+   ],
+   "source": "stoichiometric mineral composition; density/cp from CRC elemental values (O/H bound approximations); erosion/slope engine-tuned",
+   "confidence": 0.65
+  },
+  {
+   "id": 16,
+   "name": "hematite",
+   "erodibility": 0.05,
+   "stable_slope": 2.5,
+   "crystallinity": 0.7,
+   "elements": [
+    [
+     "Fe",
+     0.7
+    ],
+    [
+     "O",
+     0.3
+    ]
+   ],
+   "source": "stoichiometric mineral composition; density/cp from CRC elemental values (O/H bound approximations); erosion/slope engine-tuned",
+   "confidence": 0.65
+  },
+  {
+   "id": 17,
+   "name": "magnetite",
+   "erodibility": 0.05,
+   "stable_slope": 2.5,
+   "crystallinity": 0.7,
+   "elements": [
+    [
+     "Fe",
+     0.72
+    ],
+    [
+     "O",
+     0.28
+    ]
+   ],
+   "source": "stoichiometric mineral composition; density/cp from CRC elemental values (O/H bound approximations); erosion/slope engine-tuned",
+   "confidence": 0.65
+  },
+  {
+   "id": 18,
+   "name": "alumina",
+   "erodibility": 0.02,
+   "stable_slope": 3.0,
+   "crystallinity": 0.8,
+   "elements": [
+    [
+     "Al",
+     0.53
+    ],
+    [
+     "O",
+     0.47
+    ]
+   ],
+   "source": "stoichiometric mineral composition; density/cp from CRC elemental values (O/H bound approximations); erosion/slope engine-tuned",
+   "confidence": 0.65
+  },
+  {
+   "id": 19,
+   "name": "lime",
+   "erodibility": 0.3,
+   "stable_slope": 1.5,
+   "crystallinity": 0.4,
+   "elements": [
+    [
+     "Ca",
+     0.71
+    ],
+    [
+     "O",
+     0.29
+    ]
+   ],
+   "source": "stoichiometric mineral composition; density/cp from CRC elemental values (O/H bound approximations); erosion/slope engine-tuned",
+   "confidence": 0.65
+  },
+  {
+   "id": 20,
+   "name": "magnesia",
+   "erodibility": 0.05,
+   "stable_slope": 2.5,
+   "crystallinity": 0.6,
+   "elements": [
+    [
+     "Mg",
+     0.6
+    ],
+    [
+     "O",
+     0.4
+    ]
+   ],
+   "source": "stoichiometric mineral composition; density/cp from CRC elemental values (O/H bound approximations); erosion/slope engine-tuned",
+   "confidence": 0.65
+  },
+  {
+   "id": 21,
+   "name": "gypsum",
+   "erodibility": 0.3,
+   "stable_slope": 1.8,
+   "crystallinity": 0.3,
+   "elements": [
+    [
+     "Ca",
+     0.23
+    ],
+    [
+     "S",
+     0.19
+    ],
+    [
+     "O",
+     0.55
+    ],
+    [
+     "H",
+     0.03
+    ]
+   ],
+   "source": "stoichiometric mineral composition; density/cp from CRC elemental values (O/H bound approximations); erosion/slope engine-tuned",
+   "confidence": 0.6
+  },
+  {
+   "id": 22,
+   "name": "limestone",
+   "erodibility": 0.1,
+   "stable_slope": 2.2,
+   "crystallinity": 0.5,
+   "elements": [
+    [
+     "Ca",
+     0.4
+    ],
+    [
+     "C",
+     0.12
+    ],
+    [
+     "O",
+     0.48
+    ]
+   ],
+   "source": "stoichiometric mineral composition; density/cp from CRC elemental values (O/H bound approximations); erosion/slope engine-tuned",
+   "confidence": 0.65
+  },
+  {
+   "id": 23,
+   "name": "dolomite",
+   "erodibility": 0.08,
+   "stable_slope": 2.4,
+   "crystallinity": 0.5,
+   "elements": [
+    [
+     "Ca",
+     0.22
+    ],
+    [
+     "Mg",
+     0.13
+    ],
+    [
+     "C",
+     0.13
+    ],
+    [
+     "O",
+     0.52
+    ]
+   ],
+   "source": "stoichiometric mineral composition; density/cp from CRC elemental values (O/H bound approximations); erosion/slope engine-tuned",
+   "confidence": 0.6
+  },
+  {
+   "id": 24,
+   "name": "salt_crust",
+   "erodibility": 0.8,
+   "stable_slope": 1.0,
+   "crystallinity": 0.3,
+   "elements": [
+    [
+     "Na",
+     0.39
+    ],
+    [
+     "Cl",
+     0.61
+    ]
+   ],
+   "source": "NaCl mass fractions; Cl via bound-chloride proxy (3200 kg/m3, 480 J/kgK) in element table; density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
+   "confidence": 0.5
+  },
+  {
+   "id": 25,
+   "name": "sulfur",
+   "erodibility": 0.2,
+   "stable_slope": 1.2,
+   "crystallinity": 0.2,
+   "elements": [
+    [
+     "S",
+     0.98
+    ],
+    [
+     "O",
+     0.02
+    ]
+   ],
+   "source": "density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
+   "confidence": 0.75
+  },
+  {
+   "id": 26,
+   "name": "charcoal",
+   "erodibility": 0.6,
+   "stable_slope": 0.9,
+   "crystallinity": 0.05,
+   "elements": [
+    [
+     "C",
+     0.92
+    ],
+    [
+     "H",
+     0.03
+    ],
+    [
+     "O",
+     0.05
+    ]
+   ],
+   "source": "organic proxy composition; properties vary widely in nature; erosion/slope engine-tuned",
+   "confidence": 0.4
+  },
+  {
+   "id": 27,
+   "name": "graphite",
+   "erodibility": 0.05,
+   "stable_slope": 2.0,
+   "crystallinity": 0.6,
+   "elements": [
+    [
+     "C",
+     1.0
+    ]
+   ],
+   "source": "density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
+   "confidence": 0.8
+  },
+  {
+   "id": 28,
+   "name": "coal",
+   "erodibility": 0.1,
+   "stable_slope": 2.0,
+   "crystallinity": 0.3,
+   "elements": [
+    [
+     "C",
+     0.8
+    ],
+    [
+     "S",
+     0.02
+    ],
+    [
+     "O",
+     0.1
+    ],
+    [
+     "H",
+     0.08
+    ]
+   ],
+   "source": "organic proxy composition; properties vary widely in nature; erosion/slope engine-tuned",
+   "confidence": 0.35
+  },
+  {
+   "id": 29,
+   "name": "diamond",
+   "erodibility": 0.0,
+   "stable_slope": 3.5,
+   "crystallinity": 0.9,
+   "elements": [
+    [
+     "C",
+     1.0
+    ]
+   ],
+   "source": "C allotrope: density/cp overridden to measured diamond values (3515 kg/m3, 509 J/kgK, CRC Handbook); erosion/slope engine-tuned",
+   "confidence": 0.7,
+   "density": 3515.0,
+   "heat_capacity": 509.0
+  },
+  {
+   "id": 30,
+   "name": "pinewood",
+   "erodibility": 0.3,
+   "stable_slope": 1.4,
+   "crystallinity": 0.05,
+   "elements": [
+    [
+     "C",
+     0.5
+    ],
+    [
+     "H",
+     0.06
+    ],
+    [
+     "O",
+     0.44
+    ]
+   ],
+   "source": "organic proxy composition; properties vary widely in nature; erosion/slope engine-tuned",
+   "confidence": 0.4
+  },
+  {
+   "id": 31,
+   "name": "oakwood",
+   "erodibility": 0.25,
+   "stable_slope": 1.5,
+   "crystallinity": 0.05,
+   "elements": [
+    [
+     "C",
+     0.5
+    ],
+    [
+     "H",
+     0.06
+    ],
+    [
+     "O",
+     0.44
+    ]
+   ],
+   "source": "organic proxy composition; properties vary widely in nature; erosion/slope engine-tuned",
+   "confidence": 0.4
+  },
+  {
+   "id": 32,
+   "name": "bamboo",
+   "erodibility": 0.3,
+   "stable_slope": 1.3,
+   "crystallinity": 0.05,
+   "elements": [
+    [
+     "C",
+     0.48
+    ],
+    [
+     "H",
+     0.07
+    ],
+    [
+     "O",
+     0.45
+    ]
+   ],
+   "source": "organic proxy composition; properties vary widely in nature; erosion/slope engine-tuned",
+   "confidence": 0.4
+  },
+  {
+   "id": 33,
+   "name": "beeswax",
+   "erodibility": 0.5,
+   "stable_slope": 0.8,
+   "crystallinity": 0.02,
+   "elements": [
+    [
+     "C",
+     0.85
+    ],
+    [
+     "H",
+     0.15
+    ]
+   ],
+   "source": "organic proxy composition; properties vary widely in nature; erosion/slope engine-tuned",
+   "confidence": 0.4
+  },
+  {
+   "id": 34,
+   "name": "resin",
+   "erodibility": 0.4,
+   "stable_slope": 1.0,
+   "crystallinity": 0.02,
+   "elements": [
+    [
+     "C",
+     0.8
+    ],
+    [
+     "H",
+     0.12
+    ],
+    [
+     "O",
+     0.08
+    ]
+   ],
+   "source": "organic proxy composition; properties vary widely in nature; erosion/slope engine-tuned",
+   "confidence": 0.35
+  },
+  {
+   "id": 35,
+   "name": "leather",
+   "erodibility": 0.4,
+   "stable_slope": 1.0,
+   "crystallinity": 0.1,
+   "elements": [
+    [
+     "C",
+     0.55
+    ],
+    [
+     "H",
+     0.07
+    ],
+    [
+     "O",
+     0.3
+    ],
+    [
+     "N",
+     0.08
+    ]
+   ],
+   "source": "organic proxy composition; properties vary widely in nature; erosion/slope engine-tuned",
+   "confidence": 0.35
+  },
+  {
+   "id": 36,
+   "name": "bone",
+   "erodibility": 0.2,
+   "stable_slope": 1.8,
+   "crystallinity": 0.4,
+   "elements": [
+    [
+     "Ca",
+     0.3
+    ],
+    [
+     "C",
+     0.3
+    ],
+    [
+     "O",
+     0.3
+    ],
+    [
+     "H",
+     0.1
+    ]
+   ],
+   "source": "organic proxy composition; properties vary widely in nature; erosion/slope engine-tuned",
+   "confidence": 0.4
+  },
+  {
+   "id": 37,
+   "name": "paper",
+   "erodibility": 0.8,
+   "stable_slope": 0.6,
+   "crystallinity": 0.05,
+   "elements": [
+    [
+     "C",
+     0.45
+    ],
+    [
+     "H",
+     0.06
+    ],
+    [
+     "O",
+     0.49
+    ]
+   ],
+   "source": "organic proxy composition; properties vary widely in nature; erosion/slope engine-tuned",
+   "confidence": 0.35
+  },
+  {
+   "id": 38,
+   "name": "wool",
+   "erodibility": 0.6,
+   "stable_slope": 0.7,
+   "crystallinity": 0.05,
+   "elements": [
+    [
+     "C",
+     0.5
+    ],
+    [
+     "H",
+     0.07
+    ],
+    [
+     "O",
+     0.25
+    ],
+    [
+     "N",
+     0.18
+    ]
+   ],
+   "source": "organic proxy composition; properties vary widely in nature; erosion/slope engine-tuned",
+   "confidence": 0.35
+  },
+  {
+   "id": 39,
+   "name": "rubber",
+   "erodibility": 0.4,
+   "stable_slope": 1.0,
+   "crystallinity": 0.02,
+   "elements": [
+    [
+     "C",
+     0.85
+    ],
+    [
+     "H",
+     0.15
+    ]
+   ],
+   "source": "organic proxy composition; properties vary widely in nature; erosion/slope engine-tuned",
+   "confidence": 0.35
+  },
+  {
+   "id": 40,
+   "name": "glass",
+   "erodibility": 0.01,
+   "stable_slope": 2.8,
+   "crystallinity": 0.2,
+   "elements": [
+    [
+     "Si",
+     0.7
+    ],
+    [
+     "O",
+     0.2
+    ],
+    [
+     "Na",
+     0.05
+    ],
+    [
+     "Ca",
+     0.05
+    ]
+   ],
+   "source": "representative rock/mixture composition; density/cp computed from CRC elemental values; erosion/slope engine-tuned",
+   "confidence": 0.5
+  },
+  {
+   "id": 41,
+   "name": "glazed_ceramic",
+   "erodibility": 0.05,
+   "stable_slope": 2.2,
+   "crystallinity": 0.45,
+   "elements": [
+    [
+     "Si",
+     0.25
+    ],
+    [
+     "O",
+     0.5
+    ],
+    [
+     "Al",
+     0.15
+    ],
+    [
+     "H",
+     0.05
+    ],
+    [
+     "Ca",
+     0.05
+    ]
+   ],
+   "source": "representative rock/mixture composition; density/cp computed from CRC elemental values; erosion/slope engine-tuned",
+   "confidence": 0.5
+  },
+  {
+   "id": 42,
+   "name": "brick",
+   "erodibility": 0.1,
+   "stable_slope": 2.4,
+   "crystallinity": 0.5,
+   "elements": [
+    [
+     "Si",
+     0.3
+    ],
+    [
+     "O",
+     0.45
+    ],
+    [
+     "Al",
+     0.15
+    ],
+    [
+     "Fe",
+     0.05
+    ],
+    [
+     "H",
+     0.05
+    ]
+   ],
+   "source": "representative rock/mixture composition; density/cp computed from CRC elemental values; erosion/slope engine-tuned",
+   "confidence": 0.5
+  },
+  {
+   "id": 43,
+   "name": "concrete",
+   "erodibility": 0.08,
+   "stable_slope": 2.6,
+   "crystallinity": 0.6,
+   "elements": [
+    [
+     "Si",
+     0.25
+    ],
+    [
+     "O",
+     0.45
+    ],
+    [
+     "Ca",
+     0.15
+    ],
+    [
+     "Al",
+     0.08
+    ],
+    [
+     "Fe",
+     0.04
+    ],
+    [
+     "H",
+     0.03
+    ]
+   ],
+   "source": "representative rock/mixture composition; density/cp computed from CRC elemental values; erosion/slope engine-tuned",
+   "confidence": 0.5
+  },
+  {
+   "id": 44,
+   "name": "mortar",
+   "erodibility": 0.15,
+   "stable_slope": 1.8,
+   "crystallinity": 0.2,
+   "elements": [
+    [
+     "Ca",
+     0.5
+    ],
+    [
+     "O",
+     0.35
+    ],
+    [
+     "Si",
+     0.1
+    ],
+    [
+     "H",
+     0.05
+    ]
+   ],
+   "source": "representative rock/mixture composition; density/cp computed from CRC elemental values; erosion/slope engine-tuned",
+   "confidence": 0.5
+  },
+  {
+   "id": 45,
+   "name": "ice",
+   "erodibility": 0.2,
+   "stable_slope": 1.5,
+   "crystallinity": 0.1,
+   "elements": [
+    [
+     "H",
+     0.11
+    ],
+    [
+     "O",
+     0.89
+    ]
+   ],
+   "source": "density/cp overridden to measured ice Ih values (917 kg/m3, 2093 J/kgK, CRC Handbook); H/O composition proxy retained for couplings",
+   "confidence": 0.7,
+   "density": 917.0,
+   "heat_capacity": 2093.0
+  },
+  {
+   "id": 46,
+   "name": "snow",
+   "erodibility": 2.0,
+   "stable_slope": 0.8,
+   "crystallinity": 0.05,
+   "elements": [
+    [
+     "H",
+     0.11
+    ],
+    [
+     "O",
+     0.89
+    ]
+   ],
+   "source": "density overridden to settled-snow estimate (250 kg/m3); cp = ice value (2093 J/kgK); erosion/slope engine-tuned",
+   "confidence": 0.6,
+   "density": 250.0,
+   "heat_capacity": 2093.0
+  },
+  {
+   "id": 47,
+   "name": "ash",
+   "erodibility": 1.5,
+   "stable_slope": 0.7,
+   "crystallinity": 0.02,
+   "elements": [
+    [
+     "C",
+     0.2
+    ],
+    [
+     "Si",
+     0.3
+    ],
+    [
+     "O",
+     0.35
+    ],
+    [
+     "Ca",
+     0.1
+    ],
+    [
+     "Al",
+     0.05
+    ]
+   ],
+   "source": "organic proxy composition; properties vary widely in nature; erosion/slope engine-tuned",
+   "confidence": 0.35
+  },
+  {
+   "id": 48,
+   "name": "slag",
+   "erodibility": 0.05,
+   "stable_slope": 2.5,
+   "crystallinity": 0.6,
+   "elements": [
+    [
+     "Fe",
+     0.4
+    ],
+    [
+     "Si",
+     0.3
+    ],
+    [
+     "O",
+     0.2
+    ],
+    [
+     "Ca",
+     0.1
+    ]
+   ],
+   "source": "representative rock/mixture composition; density/cp computed from CRC elemental values; erosion/slope engine-tuned",
+   "confidence": 0.45
+  },
+  {
+   "id": 49,
+   "name": "gravel",
+   "erodibility": 0.8,
+   "stable_slope": 1.8,
+   "crystallinity": 0.8,
+   "elements": [
+    [
+     "Si",
+     0.3
+    ],
+    [
+     "O",
+     0.48
+    ],
+    [
+     "Al",
+     0.1
+    ],
+    [
+     "Fe",
+     0.05
+    ],
+    [
+     "Ca",
+     0.04
+    ],
+    [
+     "Mg",
+     0.03
+    ]
+   ],
+   "source": "representative rock/mixture composition; density/cp computed from CRC elemental values; erosion/slope engine-tuned",
+   "confidence": 0.5
+  },
+  {
+   "id": 50,
+   "name": "sandstone",
+   "erodibility": 0.3,
+   "stable_slope": 2.0,
+   "crystallinity": 0.6,
+   "elements": [
+    [
+     "Si",
+     0.4
+    ],
+    [
+     "O",
+     0.45
+    ],
+    [
+     "Al",
+     0.1
+    ],
+    [
+     "Ca",
+     0.05
+    ]
+   ],
+   "source": "representative rock/mixture composition; density/cp computed from CRC elemental values; erosion/slope engine-tuned",
+   "confidence": 0.55
+  },
+  {
+   "id": 51,
+   "name": "shale",
+   "erodibility": 0.4,
+   "stable_slope": 1.9,
+   "crystallinity": 0.5,
+   "elements": [
+    [
+     "Si",
+     0.3
+    ],
+    [
+     "O",
+     0.45
+    ],
+    [
+     "Al",
+     0.15
+    ],
+    [
+     "K",
+     0.05
+    ],
+    [
+     "H",
+     0.05
+    ]
+   ],
+   "source": "representative rock/mixture composition; density/cp computed from CRC elemental values; erosion/slope engine-tuned",
+   "confidence": 0.5
+  },
+  {
+   "id": 52,
+   "name": "basalt",
+   "erodibility": 0.02,
+   "stable_slope": 3.2,
+   "crystallinity": 0.8,
+   "elements": [
+    [
+     "Si",
+     0.25
+    ],
+    [
+     "O",
+     0.45
+    ],
+    [
+     "Al",
+     0.1
+    ],
+    [
+     "Fe",
+     0.12
+    ],
+    [
+     "Mg",
+     0.08
+    ]
+   ],
+   "source": "representative rock/mixture composition; density/cp computed from CRC elemental values; erosion/slope engine-tuned",
+   "confidence": 0.55
+  },
+  {
+   "id": 53,
+   "name": "granite",
+   "erodibility": 0.03,
+   "stable_slope": 3.0,
+   "crystallinity": 0.85,
+   "elements": [
+    [
+     "Si",
+     0.3
+    ],
+    [
+     "O",
+     0.47
+    ],
+    [
+     "Al",
+     0.1
+    ],
+    [
+     "K",
+     0.05
+    ],
+    [
+     "Na",
+     0.05
+    ],
+    [
+     "Ca",
+     0.03
+    ]
+   ],
+   "source": "representative rock/mixture composition; density/cp computed from CRC elemental values; erosion/slope engine-tuned",
+   "confidence": 0.55
+  },
+  {
+   "id": 54,
+   "name": "obsidian",
+   "erodibility": 0.03,
+   "stable_slope": 3.0,
+   "crystallinity": 0.3,
+   "elements": [
+    [
+     "Si",
+     0.35
+    ],
+    [
+     "O",
+     0.5
+    ],
+    [
+     "Al",
+     0.1
+    ],
+    [
+     "Fe",
+     0.05
+    ]
+   ],
+   "source": "representative rock/mixture composition; density/cp computed from CRC elemental values; erosion/slope engine-tuned",
+   "confidence": 0.5
+  },
+  {
+   "id": 55,
+   "name": "pumice",
+   "erodibility": 0.6,
+   "stable_slope": 1.2,
+   "crystallinity": 0.05,
+   "elements": [
+    [
+     "Si",
+     0.35
+    ],
+    [
+     "O",
+     0.5
+    ],
+    [
+     "Al",
+     0.1
+    ],
+    [
+     "Na",
+     0.05
+    ]
+   ],
+   "source": "representative rock/mixture composition; density/cp computed from CRC elemental values; erosion/slope engine-tuned",
+   "confidence": 0.45
+  },
+  {
+   "id": 56,
+   "name": "peat",
+   "erodibility": 0.7,
+   "stable_slope": 1.0,
+   "crystallinity": 0.1,
+   "elements": [
+    [
+     "C",
+     0.6
+    ],
+    [
+     "H",
+     0.08
+    ],
+    [
+     "O",
+     0.3
+    ],
+    [
+     "N",
+     0.02
+    ]
+   ],
+   "source": "organic proxy composition; properties vary widely in nature; erosion/slope engine-tuned",
+   "confidence": 0.4
+  },
+  {
+   "id": 57,
+   "name": "humus",
+   "erodibility": 1.0,
+   "stable_slope": 1.1,
+   "crystallinity": 0.1,
+   "elements": [
+    [
+     "C",
+     0.2
+    ],
+    [
+     "Si",
+     0.25
+    ],
+    [
+     "O",
+     0.4
+    ],
+    [
+     "Al",
+     0.05
+    ],
+    [
+     "H",
+     0.07
+    ],
+    [
+     "N",
+     0.03
+    ]
+   ],
+   "source": "organic proxy composition; properties vary widely in nature; erosion/slope engine-tuned",
+   "confidence": 0.35
+  },
+  {
+   "id": 58,
+   "name": "guano",
+   "erodibility": 0.9,
+   "stable_slope": 0.9,
+   "crystallinity": 0.1,
+   "elements": [
+    [
+     "N",
+     0.3
+    ],
+    [
+     "Ca",
+     0.3
+    ],
+    [
+     "C",
+     0.2
+    ],
+    [
+     "O",
+     0.2
+    ]
+   ],
+   "source": "organic proxy composition; properties vary widely in nature; erosion/slope engine-tuned",
+   "confidence": 0.35
+  },
+  {
+   "id": 59,
+   "name": "chalk",
+   "erodibility": 0.5,
+   "stable_slope": 1.6,
+   "crystallinity": 0.3,
+   "elements": [
+    [
+     "Ca",
+     0.4
+    ],
+    [
+     "C",
+     0.12
+    ],
+    [
+     "O",
+     0.48
+    ]
+   ],
+   "source": "stoichiometric mineral composition; density/cp from CRC elemental values (O/H bound approximations); erosion/slope engine-tuned",
+   "confidence": 0.6
+  },
+  {
+   "id": 60,
+   "name": "saltpetre",
+   "erodibility": 0.4,
+   "stable_slope": 1.4,
+   "crystallinity": 0.4,
+   "elements": [
+    [
+     "K",
+     0.35
+    ],
+    [
+     "N",
+     0.2
+    ],
+    [
+     "O",
+     0.45
+    ]
+   ],
+   "source": "stoichiometric mineral composition; density/cp from CRC elemental values (O/H bound approximations); erosion/slope engine-tuned",
+   "confidence": 0.6
+  }
+ ]
+}

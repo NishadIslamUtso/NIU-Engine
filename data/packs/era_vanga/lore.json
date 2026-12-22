@@ -1,0 +1,254 @@
+{
+  "lore": [
+    {
+      "id": "vanga-river-spirit",
+      "kind": "ritual",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Milk for the River Mother",
+      "text": "Before the rains, milk and flowers are poured into the river for the river mother so boats and fields will be spared.",
+      "practice": "pour_milk_at_river",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "vanga-snake-taboo",
+      "kind": "taboo",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Do Not Kill the House Snake",
+      "text": "A snake living near the granary is treated as a guardian; killing it is blamed for grain loss and fever in the house.",
+      "practice": "spare_house_snake",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "vanga-flood-omen",
+      "kind": "omen",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Crabs Climbing the Bank",
+      "text": "When crabs climb high up the bank in numbers, elders say the river will rise and move stored grain early.",
+      "practice": "move_grain_early",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "vanga-monsoon-omen",
+      "kind": "omen",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Red Sky at Harvest",
+      "text": "A red evening sky in the rains is read as a promise of strong water; households raise grain stores and move boats higher.",
+      "practice": "raise_stores_on_red_sky",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "vanga-dead-lamp-float",
+      "kind": "ritual",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Lamps on the River",
+      "text": "Small lamps floated on the river at dusk are said to guide the dead and to ask the river for calm passage in flood season.",
+      "practice": "float_lamp_at_dusk",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "vanga-fish-first-return",
+      "kind": "custom",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "First Fish Returned",
+      "text": "The first fish of the season is returned to the water with thanks, so the river mother will fill the nets again.",
+      "practice": "return_first_fish",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "vanga-tiger-lamp",
+      "kind": "taboo",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Lamp Against the Tiger Night",
+      "text": "On nights when tigers are heard near the mangrove paths, lamps are kept burning and children are not sent out for water.",
+      "practice": "keep_lamp_and_stay_in",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "inst-vanga-caste-duty",
+      "kind": "institution",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Birth-Assigned Duties",
+      "text": "Work is assigned by birth community — fishing, farming, weaving, smithing — and changing trade without permission brings dispute.",
+      "practice": "follow_birth_duty",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "vanga-mechho-bhoot",
+      "kind": "superstition",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "The Fish Ghost",
+      "text": "When fish fry in oil, people spit on their left hand so the fish-loving mechho bhoot does not follow the smell home; fish sent as a gift carries a burnt match inside to keep spirits from the scent.",
+      "practice": "spit_on_left_hand_at_frying_fish",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "vanga-bamboo-ghost",
+      "kind": "ghost_story",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "The Bamboo Ghost",
+      "text": "A leaning bamboo stem is never stepped over after dusk. Elders say the besho bhoot in the bamboo garden will spring it upright and impale whoever crosses it, and strange gusts stir the grove while the rest of the village is calm.",
+      "practice": "go_around_leaning_bamboo",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "vanga-bera-bhasan",
+      "kind": "custom",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Floating the Flood Charm",
+      "text": "Riverbank families float the bera bhasan charm downstream before the rains, asking the flood to pass the village by and carry its anger elsewhere.",
+      "practice": "float_bera_bhasan",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "vanga-fourteen-lamps",
+      "kind": "ritual",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Fourteen Lamps for the Ancestors",
+      "text": "On the night of Bhoot Chaturdashi, fourteen earthen lamps are lit at the house for fourteen generations of ancestors, so the honoured dead stay fed, lit, and unlikely to return hungry.",
+      "practice": "light_fourteen_lamps",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "vanga-petni",
+      "kind": "ghost_story",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "The Petni by the Pond",
+      "text": "A petni is the ghost of a woman who died unmarried, wronged, or in childbirth. She is said to haunt ponds and deserted groves with wild hair and backward-turned feet, preying on men who walk alone at night.",
+      "practice": "avoid_pond_paths_at_night",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "vanga-shakchunni",
+      "kind": "ghost_story",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "The Shakchunni in the Treetop",
+      "text": "The shakchunni is a married woman's spirit, still wearing her white shell bangles, who lives in the treetops and attacks anyone who disturbs her tree or cuts its branches.",
+      "practice": "leave_haunted_trees_standing",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "vanga-aleya-lights",
+      "kind": "folk_explanation",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "The Aleya Lights",
+      "text": "Pale flames drift over the marshes at night, and fishermen who follow them lose their bearings and drown. Elders call them aleya, ghost-lights; marsh folk swear the flames are the marsh breathing out its bad air.",
+      "practice": "never_follow_marsh_lights",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "vanga-dainee-tantrik",
+      "kind": "rumour",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "The Dainee and the Tantrik",
+      "text": "When sickness or a failed crop needs a face, the village names a dainee, a witch, and whispers that some tantrik was paid to loose a hakini or dakini spirit on the afflicted house. The accused witch and the hired sorcerer are blamed in the same breath.",
+      "practice": "accuse_dainee_consult_tantrik",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "vanga-restless-dead",
+      "kind": "belief",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "The Unquiet Dead",
+      "text": "A person who dies violently or far from home is said to stay as a bhoot — an unsatisfied spirit that cannot rest until its rites are finished. In vanga villages a lamp is kept burning the first nights after such a death so the dead finds the way home.",
+      "practice": "keep_lamp_for_restless_dead",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "vanga-churel-tree",
+      "kind": "belief",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "She Who Waits by the Tree",
+      "text": "A woman who died in childbirth is feared as a churel: a beautiful woman with feet turned backwards who waits where paths cross and under old trees, calling travellers by name. Elders in vanga warn that answering a familiar voice at dusk invites trouble, and food is left at the tree's foot to turn her aside.",
+      "practice": "leave_food_at_crossroads_tree",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "vanga-fourteen-lamps-rites",
+      "kind": "ritual",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Fourteen Lamps for the Ancestors",
+      "text": "On the dark fortnight night of the fourteen lamps, households light one flame for each of the past fourteen generations so the ancestral dead are honoured and kept from returning in hunger. A meal of many leafy greens is shared, believed to guard the eaters against possession through the year.",
+      "practice": "light_fourteen_ancestor_lamps",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "vanga-jinn-amulet",
+      "kind": "custom",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "The Name Written Small",
+      "text": "Fear of jinn — beings of smokeless fire who share the world unseen — is met with small written amulets worn at the neck or hung in the byre. In vanga it is said a jinn cannot harm a person who carries the written Name, and children are given amulets before their first journeys alone.",
+      "practice": "wear_written_amulet",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "vanga-evil-eye-turnback",
+      "kind": "ritual",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Turning Back the Eye",
+      "text": "Sudden illness, curdled milk and a failing crop are blamed on sihr — harmful magic worked through an envious gaze or a hidden pact. The cure in vanga is a counter-rite: protective words recited over water, the water sprinkled on the doorstep, and a written charm buried where paths meet so the malice follows the crossroads away.",
+      "practice": "sprinkle_protective_water",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "vanga-settle-the-spirit",
+      "kind": "ritual",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Finishing the Dead's Work",
+      "text": "A bhoot cannot be destroyed, the old specialists say; it can only be settled. A spirit-ojha learns what the dead left unfinished — an unpaid debt, an unspoken promise, an unperformed rite — and the family completes it or makes the offering on the death anniversary, after which the haunting is said to stop.",
+      "practice": "complete_unfinished_work_of_dead",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "vanga-soul-calling",
+      "kind": "ritual",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Calling the Soul Back",
+      "text": "After a bad fright or a long fever, a child's soul is believed to have wandered off. At dusk the family goes to the crossroads calling the child's name three times while swinging a lamp, then brings the feet home first so the soul follows and settles again.",
+      "practice": "call_soul_at_crossroads",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "vanga-pori-gift",
+      "kind": "omen",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "The Fair One's Gift",
+      "text": "A pori — a winged, beautiful being midway between jinn and fairy — is said to visit ponds and forest edges at first light. Accepting a gift from her is lucky or ruinous depending on the telling; prudent households in vanga leave covered milk at the water's edge and never reach for what glitters on the shore.",
+      "practice": "leave_milk_at_water_edge",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "vanga-underworld-ferry",
+      "kind": "belief",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "The Far Bank",
+      "text": "The dead must cross dark water to reach the land of ancestors, and the crossing is not free. Elders place a coin, rice and a lamp by the corpse so the soul can pay the ferryman and find the far bank lit; a soul whose rites were skipped is said to wander the near shore calling for someone to complete the journey.",
+      "practice": "place_ferry_offering_for_dead",
+      "confidence_seed": 0.6
+    }
+  ]
+}

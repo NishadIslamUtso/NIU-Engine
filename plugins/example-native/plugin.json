@@ -1,0 +1,20 @@
+{
+  "name": "example-native-pack",
+  "version": "1",
+  "description": "Example native plugin: native_flatten/native_raise via the niu_expand C ABI. Native code runs with full trust — load only your own.",
+  "commands": [],
+  "dependencies": [],
+  "permissions": {
+    "filesystem": true,
+    "network": false,
+    "native_code": true,
+    "plugin_management": false,
+    "engine_api": true
+  },
+  "native": {
+    "module": "plugin.dll",
+    "entry": "niu_expand",
+    "abi_version": 1,
+    "commands": ["native_flatten", "native_raise"]
+  }
+}

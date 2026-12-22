@@ -1,0 +1,91 @@
+﻿# Third-party licenses (workspace dependency inventory)
+
+Generated 2026-12-13 from cargo metadata. First-party NIU Engine code/data: MIT (see ../LICENSE). Each component below keeps its own license.
+
+- aho-corasick 1.1.5 — Unlicense OR MIT
+- allocator-api2 0.2.22 — MIT OR Apache-2.0
+- bindgen 0.72.1 — BSD-3-Clause
+- bitflags 2.13.2 — MIT OR Apache-2.0
+- bumpalo 3.20.4 — MIT OR Apache-2.0
+- castaway 0.2.4 — MIT
+- cc 1.14.0 — MIT OR Apache-2.0
+- cexpr 0.6.0 — Apache-2.0/MIT
+- cfg-if 1.0.5 — MIT OR Apache-2.0
+- clang-sys 1.9.1 — Apache-2.0
+- compact_str 0.9.1 — MIT
+- either 1.19.0 — MIT OR Apache-2.0
+- equivalent 1.0.3 — Apache-2.0 OR MIT
+- find-msvc-tools 0.1.18 — MIT OR Apache-2.0
+- flecs_ecs 0.2.2 — MIT
+- flecs_ecs_derive 0.2.0 — MIT
+- flecs_ecs_sys 0.2.1 — MIT
+- foldhash 0.2.0 — Zlib
+- futures-core 0.3.34 — MIT OR Apache-2.0
+- futures-task 0.3.34 — MIT OR Apache-2.0
+- futures-util 0.3.34 — MIT OR Apache-2.0
+- gdextension-api 0.2.2 — MPL-2.0
+- gensym 0.1.1 — MIT OR Apache-2.0
+- getrandom 0.4.4 — MIT OR Apache-2.0
+- glam 0.28.0 — MIT OR Apache-2.0
+- glob 0.3.4 — MIT OR Apache-2.0
+- godot 0.2.4 — MPL-2.0
+- godot-bindings 0.2.4 — MPL-2.0
+- godot-cell 0.2.4 — MPL-2.0
+- godot-codegen 0.2.4 — MPL-2.0
+- godot-core 0.2.4 — MPL-2.0
+- godot-ffi 0.2.4 — MPL-2.0
+- godot-macros 0.2.4 — MPL-2.0
+- hashbrown 0.16.1 — MIT OR Apache-2.0
+- heck 0.5.0 — MIT OR Apache-2.0
+- itertools 0.13.0 — MIT OR Apache-2.0
+- itoa 1.0.19 — MIT OR Apache-2.0
+- js-sys 0.3.107 — MIT OR Apache-2.0
+- libc 0.2.191 — MIT OR Apache-2.0
+- libloading 0.8.9 — ISC
+- log 0.4.35 — MIT OR Apache-2.0
+- memchr 2.8.4 — Unlicense OR MIT
+- minimal-lexical 0.2.1 — MIT/Apache-2.0
+- nanoserde 0.1.37 — MIT OR Apache-2.0
+- nanoserde-derive 0.1.22 — MIT
+- niu-core 0.1.0 — (no license field in metadata)
+- nom 7.1.3 — MIT
+- oneshot 0.2.1 — MIT OR Apache-2.0
+- paste 1.0.15 — MIT OR Apache-2.0
+- pin-project-lite 0.2.19 — Apache-2.0 OR MIT
+- prettyplease 0.2.37 — MIT OR Apache-2.0
+- proc-macro2 1.0.107 — MIT OR Apache-2.0
+- quote 1.0.47 — MIT OR Apache-2.0
+- r-efi 7.2.0 — MIT OR Apache-2.0 OR LGPL-2.1-or-later
+- regex 1.13.2 — MIT OR Apache-2.0
+- regex-automata 0.4.19 — MIT OR Apache-2.0
+- regex-syntax 0.8.12 — MIT OR Apache-2.0
+- rustc-hash 2.1.4 — Apache-2.0 OR MIT
+- rustversion 1.0.23 — MIT OR Apache-2.0
+- ryu 1.0.23 — Apache-2.0 OR BSL-1.0
+- serde 1.0.230 — MIT OR Apache-2.0
+- serde_core 1.0.230 — MIT OR Apache-2.0
+- serde_derive 1.0.230 — MIT OR Apache-2.0
+- serde_json 1.0.157 — MIT OR Apache-2.0
+- shlex 1.3.0 — MIT OR Apache-2.0
+- shlex 2.0.1 — MIT OR Apache-2.0
+- slab 0.4.12 — MIT
+- smallvec 1.16.6 — MIT OR Apache-2.0
+- static_assertions 1.1.0 — MIT OR Apache-2.0
+- syn 2.0.119 — MIT OR Apache-2.0
+- syn 3.0.10 — MIT OR Apache-2.0
+- unicode-ident 1.0.27 — (MIT OR Apache-2.0) AND Unicode-3.0
+- uuid 1.29.3 — Apache-2.0 OR MIT
+- venial 0.6.1 — MIT
+- waken-chem 0.1.0 — (no license field in metadata)
+- waken-chrono 0.1.0 — (no license field in metadata)
+- waken-core 0.1.0 — (no license field in metadata)
+- waken-dem 0.1.0 — (no license field in metadata)
+- waken-fsi 0.1.0 — (no license field in metadata)
+- waken-godot 0.1.0 — (no license field in metadata)
+- waken-village 0.1.0 — (no license field in metadata)
+- wasm-bindgen 0.2.130 — MIT OR Apache-2.0
+- wasm-bindgen-macro 0.2.130 — MIT OR Apache-2.0
+- wasm-bindgen-macro-support 0.2.130 — MIT OR Apache-2.0
+- wasm-bindgen-shared 0.2.130 — MIT OR Apache-2.0
+- windows-link 0.2.1 — MIT OR Apache-2.0
+- zmij 1.0.23 — MIT

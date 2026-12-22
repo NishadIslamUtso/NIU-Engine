@@ -1,0 +1,28 @@
+{
+  "seed": 9,
+  "material": "clay",
+  "heights": [
+    [1.0, 0.8, 0.6, 0.4],
+    [1.2, 0.9, 0.5, 0.3],
+    [1.4, 1.0, 0.7, 0.5]
+  ],
+  "water": [
+    {"gx": 3, "gz": 1, "amount": 0.6}
+  ],
+  "plants": [
+    {"gx": 1, "gz": 1, "biomass": 2.0, "energy": 0.8},
+    {"gx": 2, "gz": 2, "biomass": 1.5, "energy": 0.6}
+  ],
+  "agents": [
+    {"gx": 1, "gz": 0, "hunger": 20.0, "health": 85.0, "food": 2.0, "goods": 1.0}
+  ],
+  "species": [
+    {"id": 1, "biomass_per": 0.5, "lifespan": 4000}
+  ],
+  "recipes": [
+    {"name": "torch", "goods_cost": 1, "parcel_fuel": 0.5, "parcel_mass": 0.5}
+  ],
+  "structures": [
+    {"gx": 0, "gz": 2, "kind": "shrine"}
+  ]
+}

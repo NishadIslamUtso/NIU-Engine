@@ -1,0 +1,2 @@
+[target.x86_64-pc-windows-msvc]
+runner = ["cmd", "/C", "set PATH=C:\\hermes\\Workspace\\Waken World\\engine\\tools\\conda-envs\\reaktoro-build\\Library\\bin;C:\\hermes\\Workspace\\Waken World\\engine\\build\\cantera-install\\lib;%PATH%"]

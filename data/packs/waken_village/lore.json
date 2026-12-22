@@ -1,0 +1,764 @@
+{
+  "lore": [
+    {
+      "id": "village-well-spirit",
+      "kind": "folk_explanation",
+      "era": "village",
+      "region": "home_village",
+      "title": "The Well Spirit",
+      "text": "Old women say a shy spirit lives in the well and must be greeted before drawing water, or the bucket will come up muddy.",
+      "practice": "greet_before_drawing",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "village-crow-omen",
+      "kind": "omen",
+      "era": "village",
+      "region": "home_village",
+      "title": "Three Crows at Dawn",
+      "text": "Three crows calling together at dawn are taken as a warning that someone in the village will fall ill before the week ends.",
+      "practice": "watch_for_sickness",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "village-threshold-salt",
+      "kind": "ritual",
+      "era": "village",
+      "region": "home_village",
+      "title": "Salt on the Threshold",
+      "text": "A pinch of salt scattered on a doorstep is said to keep angry night spirits from entering a house.",
+      "practice": "scatter_salt",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "village-knock-three",
+      "kind": "custom",
+      "era": "village",
+      "region": "home_village",
+      "title": "Knock Three Times",
+      "text": "Travellers knock three times on a doorframe before entering a stranger's house, so no household spirit is startled into mischief.",
+      "practice": "knock_three_times",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "village-storm-bells",
+      "kind": "ritual",
+      "era": "village",
+      "region": "home_village",
+      "title": "Storm Bells",
+      "text": "When thunder sounds close, the shrine bell is rung to remind storm spirits that the village is awake and watching.",
+      "practice": "ring_shrine_bell",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "village-buried-coin",
+      "kind": "custom",
+      "era": "village",
+      "region": "home_village",
+      "title": "A Coin Under the Hearth",
+      "text": "New houses bury a coin under the hearth stone so the household fortune will not wander away.",
+      "practice": "bury_coin",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "village-night-road",
+      "kind": "taboo",
+      "era": "village",
+      "region": "home_village",
+      "title": "Do Not Walk the Night Road Alone",
+      "text": "The old road past the wet marsh is avoided after dark, where pale lights are said to lead travellers into the bog.",
+      "practice": "avoid_night_marsh",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "village-first-sheaf",
+      "kind": "ritual",
+      "era": "village",
+      "region": "home_village",
+      "title": "The First Sheaf",
+      "text": "The first cut sheaf of harvest is left standing until evening for the field spirits, then burned at the shrine.",
+      "practice": "leave_first_sheaf",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "alveria-church-bell-ghost",
+      "kind": "ghost_story",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "The Bell That Rings Itself",
+      "text": "In a churchyard tale, a bell rings without hands on storm nights, warning that a soul buried without rites still seeks the road home.",
+      "practice": "avoid_churchyard_at_night",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "alveria-plague-mark",
+      "kind": "folk_explanation",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Bad Air and Plague Marks",
+      "text": "Sickness is blamed on corrupt air, comets, and houses marked by death; red crosses and prayers are used to guard doors.",
+      "practice": "mark_door_and_pray",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "alveria-witch-suspicion",
+      "kind": "rumour",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "The Miller's Wife and the Storm",
+      "text": "After a roof is torn off in a storm, neighbours whisper that the miller's wife was seen speaking to the wind at dusk.",
+      "practice": "shun_suspected_witch",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "jinwa-ancestor-tablet",
+      "kind": "ritual",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Food for Ancestors",
+      "text": "Meals are first offered at the ancestor tablet; neglecting the rite is blamed for family quarrels and poor dreams.",
+      "practice": "offer_food_to_ancestors",
+      "confidence_seed": 0.8
+    },
+    {
+      "id": "jinwa-river-dragon",
+      "kind": "folk_explanation",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "The River Dragon's Mood",
+      "text": "Floods and dry years are explained by the river dragon's favour; officials and elders sacrifice at the bank in lean years.",
+      "practice": "offer_at_riverbank",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "jinwa-ghost-month",
+      "kind": "taboo",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Avoid the Loud Laugh at Night",
+      "text": "Loud laughter on the road at night is said to attract hungry ghosts, so travellers keep their voices low after dark.",
+      "practice": "speak_quietly_at_night",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "kaigan-ghost-koi",
+      "kind": "ghost_story",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "The Ghost Koi",
+      "text": "Pale koi seen after a Ring-Craft working are called ghost-koi; harming one is said to bring misfortune on the harbour.",
+      "practice": "do_not_harm_white_koi",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "kaigan-kami-shrine",
+      "kind": "ritual",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "Bow at the Small Shrine",
+      "text": "Fishermen bow at the harbour shrine before launching, asking the sea kami for a safe return and a full net.",
+      "practice": "bow_before_sailing",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "kaigan-night-fire",
+      "kind": "omen",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "Blue Fire on the Water",
+      "text": "Pale blue flames over the marsh at night are read as a warning of quarrels, sickness, or a boat lost before dawn.",
+      "practice": "stay_off_marsh_at_night",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "vanga-river-spirit",
+      "kind": "ritual",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Milk for the River Mother",
+      "text": "Before the rains, milk and flowers are poured into the river for the river mother so boats and fields will be spared.",
+      "practice": "pour_milk_at_river",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "vanga-snake-taboo",
+      "kind": "taboo",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Do Not Kill the House Snake",
+      "text": "A snake living near the granary is treated as a guardian; killing it is blamed for grain loss and fever in the house.",
+      "practice": "spare_house_snake",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "vanga-flood-omen",
+      "kind": "omen",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Crabs Climbing the Bank",
+      "text": "When crabs climb high up the bank in numbers, elders say the river will rise and move stored grain early.",
+      "practice": "move_grain_early",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "angkoria-tree-spirit",
+      "kind": "folk_explanation",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "The Spirit in the Great Tree",
+      "text": "The great tree at the village edge is said to house a guardian spirit; cutting its branches brings rain sickness and broken tools.",
+      "practice": "ask_tree_spirit_first",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "angkoria-rain-drum",
+      "kind": "ritual",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Drumming for Rain",
+      "text": "In dry weeks the rain drum is beaten at dusk and water is sprinkled on the fields so the sky spirits will remember the village.",
+      "practice": "beat_rain_drum",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "angkoria-road-ghost",
+      "kind": "ghost_story",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Lights on the Causeway",
+      "text": "Moving lights on the old causeway are called lanterns of the restless dead; travellers carry salt and avoid answering voices.",
+      "practice": "carry_salt_on_causeway",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "zaravara-desert-wind",
+      "kind": "folk_explanation",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "The Hungry Wind",
+      "text": "Desert winds that take roofs and scatter grain are blamed on a hungry wind spirit; doors are barred and dates are not left uncovered.",
+      "practice": "bar_doors_in_wind",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "zaravara-evil-eye",
+      "kind": "superstition",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "The Evil Eye",
+      "text": "Sudden illness after praise is blamed on the envious eye; a blue bead or phrase of protection is used for children and new animals.",
+      "practice": "hang_blue_bead",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "zaravara-oasis-spirit",
+      "kind": "ritual",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Water Rights Rite",
+      "text": "At first drawing in spring, a cup of water is poured back for the oasis spirit before anyone drinks.",
+      "practice": "pour_back_first_cup",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "vishala-sacred-cow-road",
+      "kind": "taboo",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Cow on the Road",
+      "text": "A cow lying across the road at dawn is treated as a blessing and a delay owed to the village; carts wait rather than force passage.",
+      "practice": "wait_for_cow_to_move",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "vishala-monkey-omen",
+      "kind": "omen",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Monkeys on the Roof",
+      "text": "Monkeys gathering on a roof at noon are read as a sign of quarrel in that house and of grain being watched by thieves.",
+      "practice": "watch_house_and_grain",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "vishala-ancestor-lamp",
+      "kind": "ritual",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Lamp for the Dead",
+      "text": "A small lamp is kept burning for seven evenings after a death so the family's dead do not lose the road home.",
+      "practice": "keep_lamp_burning",
+      "confidence_seed": 0.8
+    },
+    {
+      "id": "alveria-friday-ill-omen",
+      "kind": "superstition",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Friday Ill-omened For Journeys",
+      "text": "Beginning a journey on a Friday is avoided; travellers wait for the next morning or hear mass first for luck.",
+      "practice": "delay_friday_journeys",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "alveria-milk-witch",
+      "kind": "rumour",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "The Milk Witch",
+      "text": "When milk sours in many houses at once, talk blames a witch stealing the cream; neighbours watch the dairy door at dusk.",
+      "practice": "watch_dairy_at_dusk",
+      "confidence_seed": 0.45
+    },
+    {
+      "id": "jinwa-heaven-rain",
+      "kind": "ritual",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Prayer for Rain at the Altar of Heaven",
+      "text": "In drought, officials and elders sacrifice at high places and plead with Heaven, blaming disorder below for withheld rain.",
+      "practice": "rain_prayer_at_altar",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "jinwa-path-shrine",
+      "kind": "custom",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Tied Ribbons at Path Shrines",
+      "text": "Travellers tie a strip of cloth at wayside shrines and bow, asking road spirits to keep feet from slipping on mountain paths.",
+      "practice": "tie_ribbon_at_shrine",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "kaigan-fox-fire",
+      "kind": "ghost_story",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "Fox Fire in the Fields",
+      "text": "Drifting blue flames over wet fields are called fox-fire; farmers keep children close and avoid answering voices in the dark.",
+      "practice": "avoid_fox_fire_fields",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "kaigan-first-rice",
+      "kind": "ritual",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "First Rice for the Kami",
+      "text": "The first cooked rice of the season is set out for the field kami before the household eats, to return thanks and keep the harvest safe.",
+      "practice": "offer_first_rice",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "vanga-monsoon-omen",
+      "kind": "omen",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Red Sky at Harvest",
+      "text": "A red evening sky in the rains is read as a promise of strong water; households raise grain stores and move boats higher.",
+      "practice": "raise_stores_on_red_sky",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "vanga-dead-lamp-float",
+      "kind": "ritual",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Lamps on the River",
+      "text": "Small lamps floated on the river at dusk are said to guide the dead and to ask the river for calm passage in flood season.",
+      "practice": "float_lamp_at_dusk",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "angkoria-naga-rain",
+      "kind": "folk_explanation",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Naga of the Reservoir",
+      "text": "Reservoir levels are explained by the mood of the naga below the bund; when fish jump strangely, offerings are made at the sluice.",
+      "practice": "offer_at_sluice",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "angkoria-forest-spirit",
+      "kind": "taboo",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Do Not Fell the Village Guardian Tree",
+      "text": "The guardian tree at the edge of cleared land is not cut; breaking branches is blamed for fever and broken ploughs.",
+      "practice": "spare_guardian_tree",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "zaravara-weighing-souls",
+      "kind": "folk_explanation",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "The Scales of Deeds",
+      "text": "Sudden fortune and ruin are explained as the turning of a great scale; merchants avoid boasting of profit at the scales.",
+      "practice": "avoid_boasting_at_scales",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "zaravara-night-animals",
+      "kind": "omen",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Owls at the Gate",
+      "text": "An owl calling at a gate in the night is taken as a warning of bad news travelling on the road; lamps are kept lit till dawn.",
+      "practice": "keep_lamp_till_dawn",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "vishala-thunder-mother",
+      "kind": "folk_explanation",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Thunder as a Mother's Call",
+      "text": "Thunder is explained as the sky mother calling her children home; people stop work in the fields and cover children until it passes.",
+      "practice": "come_home_in_thunder",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "vishala-peepal-spirit",
+      "kind": "taboo",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Do Not Cut the Peepal at Dusk",
+      "text": "The peepal by the tank is left alone after sunset, where spirits are said to rest; cutting it at dusk is blamed for nightmares.",
+      "practice": "avoid_peepal_at_dusk",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "alveria-bread-omen",
+      "kind": "omen",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Bread Risingrink Wrong",
+      "text": "Bread that fails to rise before a feast is read as a household warning; the baker checks the door and hearth for ill luck before serving.",
+      "practice": "check_hearth_before_feast",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "alveria-crossroads-burial",
+      "kind": "custom",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Crossroads Burial Tale",
+      "text": "Suicides and strangers were said to be buried at crossroads with a stake, so their spirits would not find the village road home.",
+      "practice": "avoid_crossroads_at_night",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "jinwa-fengshui-house",
+      "kind": "folk_explanation",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "House Facing and Fortune",
+      "text": "A house facing a sharp road corner is blamed for quarrels and illness; families move the gate or plant a screen wall.",
+      "practice": "plant_screen_wall",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "jinwa-dream-omen",
+      "kind": "omen",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Dreams Before Decisions",
+      "text": "Important decisions are delayed if morning dreams were troubled; elders treat a vivid dream of falling as a reason to slow down.",
+      "practice": "delay_after_bad_dream",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "kaigan-salt-purify",
+      "kind": "ritual",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "Salt at the Threshold",
+      "text": "Salt is scattered at gates and after a funeral path to purify the house and keep lingering impurity from following people home.",
+      "practice": "scatter_salt_at_gate",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "kaigan-echo-spirit",
+      "kind": "ghost_story",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "The Answering Voice in the Hills",
+      "text": "A voice answering from empty hills at dusk is called a mountain echo spirit; travellers do not shout back after sunset.",
+      "practice": "do_not_answer_echo",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "vanga-fish-first-return",
+      "kind": "custom",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "First Fish Returned",
+      "text": "The first fish of the season is returned to the water with thanks, so the river mother will fill the nets again.",
+      "practice": "return_first_fish",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "vanga-tiger-lamp",
+      "kind": "taboo",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Lamp Against the Tiger Night",
+      "text": "On nights when tigers are heard near the mangrove paths, lamps are kept burning and children are not sent out for water.",
+      "practice": "keep_lamp_and_stay_in",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "angkoria-rain-prophet",
+      "kind": "rumour",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "The Drum That Called Rain",
+      "text": "After a drum rite is followed by rain, neighbours credit the rite even when clouds were already gathering over the hills.",
+      "practice": "credit_rain_drum",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "angkoria-old-road-spirits",
+      "kind": "taboo",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Offerings on the Old Causeway",
+      "text": "Rice is left at the old causeway stones for road spirits before long journeys, so wheels do not break and feet do not stray.",
+      "practice": "leave_rice_at_causeway",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "zaravara-name-secret",
+      "kind": "superstition",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Do Not Speak a Child's True Name Aloud",
+      "text": "A child's true name is softened or hidden in public, lest envy or spirits learn it and trouble the child.",
+      "practice": "hide_child_name",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "zaravara-desert-voice",
+      "kind": "omen",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Voices in Empty Sand",
+      "text": "Hearing a name called across empty sand is treated as desert trickery and a reason to turn back toward the wells.",
+      "practice": "turn_back_to_wells",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "vishala-thali-share",
+      "kind": "ritual",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "First Portion Set Aside",
+      "text": "The first portion of cooked food is set aside for gods, ancestors, and guests before the household eats.",
+      "practice": "set_aside_first_portion",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "vishala-crow-feast",
+      "kind": "omen",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Crows at the Feast Roof",
+      "text": "Crows gathering noisily on a feast roof are read as ancestors arriving; food is left out and quarrels are postponed.",
+      "practice": "postpone_quarrels_at_feast",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "inst-alveria-guild-license",
+      "kind": "institution",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Guild License for Drafters",
+      "text": "Only guild-licensed drafters may sell marked work in town markets; unlicensed marks are scraped off by the market court and the maker fined.",
+      "practice": "require_guild_license",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "inst-alveria-manor-dues",
+      "kind": "institution",
+      "era": "late_medieval_europe",
+      "region": "alveria",
+      "title": "Manor Dues and Labour Days",
+      "text": "Tenants owe labour days and grain dues to the manor; missing them brings the reeve, not excuses, whatever the weather.",
+      "practice": "owe_labour_days",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "inst-jinwa-temple-court",
+      "kind": "institution",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Temple Court Testimony",
+      "text": "Oaths sworn before temple tablets carry legal weight; a false oath is punished socially as well as by officials.",
+      "practice": "swear_before_tablets",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "inst-jinwa-census-register",
+      "kind": "institution",
+      "era": "han_three_kingdoms",
+      "region": "jinwa",
+      "title": "Household Registration",
+      "text": "Households are entered in registers for tax and labour; names missing from the register have no claim on relief grain.",
+      "practice": "register_household",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "inst-kaigan-harbour-pilots",
+      "kind": "institution",
+      "era": "sengoku_japan",
+      "region": "kaigan",
+      "title": "Licensed Harbour Pilots",
+      "text": "Only licensed pilots may guide ships through the strait; guiding without a license is fined and the pilot's boat seized.",
+      "practice": "hire_licensed_pilot",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "inst-vanga-caste-duty",
+      "kind": "institution",
+      "era": "pala_to_sena_bengal",
+      "region": "vanga",
+      "title": "Birth-Assigned Duties",
+      "text": "Work is assigned by birth community — fishing, farming, weaving, smithing — and changing trade without permission brings dispute.",
+      "practice": "follow_birth_duty",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "inst-angkoria-corvee-roster",
+      "kind": "institution",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Corvée Labour Roster",
+      "text": "Households owe rotating labour days for dikes, roads, and temple works; absence is recorded against the household name.",
+      "practice": "serve_labour_roster",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "inst-zaravara-market-inspector",
+      "kind": "institution",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Market Inspector's Seal",
+      "text": "Weights and measures are sealed by the market inspector stamped; unsealed scales are broken in public and goods seized.",
+      "practice": "use_sealed_scales",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "inst-vishala-temple-tithe",
+      "kind": "institution",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Temple Tithe of Grain",
+      "text": "A share of each harvest goes to the temple store; in famine years the same store is opened to the village by temple rule.",
+      "practice": "pay_temple_tithe",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "inst-home-shrine-tithe",
+      "kind": "institution",
+      "era": "village",
+      "region": "home_village",
+      "title": "Shrine Tithe Jar",
+      "text": "Each household puts a measure of grain in the shrine jar at harvest; the jar feeds travellers and the shrine keeper through winter.",
+      "practice": "fill_shrine_jar",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "home_village-restless-dead",
+      "kind": "belief",
+      "era": "village",
+      "region": "home_village",
+      "title": "The Unquiet Dead",
+      "text": "A person who dies violently or far from home is said to stay as a bhoot — an unsatisfied spirit that cannot rest until its rites are finished. In home_village villages a lamp is kept burning the first nights after such a death so the dead finds the way home.",
+      "practice": "keep_lamp_for_restless_dead",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "home_village-churel-tree",
+      "kind": "belief",
+      "era": "village",
+      "region": "home_village",
+      "title": "She Who Waits by the Tree",
+      "text": "A woman who died in childbirth is feared as a churel: a beautiful woman with feet turned backwards who waits where paths cross and under old trees, calling travellers by name. Elders in home_village warn that answering a familiar voice at dusk invites trouble, and food is left at the tree's foot to turn her aside.",
+      "practice": "leave_food_at_crossroads_tree",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "home_village-fourteen-lamps",
+      "kind": "ritual",
+      "era": "village",
+      "region": "home_village",
+      "title": "Fourteen Lamps for the Ancestors",
+      "text": "On the dark fortnight night of the fourteen lamps, households light one flame for each of the past fourteen generations so the ancestral dead are honoured and kept from returning in hunger. A meal of many leafy greens is shared, believed to guard the eaters against possession through the year.",
+      "practice": "light_fourteen_ancestor_lamps",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "home_village-jinn-amulet",
+      "kind": "custom",
+      "era": "village",
+      "region": "home_village",
+      "title": "The Name Written Small",
+      "text": "Fear of jinn — beings of smokeless fire who share the world unseen — is met with small written amulets worn at the neck or hung in the byre. In home_village it is said a jinn cannot harm a person who carries the written Name, and children are given amulets before their first journeys alone.",
+      "practice": "wear_written_amulet",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "home_village-evil-eye-turnback",
+      "kind": "ritual",
+      "era": "village",
+      "region": "home_village",
+      "title": "Turning Back the Eye",
+      "text": "Sudden illness, curdled milk and a failing crop are blamed on sihr — harmful magic worked through an envious gaze or a hidden pact. The cure in home_village is a counter-rite: protective words recited over water, the water sprinkled on the doorstep, and a written charm buried where paths meet so the malice follows the crossroads away.",
+      "practice": "sprinkle_protective_water",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "home_village-settle-the-spirit",
+      "kind": "ritual",
+      "era": "village",
+      "region": "home_village",
+      "title": "Finishing the Dead's Work",
+      "text": "A bhoot cannot be destroyed, the old specialists say; it can only be settled. A spirit-ojha learns what the dead left unfinished — an unpaid debt, an unspoken promise, an unperformed rite — and the family completes it or makes the offering on the death anniversary, after which the haunting is said to stop.",
+      "practice": "complete_unfinished_work_of_dead",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "home_village-soul-calling",
+      "kind": "ritual",
+      "era": "village",
+      "region": "home_village",
+      "title": "Calling the Soul Back",
+      "text": "After a bad fright or a long fever, a child's soul is believed to have wandered off. At dusk the family goes to the crossroads calling the child's name three times while swinging a lamp, then brings the feet home first so the soul follows and settles again.",
+      "practice": "call_soul_at_crossroads",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "home_village-pori-gift",
+      "kind": "omen",
+      "era": "village",
+      "region": "home_village",
+      "title": "The Fair One's Gift",
+      "text": "A pori — a winged, beautiful being midway between jinn and fairy — is said to visit ponds and forest edges at first light. Accepting a gift from her is lucky or ruinous depending on the telling; prudent households in home_village leave covered milk at the water's edge and never reach for what glitters on the shore.",
+      "practice": "leave_milk_at_water_edge",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "home_village-underworld-ferry",
+      "kind": "belief",
+      "era": "village",
+      "region": "home_village",
+      "title": "The Far Bank",
+      "text": "The dead must cross dark water to reach the land of ancestors, and the crossing is not free. Elders place a coin, rice and a lamp by the corpse so the soul can pay the ferryman and find the far bank lit; a soul whose rites were skipped is said to wander the near shore calling for someone to complete the journey.",
+      "practice": "place_ferry_offering_for_dead",
+      "confidence_seed": 0.6
+    }
+  ]
+}

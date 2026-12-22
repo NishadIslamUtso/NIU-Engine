@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "description": "Data-driven dialogue trees for NPCs. Each dialogue has an id, a set of nodes with conditions and responses. Players/NPCs choose responses that lead to next nodes.",
+  "dialogues": [
+    {
+      "id": "greet_villager",
+      "name": "Villager Greeting",
+      "start_node": "greeting",
+      "nodes": [
+        {
+          "id": "greeting",
+          "speaker": "npc",
+          "text": "Hello there, traveler. Welcome to our village.",
+          "conditions": [],
+          "responses": [
+            { "id": "r_greet_friendly", "text": "Thank you! I'm just passing through.", "next_node": "passing_through" },
+            { "id": "r_greet_curious", "text": "What's life like around here?", "next_node": "village_life" },
+            { "id": "r_greet_leave", "text": "Sorry, I'm in a hurry.", "next_node": null }
+          ]
+        },
+        {
+          "id": "passing_through",
+          "speaker": "npc",
+          "text": "Safe travels, then. Watch out for the wolves in the northern woods.",
+          "conditions": [],
+          "responses": [
+            { "id": "r_thanks", "text": "Thanks for the warning.", "next_node": null },
+            { "id": "r_wolves", "text": "Wolves? How dangerous are they?", "next_node": "wolf_warning" }
+          ]
+        },
+        {
+          "id": "wolf_warning",
+          "speaker": "npc",
+          "text": "Very. They've taken three sheep this month. If you're handy with a blade, the elder pays for pelts.",
+          "conditions": [],
+          "responses": [
+            { "id": "r_accept_hunt", "text": "I'll look into it.", "next_node": "hunt_quest" },
+            { "id": "r_decline_hunt", "text": "Not my problem.", "next_node": null }
+          ]
+        },
+        {
+          "id": "hunt_quest",
+          "speaker": "npc",
+          "text": "Speak to the elder at the longhouse. She'll sort you out.",
+          "conditions": [],
+          "responses": [
+            { "id": "r_quest_done", "text": "Will do.", "next_node": null }
+          ]
+        },
+        {
+          "id": "village_life",
+          "speaker": "npc",
+          "text": "Hard but good. We farm, we fish, we tell stories by the fire.",
+          "conditions": [],
+          "responses": [
+            { "id": "r_life_stories", "text": "Tell me a story.", "next_node": "story_time" },
+            { "id": "r_life_back", "text": "Sounds peaceful.", "next_node": null }
+          ]
+        },
+        {
+          "id": "story_time",
+          "speaker": "npc",
+          "text": "Long ago, before the walls, the old ones walked the hills...",
+          "conditions": [],
+          "responses": [
+            { "id": "r_story_end", "text": "Fascinating.", "next_node": null }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "market_haggle",
+      "name": "Market Haggling",
+      "start_node": "initial_offer",
+      "nodes": [
+        {
+          "id": "initial_offer",
+          "speaker": "npc",
+          "text": "Fresh bread, two copper. Best in the valley.",
+          "conditions": [],
+          "responses": [
+            { "id": "r_haggle_lower", "text": "That's too much. One copper?", "next_node": "counter_offer" },
+            { "id": "r_haggle_accept", "text": "Fine, I'll take it.", "next_node": "sale_complete" },
+            { "id": "r_haggle_leave", "text": "Never mind.", "next_node": null }
+          ]
+        },
+        {
+          "id": "counter_offer",
+          "speaker": "npc",
+          "text": "One copper? You insult my oven. One and a half, final.",
+          "conditions": [],
+          "responses": [
+            { "id": "r_accept_1_5", "text": "Deal.", "next_node": "sale_complete" },
+            { "id": "r_leave_1_5", "text": "Still too much.", "next_node": null }
+          ]
+        },
+        {
+          "id": "sale_complete",
+          "speaker": "npc",
+          "text": "Thank you! Come back anytime.",
+          "conditions": [],
+          "responses": [
+            { "id": "r_sale_end", "text": "Will do.", "next_node": null }
+          ]
+        }
+      ]
+    }
+  ]
+}

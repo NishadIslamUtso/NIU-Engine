@@ -1,0 +1,254 @@
+{
+  "lore": [
+    {
+      "id": "angkoria-tree-spirit",
+      "kind": "folk_explanation",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "The Spirit in the Great Tree",
+      "text": "The great tree at the village edge is said to house a guardian spirit; cutting its branches brings rain sickness and broken tools.",
+      "practice": "ask_tree_spirit_first",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "angkoria-rain-drum",
+      "kind": "ritual",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Drumming for Rain",
+      "text": "In dry weeks the rain drum is beaten at dusk and water is sprinkled on the fields so the sky spirits will remember the village.",
+      "practice": "beat_rain_drum",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "angkoria-road-ghost",
+      "kind": "ghost_story",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Lights on the Causeway",
+      "text": "Moving lights on the old causeway are called lanterns of the restless dead; travellers carry salt and avoid answering voices.",
+      "practice": "carry_salt_on_causeway",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "angkoria-naga-rain",
+      "kind": "folk_explanation",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Naga of the Reservoir",
+      "text": "Reservoir levels are explained by the mood of the naga below the bund; when fish jump strangely, offerings are made at the sluice.",
+      "practice": "offer_at_sluice",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "angkoria-forest-spirit",
+      "kind": "taboo",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Do Not Fell the Village Guardian Tree",
+      "text": "The guardian tree at the edge of cleared land is not cut; breaking branches is blamed for fever and broken ploughs.",
+      "practice": "spare_guardian_tree",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "angkoria-rain-prophet",
+      "kind": "rumour",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "The Drum That Called Rain",
+      "text": "After a drum rite is followed by rain, neighbours credit the rite even when clouds were already gathering over the hills.",
+      "practice": "credit_rain_drum",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "angkoria-old-road-spirits",
+      "kind": "taboo",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Offerings on the Old Causeway",
+      "text": "Rice is left at the old causeway stones for road spirits before long journeys, so wheels do not break and feet do not stray.",
+      "practice": "leave_rice_at_causeway",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "inst-angkoria-corvee-roster",
+      "kind": "institution",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Corvée Labour Roster",
+      "text": "Households owe rotating labour days for dikes, roads, and temple works; absence is recorded against the household name.",
+      "practice": "serve_labour_roster",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "angkoria-spirit-house",
+      "kind": "ritual",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "The Spirit House",
+      "text": "Every yard keeps a small spirit house on stilts for the neak ta who guard the land. Incense, flowers, fruit, or sweet drinks are set out daily, because a neglected guardian turns temperamental toward those living on its ground.",
+      "practice": "daily_spirit_house_offering",
+      "confidence_seed": 0.8
+    },
+    {
+      "id": "angkoria-gecko-oracle",
+      "kind": "omen",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Counting the Gecko",
+      "text": "A tokay gecko calling near the house is listened to closely: the number of its calls in a row is counted as an oracle, and an odd or even count is read as the fate of a hoped-for marriage.",
+      "practice": "count_gecko_calls",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "angkoria-nails-after-dark",
+      "kind": "taboo",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "No Nails After Dark",
+      "text": "Nails are not cut and nails are not hammered after dark. The sound echoes a coffin being sealed at a wake, and doing it invites mourning into the house.",
+      "practice": "no_nail_work_after_dark",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "angkoria-white-snake",
+      "kind": "omen",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "The White Snake",
+      "text": "A white snake seen crossing the path is a good omen and is let pass unharmed; a black cat crossing, or a dog howling through the night, warns of trouble coming to the house.",
+      "practice": "let_white_snake_pass",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "angkoria-pret-hunger",
+      "kind": "ghost_story",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "The Hungry Dead",
+      "text": "Greedy souls are reborn as pret, hungry ghosts with tiny mouths and huge bellies that can swallow nothing clean. At Pchum Ben the pret are released from the underworld to seek merit and food from their living kin at the pagoda.",
+      "practice": "feed_pret_at_pchum_ben",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "angkoria-khmaoch-restless",
+      "kind": "folk_explanation",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "The Restless Khmaoch",
+      "text": "A soul that cannot move peacefully to the next world lingers as a khmaoch and turns vicious. Monks do not destroy such ghosts; they bless the house and ask the spirit politely to leave for the proper world of the dead.",
+      "practice": "ask_ghost_to_leave_house",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "angkoria-boramey-medium",
+      "kind": "ritual",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Calling the Boramey",
+      "text": "When monks' asking fails, the family calls a kru boramey, a medium through whom a high and powerful spirit speaks. Only a being of the spirit world is thought strong enough to settle a quarrel with another spirit.",
+      "practice": "consult_boramey_medium",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "angkoria-yantra-amulets",
+      "kind": "custom",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Yantra Amulets and Holy Water",
+      "text": "Against afflicting ghosts, households hang yantra amulets made by ritual specialists and sprinkle holy water through the rooms while asking the khmaoch to depart to its proper place.",
+      "practice": "hang_yantra_sprinkle_holy_water",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "angkoria-restless-dead",
+      "kind": "belief",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "The Unquiet Dead",
+      "text": "A person who dies violently or far from home is said to stay as a bhoot — an unsatisfied spirit that cannot rest until its rites are finished. In angkoria villages a lamp is kept burning the first nights after such a death so the dead finds the way home.",
+      "practice": "keep_lamp_for_restless_dead",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "angkoria-churel-tree",
+      "kind": "belief",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "She Who Waits by the Tree",
+      "text": "A woman who died in childbirth is feared as a churel: a beautiful woman with feet turned backwards who waits where paths cross and under old trees, calling travellers by name. Elders in angkoria warn that answering a familiar voice at dusk invites trouble, and food is left at the tree's foot to turn her aside.",
+      "practice": "leave_food_at_crossroads_tree",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "angkoria-fourteen-lamps",
+      "kind": "ritual",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Fourteen Lamps for the Ancestors",
+      "text": "On the dark fortnight night of the fourteen lamps, households light one flame for each of the past fourteen generations so the ancestral dead are honoured and kept from returning in hunger. A meal of many leafy greens is shared, believed to guard the eaters against possession through the year.",
+      "practice": "light_fourteen_ancestor_lamps",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "angkoria-jinn-amulet",
+      "kind": "custom",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "The Name Written Small",
+      "text": "Fear of jinn — beings of smokeless fire who share the world unseen — is met with small written amulets worn at the neck or hung in the byre. In angkoria it is said a jinn cannot harm a person who carries the written Name, and children are given amulets before their first journeys alone.",
+      "practice": "wear_written_amulet",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "angkoria-evil-eye-turnback",
+      "kind": "ritual",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Turning Back the Eye",
+      "text": "Sudden illness, curdled milk and a failing crop are blamed on sihr — harmful magic worked through an envious gaze or a hidden pact. The cure in angkoria is a counter-rite: protective words recited over water, the water sprinkled on the doorstep, and a written charm buried where paths meet so the malice follows the crossroads away.",
+      "practice": "sprinkle_protective_water",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "angkoria-settle-the-spirit",
+      "kind": "ritual",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Finishing the Dead's Work",
+      "text": "A bhoot cannot be destroyed, the old specialists say; it can only be settled. A spirit-ojha learns what the dead left unfinished — an unpaid debt, an unspoken promise, an unperformed rite — and the family completes it or makes the offering on the death anniversary, after which the haunting is said to stop.",
+      "practice": "complete_unfinished_work_of_dead",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "angkoria-soul-calling",
+      "kind": "ritual",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "Calling the Soul Back",
+      "text": "After a bad fright or a long fever, a child's soul is believed to have wandered off. At dusk the family goes to the crossroads calling the child's name three times while swinging a lamp, then brings the feet home first so the soul follows and settles again.",
+      "practice": "call_soul_at_crossroads",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "angkoria-pori-gift",
+      "kind": "omen",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "The Fair One's Gift",
+      "text": "A pori — a winged, beautiful being midway between jinn and fairy — is said to visit ponds and forest edges at first light. Accepting a gift from her is lucky or ruinous depending on the telling; prudent households in angkoria leave covered milk at the water's edge and never reach for what glitters on the shore.",
+      "practice": "leave_milk_at_water_edge",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "angkoria-underworld-ferry",
+      "kind": "belief",
+      "era": "angkor_post_angkor",
+      "region": "angkoria",
+      "title": "The Far Bank",
+      "text": "The dead must cross dark water to reach the land of ancestors, and the crossing is not free. Elders place a coin, rice and a lamp by the corpse so the soul can pay the ferryman and find the far bank lit; a soul whose rites were skipped is said to wander the near shore calling for someone to complete the journey.",
+      "practice": "place_ferry_offering_for_dead",
+      "confidence_seed": 0.6
+    }
+  ]
+}

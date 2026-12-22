@@ -1,0 +1,254 @@
+{
+  "lore": [
+    {
+      "id": "vishala-sacred-cow-road",
+      "kind": "taboo",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Cow on the Road",
+      "text": "A cow lying across the road at dawn is treated as a blessing and a delay owed to the village; carts wait rather than force passage.",
+      "practice": "wait_for_cow_to_move",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "vishala-monkey-omen",
+      "kind": "omen",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Monkeys on the Roof",
+      "text": "Monkeys gathering on a roof at noon are read as a sign of quarrel in that house and of grain being watched by thieves.",
+      "practice": "watch_house_and_grain",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "vishala-ancestor-lamp",
+      "kind": "ritual",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Lamp for the Dead",
+      "text": "A small lamp is kept burning for seven evenings after a death so the family's dead do not lose the road home.",
+      "practice": "keep_lamp_burning",
+      "confidence_seed": 0.8
+    },
+    {
+      "id": "vishala-thunder-mother",
+      "kind": "folk_explanation",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Thunder as a Mother's Call",
+      "text": "Thunder is explained as the sky mother calling her children home; people stop work in the fields and cover children until it passes.",
+      "practice": "come_home_in_thunder",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "vishala-peepal-spirit",
+      "kind": "taboo",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Do Not Cut the Peepal at Dusk",
+      "text": "The peepal by the tank is left alone after sunset, where spirits are said to rest; cutting it at dusk is blamed for nightmares.",
+      "practice": "avoid_peepal_at_dusk",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "vishala-thali-share",
+      "kind": "ritual",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "First Portion Set Aside",
+      "text": "The first portion of cooked food is set aside for gods, ancestors, and guests before the household eats.",
+      "practice": "set_aside_first_portion",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "vishala-crow-feast",
+      "kind": "omen",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Crows at the Feast Roof",
+      "text": "Crows gathering noisily on a feast roof are read as ancestors arriving; food is left out and quarrels are postponed.",
+      "practice": "postpone_quarrels_at_feast",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "inst-vishala-temple-tithe",
+      "kind": "institution",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Temple Tithe of Grain",
+      "text": "A share of each harvest goes to the temple store; in famine years the same store is opened to the village by temple rule.",
+      "practice": "pay_temple_tithe",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "vishala-journey-omens",
+      "kind": "omen",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Omens on the Road",
+      "text": "Setting out, a crow or cat crossing the path, a dog howling, or an owl hooting turns travellers back; a peacock, a mongoose, or a cow with its calf on the left hand promises the road will go well.",
+      "practice": "turn_back_for_journey_omen",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "vishala-night-nails",
+      "kind": "taboo",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "No Nail-Cutting at Night",
+      "text": "Fingernails and toenails are not cut at night; the act is held to invite misfortune into the house, and the clippings left out after dark are said to draw sickness.",
+      "practice": "no_nail_cutting_at_night",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "vishala-village-goddess",
+      "kind": "ritual",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Blood-Rice for the Village Goddess",
+      "text": "At the village goddess festival a priest is shaved near midnight, a sacrifice is offered, and its blood is mixed with rice and carried in small balls through every house, to buy the goddess's protection for the whole village.",
+      "practice": "carry_blood_rice_for_goddess",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "vishala-birth-star",
+      "kind": "custom",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Days by the Birth Star",
+      "text": "Auspicious days are reckoned from a person's birth star and the phases of the moon and planets. Ceremonial shaving and new undertakings avoid the unlucky months and weekdays, and marriages wait for their star.",
+      "practice": "choose_day_by_birth_star",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "vishala-preta-trapped",
+      "kind": "folk_explanation",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Souls Caught Between Worlds",
+      "text": "Those who die with an incomplete life, or whose funeral rites are bungled, stay trapped among the living as pretas. Shraddha offerings feed the ancestors properly; the neglected dead turn hungry and trouble their own houses.",
+      "practice": "perform_shraddha_for_ancestors",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "vishala-pishacha-possession",
+      "kind": "ritual",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Driven Out by a Pishacha",
+      "text": "Pishachas, flesh-eating night demons of the cremation grounds, possess the living and drive madness and sickness. Healers stab a clay mannequin mixed with cremation-ground earth to wound the demon and dispatch it to Yama's world.",
+      "practice": "stab_clay_mannequin_for_pishacha",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "vishala-vetala-trickster",
+      "kind": "ghost_story",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "The Vetala on the Corpse",
+      "text": "A vetala ghoul haunts charnel grounds and animates corpses, waylaying kings and ascetics with riddles whose answers swing life and death. Travellers fear meeting one at the burning ground after dark.",
+      "practice": "avoid_charnel_ground_at_night",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "vishala-abhichara-rites",
+      "kind": "rumour",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Abhichara, Harmful Rites",
+      "text": "Sorcerers are paid to perform abhichara: invoking pretas as slaves and fashioning invoked entities, kritya, to wither an enemy from afar. A wasting illness with no natural cause is laid at the sorcerer's door.",
+      "practice": "blame_wasting_illness_on_abhichara",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "vishala-restless-dead",
+      "kind": "belief",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "The Unquiet Dead",
+      "text": "A person who dies violently or far from home is said to stay as a bhoot — an unsatisfied spirit that cannot rest until its rites are finished. In vishala villages a lamp is kept burning the first nights after such a death so the dead finds the way home.",
+      "practice": "keep_lamp_for_restless_dead",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "vishala-churel-tree",
+      "kind": "belief",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "She Who Waits by the Tree",
+      "text": "A woman who died in childbirth is feared as a churel: a beautiful woman with feet turned backwards who waits where paths cross and under old trees, calling travellers by name. Elders in vishala warn that answering a familiar voice at dusk invites trouble, and food is left at the tree's foot to turn her aside.",
+      "practice": "leave_food_at_crossroads_tree",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "vishala-fourteen-lamps",
+      "kind": "ritual",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Fourteen Lamps for the Ancestors",
+      "text": "On the dark fortnight night of the fourteen lamps, households light one flame for each of the past fourteen generations so the ancestral dead are honoured and kept from returning in hunger. A meal of many leafy greens is shared, believed to guard the eaters against possession through the year.",
+      "practice": "light_fourteen_ancestor_lamps",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "vishala-jinn-amulet",
+      "kind": "custom",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "The Name Written Small",
+      "text": "Fear of jinn — beings of smokeless fire who share the world unseen — is met with small written amulets worn at the neck or hung in the byre. In vishala it is said a jinn cannot harm a person who carries the written Name, and children are given amulets before their first journeys alone.",
+      "practice": "wear_written_amulet",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "vishala-evil-eye-turnback",
+      "kind": "ritual",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Turning Back the Eye",
+      "text": "Sudden illness, curdled milk and a failing crop are blamed on sihr — harmful magic worked through an envious gaze or a hidden pact. The cure in vishala is a counter-rite: protective words recited over water, the water sprinkled on the doorstep, and a written charm buried where paths meet so the malice follows the crossroads away.",
+      "practice": "sprinkle_protective_water",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "vishala-settle-the-spirit",
+      "kind": "ritual",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Finishing the Dead's Work",
+      "text": "A bhoot cannot be destroyed, the old specialists say; it can only be settled. A spirit-ojha learns what the dead left unfinished — an unpaid debt, an unspoken promise, an unperformed rite — and the family completes it or makes the offering on the death anniversary, after which the haunting is said to stop.",
+      "practice": "complete_unfinished_work_of_dead",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "vishala-soul-calling",
+      "kind": "ritual",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "Calling the Soul Back",
+      "text": "After a bad fright or a long fever, a child's soul is believed to have wandered off. At dusk the family goes to the crossroads calling the child's name three times while swinging a lamp, then brings the feet home first so the soul follows and settles again.",
+      "practice": "call_soul_at_crossroads",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "vishala-pori-gift",
+      "kind": "omen",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "The Fair One's Gift",
+      "text": "A pori — a winged, beautiful being midway between jinn and fairy — is said to visit ponds and forest edges at first light. Accepting a gift from her is lucky or ruinous depending on the telling; prudent households in vishala leave covered milk at the water's edge and never reach for what glitters on the shore.",
+      "practice": "leave_milk_at_water_edge",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "vishala-underworld-ferry",
+      "kind": "belief",
+      "era": "early_medieval_india",
+      "region": "vishala",
+      "title": "The Far Bank",
+      "text": "The dead must cross dark water to reach the land of ancestors, and the crossing is not free. Elders place a coin, rice and a lamp by the corpse so the soul can pay the ferryman and find the far bank lit; a soul whose rites were skipped is said to wander the near shore calling for someone to complete the journey.",
+      "practice": "place_ferry_offering_for_dead",
+      "confidence_seed": 0.6
+    }
+  ]
+}

@@ -1,0 +1,254 @@
+{
+  "lore": [
+    {
+      "id": "zaravara-desert-wind",
+      "kind": "folk_explanation",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "The Hungry Wind",
+      "text": "Desert winds that take roofs and scatter grain are blamed on a hungry wind spirit; doors are barred and dates are not left uncovered.",
+      "practice": "bar_doors_in_wind",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "zaravara-evil-eye",
+      "kind": "superstition",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "The Evil Eye",
+      "text": "Sudden illness after praise is blamed on the envious eye; a blue bead or phrase of protection is used for children and new animals.",
+      "practice": "hang_blue_bead",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "zaravara-oasis-spirit",
+      "kind": "ritual",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Water Rights Rite",
+      "text": "At first drawing in spring, a cup of water is poured back for the oasis spirit before anyone drinks.",
+      "practice": "pour_back_first_cup",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "zaravara-weighing-souls",
+      "kind": "folk_explanation",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "The Scales of Deeds",
+      "text": "Sudden fortune and ruin are explained as the turning of a great scale; merchants avoid boasting of profit at the scales.",
+      "practice": "avoid_boasting_at_scales",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "zaravara-night-animals",
+      "kind": "omen",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Owls at the Gate",
+      "text": "An owl calling at a gate in the night is taken as a warning of bad news travelling on the road; lamps are kept lit till dawn.",
+      "practice": "keep_lamp_till_dawn",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "zaravara-name-secret",
+      "kind": "superstition",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Do Not Speak a Child's True Name Aloud",
+      "text": "A child's true name is softened or hidden in public, lest envy or spirits learn it and trouble the child.",
+      "practice": "hide_child_name",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "zaravara-desert-voice",
+      "kind": "omen",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Voices in Empty Sand",
+      "text": "Hearing a name called across empty sand is treated as desert trickery and a reason to turn back toward the wells.",
+      "practice": "turn_back_to_wells",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "inst-zaravara-market-inspector",
+      "kind": "institution",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Market Inspector's Seal",
+      "text": "Weights and measures are sealed by the market inspector stamped; unsealed scales are broken in public and goods seized.",
+      "practice": "use_sealed_scales",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "zaravara-esfand-smoke",
+      "kind": "ritual",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Esfand Smoke",
+      "text": "Wild rue seeds are burned whenever envy is feared. The crackling smoke is said to carry the evil eye off a guest, a newborn, or a new bargain, and the smell itself is a household ward.",
+      "practice": "burn_esfand_against_evil_eye",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "zaravara-night-whistle",
+      "kind": "taboo",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "No Whistling at Night",
+      "text": "Whistling after dark, especially in empty places, is avoided: it announces a person to the jinn and can call them to the sound. Night sweeping is likewise shunned, lest prosperity be swept from the house.",
+      "practice": "no_whistling_at_night",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "zaravara-unnamed-jinn",
+      "kind": "custom",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Those Better Than Us",
+      "text": "The jinn are never named directly in their own haunts. Speakers call them 'those better than us' or 'the dear ones', because naming unseen beings is believed to attract their attention.",
+      "practice": "use_euphemism_for_jinn",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "zaravara-body-omens",
+      "kind": "omen",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Itchy Palms, Ringing Ears",
+      "text": "An itchy palm promises money on its way, and ringing ears mean someone somewhere is speaking of you. A twitching eye is counted a bad omen and is met with a muttered ward.",
+      "practice": "read_body_omens",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "zaravara-jinn-possession",
+      "kind": "folk_explanation",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Taken by a Jinn",
+      "text": "Jinn, beings of smokeless fire on a plane beside ours, can seize a body and drive madness or seizures. A godly shaykh is called to recite protective verses, draw circles with iron, and bargain the intruder out.",
+      "practice": "call_shaykh_against_possession",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "zaravara-sihr-sorcery",
+      "kind": "rumour",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Sihr, the Hidden Art",
+      "text": "Sorcerers ally with jinn through talismans written with inverted verses, numbers, and strange letters, then send the bound spirit against a victim — to sicken, to separate lovers, or to steal a fortune. Sihr is condemned as trading with hidden powers.",
+      "practice": "buy_talisman_against_sihr",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "zaravara-bakhtak-hag",
+      "kind": "folk_explanation",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "The Bakhtak on the Chest",
+      "text": "Waking paralysed with a crushing weight on the chest, speechless and terrified, is blamed on the bakhtak, a night hag who sits on sleepers. The afflicted whisper prayers until she lifts, and sleep on their side thereafter.",
+      "practice": "whisper_prayer_against_bakhtak",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "zaravara-hamzad-double",
+      "kind": "superstition",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "The Hamzad at Your Shoulder",
+      "text": "Every person is said to be born with a hamzad, an unseen double who follows for life. It is blamed for sudden impulses and mischances, and speaking its name aloud is avoided, lest it grow bold.",
+      "practice": "never_name_the_hamzad",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "zaravara-restless-dead",
+      "kind": "belief",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "The Unquiet Dead",
+      "text": "A person who dies violently or far from home is said to stay as a bhoot — an unsatisfied spirit that cannot rest until its rites are finished. In zaravara villages a lamp is kept burning the first nights after such a death so the dead finds the way home.",
+      "practice": "keep_lamp_for_restless_dead",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "zaravara-churel-tree",
+      "kind": "belief",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "She Who Waits by the Tree",
+      "text": "A woman who died in childbirth is feared as a churel: a beautiful woman with feet turned backwards who waits where paths cross and under old trees, calling travellers by name. Elders in zaravara warn that answering a familiar voice at dusk invites trouble, and food is left at the tree's foot to turn her aside.",
+      "practice": "leave_food_at_crossroads_tree",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "zaravara-fourteen-lamps",
+      "kind": "ritual",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Fourteen Lamps for the Ancestors",
+      "text": "On the dark fortnight night of the fourteen lamps, households light one flame for each of the past fourteen generations so the ancestral dead are honoured and kept from returning in hunger. A meal of many leafy greens is shared, believed to guard the eaters against possession through the year.",
+      "practice": "light_fourteen_ancestor_lamps",
+      "confidence_seed": 0.75
+    },
+    {
+      "id": "zaravara-jinn-amulet",
+      "kind": "custom",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "The Name Written Small",
+      "text": "Fear of jinn — beings of smokeless fire who share the world unseen — is met with small written amulets worn at the neck or hung in the byre. In zaravara it is said a jinn cannot harm a person who carries the written Name, and children are given amulets before their first journeys alone.",
+      "practice": "wear_written_amulet",
+      "confidence_seed": 0.7
+    },
+    {
+      "id": "zaravara-evil-eye-turnback",
+      "kind": "ritual",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Turning Back the Eye",
+      "text": "Sudden illness, curdled milk and a failing crop are blamed on sihr — harmful magic worked through an envious gaze or a hidden pact. The cure in zaravara is a counter-rite: protective words recited over water, the water sprinkled on the doorstep, and a written charm buried where paths meet so the malice follows the crossroads away.",
+      "practice": "sprinkle_protective_water",
+      "confidence_seed": 0.6
+    },
+    {
+      "id": "zaravara-settle-the-spirit",
+      "kind": "ritual",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Finishing the Dead's Work",
+      "text": "A bhoot cannot be destroyed, the old specialists say; it can only be settled. A spirit-ojha learns what the dead left unfinished — an unpaid debt, an unspoken promise, an unperformed rite — and the family completes it or makes the offering on the death anniversary, after which the haunting is said to stop.",
+      "practice": "complete_unfinished_work_of_dead",
+      "confidence_seed": 0.65
+    },
+    {
+      "id": "zaravara-soul-calling",
+      "kind": "ritual",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "Calling the Soul Back",
+      "text": "After a bad fright or a long fever, a child's soul is believed to have wandered off. At dusk the family goes to the crossroads calling the child's name three times while swinging a lamp, then brings the feet home first so the soul follows and settles again.",
+      "practice": "call_soul_at_crossroads",
+      "confidence_seed": 0.55
+    },
+    {
+      "id": "zaravara-pori-gift",
+      "kind": "omen",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "The Fair One's Gift",
+      "text": "A pori — a winged, beautiful being midway between jinn and fairy — is said to visit ponds and forest edges at first light. Accepting a gift from her is lucky or ruinous depending on the telling; prudent households in zaravara leave covered milk at the water's edge and never reach for what glitters on the shore.",
+      "practice": "leave_milk_at_water_edge",
+      "confidence_seed": 0.5
+    },
+    {
+      "id": "zaravara-underworld-ferry",
+      "kind": "belief",
+      "era": "persianate_medieval",
+      "region": "zaravara",
+      "title": "The Far Bank",
+      "text": "The dead must cross dark water to reach the land of ancestors, and the crossing is not free. Elders place a coin, rice and a lamp by the corpse so the soul can pay the ferryman and find the far bank lit; a soul whose rites were skipped is said to wander the near shore calling for someone to complete the journey.",
+      "practice": "place_ferry_offering_for_dead",
+      "confidence_seed": 0.6
+    }
+  ]
+}

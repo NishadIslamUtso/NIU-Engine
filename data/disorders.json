@@ -1,0 +1,627 @@
+{
+  "schema_version": 1,
+  "description": "Disorders and conditions system. Each disorder defines a set of conditions that can affect agents/organisms. Conditions are applied via the Condition component and modify stats over time.",
+  "disorders": [
+    {
+      "id": "common_cold",
+      "name": "Common Cold",
+      "description": "Mild viral infection causing respiratory symptoms.",
+      "category": "infectious",
+      "transmission": "airborne",
+      "incubation_ticks": 100,
+      "infectious_ticks": 500,
+      "base_severity": 0.2,
+      "conditions": [
+        {
+          "id": "congestion",
+          "name": "Nasal Congestion",
+          "severity": 0.3,
+          "duration_ticks": 300,
+          "stat_modifiers": {
+            "attention": -0.15,
+            "sleep_pressure_gain_mult": 1.3
+          }
+        },
+        {
+          "id": "cough",
+          "name": "Persistent Cough",
+          "severity": 0.2,
+          "duration_ticks": 400,
+          "stat_modifiers": {
+            "health_gain_mult": 0.8,
+            "social_need_gain_mult": 1.2
+          }
+        },
+        {
+          "id": "fatigue",
+          "name": "Fatigue",
+          "severity": 0.25,
+          "duration_ticks": 500,
+          "stat_modifiers": {
+            "sleep_pressure_gain_mult": 1.5,
+            "hunger_gain_mult": 0.7
+          }
+        }
+      ],
+      "treatments": [
+        { "item": "herbal_tea", "effectiveness": 0.3, "side_effect_chance": 0.05 },
+        { "item": "rest", "effectiveness": 0.4, "side_effect_chance": 0.0 }
+      ],
+      "complications": [
+        { "disorder": "pneumonia", "chance": 0.05, "condition": "severity > 0.5" }
+      ]
+    },
+    {
+      "id": "influenza",
+      "name": "Influenza",
+      "description": "Seasonal viral infection with fever and body aches.",
+      "category": "infectious",
+      "transmission": "airborne",
+      "incubation_ticks": 50,
+      "infectious_ticks": 800,
+      "base_severity": 0.5,
+      "conditions": [
+        {
+          "id": "fever",
+          "name": "High Fever",
+          "severity": 0.6,
+          "duration_ticks": 400,
+          "stat_modifiers": {
+            "health_gain_mult": 0.5,
+            "thirst_gain_mult": 2.0,
+            "sleep_pressure_gain_mult": 2.0,
+            "attention": -0.3
+          }
+        },
+        {
+          "id": "body_aches",
+          "name": "Body Aches",
+          "severity": 0.4,
+          "duration_ticks": 600,
+          "stat_modifiers": {
+            "hunger_gain_mult": 0.6,
+            "social_need_gain_mult": 1.5
+          }
+        },
+        {
+          "id": "respiratory_distress",
+          "name": "Respiratory Distress",
+          "severity": 0.3,
+          "duration_ticks": 500,
+          "stat_modifiers": {
+            "health_gain_mult": 0.7,
+            "attention": -0.2
+          }
+        }
+      ],
+      "treatments": [
+        { "item": "herbal_tea", "effectiveness": 0.2, "side_effect_chance": 0.1 },
+        { "item": "antiviral", "effectiveness": 0.7, "side_effect_chance": 0.15 },
+        { "item": "rest", "effectiveness": 0.5, "side_effect_chance": 0.0 }
+      ],
+      "complications": [
+        { "disorder": "pneumonia", "chance": 0.15, "condition": "severity > 0.6" },
+        { "disorder": "bronchitis", "chance": 0.1, "condition": "duration > 1000" }
+      ]
+    },
+    {
+      "id": "pneumonia",
+      "name": "Pneumonia",
+      "description": "Serious lung infection, often a complication of flu or cold.",
+      "category": "infectious",
+      "transmission": "airborne",
+      "incubation_ticks": 200,
+      "infectious_ticks": 1000,
+      "base_severity": 0.7,
+      "conditions": [
+        {
+          "id": "severe_fever",
+          "name": "Severe Fever",
+          "severity": 0.8,
+          "duration_ticks": 800,
+          "stat_modifiers": {
+            "health_gain_mult": 0.3,
+            "thirst_gain_mult": 3.0,
+            "sleep_pressure_gain_mult": 2.5,
+            "attention": -0.5
+          }
+        },
+        {
+          "id": "breathing_difficulty",
+          "name": "Breathing Difficulty",
+          "severity": 0.6,
+          "duration_ticks": 1000,
+          "stat_modifiers": {
+            "health_gain_mult": 0.4,
+            "hunger_gain_mult": 0.4
+          }
+        },
+        {
+          "id": "chest_pain",
+          "name": "Chest Pain",
+          "severity": 0.5,
+          "duration_ticks": 600,
+          "stat_modifiers": {
+            "social_need_gain_mult": 2.0,
+            "fear_gain_mult": 1.5
+          }
+        }
+      ],
+      "treatments": [
+        { "item": "antibiotic", "effectiveness": 0.8, "side_effect_chance": 0.2 },
+        { "item": "oxygen", "effectiveness": 0.6, "side_effect_chance": 0.05 },
+        { "item": "rest", "effectiveness": 0.3, "side_effect_chance": 0.0 }
+      ],
+      "complications": [
+        { "disorder": "sepsis", "chance": 0.1, "condition": "severity > 0.8" }
+      ]
+    },
+    {
+      "id": "food_poisoning",
+      "name": "Food Poisoning",
+      "description": "Illness from contaminated food or water.",
+      "category": "toxin",
+      "transmission": "ingestion",
+      "incubation_ticks": 20,
+      "infectious_ticks": 0,
+      "base_severity": 0.4,
+      "conditions": [
+        {
+          "id": "nausea",
+          "name": "Nausea",
+          "severity": 0.5,
+          "duration_ticks": 200,
+          "stat_modifiers": {
+            "hunger_gain_mult": 0.2,
+            "thirst_gain_mult": 1.5
+          }
+        },
+        {
+          "id": "vomiting",
+          "name": "Vomiting",
+          "severity": 0.6,
+          "duration_ticks": 150,
+          "stat_modifiers": {
+            "health_gain_mult": 0.4,
+            "thirst_gain_mult": 3.0,
+            "hunger_gain_mult": 0.1
+          }
+        },
+        {
+          "id": "dehydration",
+          "name": "Dehydration",
+          "severity": 0.4,
+          "duration_ticks": 300,
+          "stat_modifiers": {
+            "thirst_gain_mult": 2.5,
+            "health_gain_mult": 0.6
+          }
+        }
+      ],
+      "treatments": [
+        { "item": "clean_water", "effectiveness": 0.5, "side_effect_chance": 0.0 },
+        { "item": "electrolyte_solution", "effectiveness": 0.8, "side_effect_chance": 0.0 },
+        { "item": "activated_charcoal", "effectiveness": 0.6, "side_effect_chance": 0.05 }
+      ],
+      "complications": []
+    },
+    {
+      "id": "heatstroke",
+      "name": "Heatstroke",
+      "description": "Body overheating from prolonged exposure to high temperatures.",
+      "category": "environmental",
+      "transmission": "none",
+      "incubation_ticks": 0,
+      "infectious_ticks": 0,
+      "base_severity": 0.6,
+      "conditions": [
+        {
+          "id": "hyperthermia",
+          "name": "Hyperthermia",
+          "severity": 0.7,
+          "duration_ticks": 300,
+          "stat_modifiers": {
+            "health_gain_mult": 0.3,
+            "thirst_gain_mult": 4.0,
+            "sleep_pressure_gain_mult": 2.0,
+            "attention": -0.4
+          }
+        },
+        {
+          "id": "confusion",
+          "name": "Confusion",
+          "severity": 0.5,
+          "duration_ticks": 400,
+          "stat_modifiers": {
+            "attention": -0.5,
+            "curiosity_gain_mult": 0.2
+          }
+        }
+      ],
+      "treatments": [
+        { "item": "cool_water", "effectiveness": 0.7, "side_effect_chance": 0.0 },
+        { "item": "shade_rest", "effectiveness": 0.5, "side_effect_chance": 0.0 },
+        { "item": "ice_pack", "effectiveness": 0.8, "side_effect_chance": 0.05 }
+      ],
+      "complications": [
+        { "disorder": "organ_failure", "chance": 0.05, "condition": "severity > 0.8" }
+      ]
+    },
+    {
+      "id": "hypothermia",
+      "name": "Hypothermia",
+      "description": "Dangerously low body temperature from cold exposure.",
+      "category": "environmental",
+      "transmission": "none",
+      "incubation_ticks": 0,
+      "infectious_ticks": 0,
+      "base_severity": 0.6,
+      "conditions": [
+        {
+          "id": "severe_cold",
+          "name": "Severe Cold Stress",
+          "severity": 0.7,
+          "duration_ticks": 500,
+          "stat_modifiers": {
+            "health_gain_mult": 0.3,
+            "sleep_pressure_gain_mult": 3.0,
+            "hunger_gain_mult": 1.5,
+            "attention": -0.3
+          }
+        },
+        {
+          "id": "frostbite_risk",
+          "name": "Frostbite Risk",
+          "severity": 0.4,
+          "duration_ticks": 1000,
+          "stat_modifiers": {
+            "health_gain_mult": 0.5,
+            "social_need_gain_mult": 1.5
+          }
+        }
+      ],
+      "treatments": [
+        { "item": "warm_shelter", "effectiveness": 0.7, "side_effect_chance": 0.0 },
+        { "item": "hot_drink", "effectiveness": 0.4, "side_effect_chance": 0.0 },
+        { "item": "blankets", "effectiveness": 0.6, "side_effect_chance": 0.0 }
+      ],
+      "complications": [
+        { "disorder": "frostbite", "chance": 0.1, "condition": "severity > 0.7" }
+      ]
+    },
+    {
+      "id": "infected_wound",
+      "name": "Infected Wound",
+      "description": "Bacterial infection of a cut or injury.",
+      "category": "infectious",
+      "transmission": "contact",
+      "incubation_ticks": 50,
+      "infectious_ticks": 300,
+      "base_severity": 0.3,
+      "conditions": [
+        {
+          "id": "wound_inflammation",
+          "name": "Wound Inflammation",
+          "severity": 0.4,
+          "duration_ticks": 400,
+          "stat_modifiers": {
+            "health_gain_mult": 0.6,
+            "cut_heal_mult": 0.3
+          }
+        },
+        {
+          "id": "pus_formation",
+          "name": "Pus Formation",
+          "severity": 0.3,
+          "duration_ticks": 300,
+          "stat_modifiers": {
+            "health_gain_mult": 0.7,
+            "social_need_gain_mult": 1.3
+          }
+        },
+        {
+          "id": "spreading_infection",
+          "name": "Spreading Infection",
+          "severity": 0.2,
+          "duration_ticks": 500,
+          "stat_modifiers": {
+            "health_gain_mult": 0.5,
+            "fear_gain_mult": 1.2
+          }
+        }
+      ],
+      "treatments": [
+        { "item": "antiseptic", "effectiveness": 0.7, "side_effect_chance": 0.05 },
+        { "item": "antibiotic", "effectiveness": 0.9, "side_effect_chance": 0.15 },
+        { "item": "clean_bandage", "effectiveness": 0.4, "side_effect_chance": 0.0 }
+      ],
+      "complications": [
+        { "disorder": "sepsis", "chance": 0.08, "condition": "severity > 0.6" }
+      ]
+    },
+    {
+      "id": "burn_injury",
+      "name": "Burn Injury",
+      "description": "Tissue damage from fire or extreme heat.",
+      "category": "injury",
+      "transmission": "none",
+      "incubation_ticks": 0,
+      "infectious_ticks": 0,
+      "base_severity": 0.5,
+      "conditions": [
+        {
+          "id": "burn_pain",
+          "name": "Burn Pain",
+          "severity": 0.6,
+          "duration_ticks": 600,
+          "stat_modifiers": {
+            "health_gain_mult": 0.5,
+            "attention": -0.3,
+            "sleep_pressure_gain_mult": 1.5
+          }
+        },
+        {
+          "id": "blistering",
+          "name": "Blistering",
+          "severity": 0.4,
+          "duration_ticks": 800,
+          "stat_modifiers": {
+            "health_gain_mult": 0.7,
+            "social_need_gain_mult": 1.2
+          }
+        },
+        {
+          "id": "infection_risk",
+          "name": "Infection Risk",
+          "severity": 0.2,
+          "duration_ticks": 1000,
+          "stat_modifiers": {
+            "health_gain_mult": 0.8,
+            "fear_gain_mult": 1.1
+          }
+        }
+      ],
+      "treatments": [
+        { "item": "cool_water", "effectiveness": 0.5, "side_effect_chance": 0.0 },
+        { "item": "burn_ointment", "effectiveness": 0.7, "side_effect_chance": 0.05 },
+        { "item": "sterile_dressing", "effectiveness": 0.6, "side_effect_chance": 0.0 }
+      ],
+      "complications": [
+        { "disorder": "infected_wound", "chance": 0.2, "condition": "severity > 0.5" }
+      ]
+    },
+    {
+      "id": "anemia",
+      "name": "Anemia",
+      "description": "Low red blood cell count causing fatigue and weakness.",
+      "category": "chronic",
+      "transmission": "none",
+      "incubation_ticks": 1000,
+      "infectious_ticks": 0,
+      "base_severity": 0.3,
+      "conditions": [
+        {
+          "id": "chronic_fatigue",
+          "name": "Chronic Fatigue",
+          "severity": 0.4,
+          "duration_ticks": 2000,
+          "stat_modifiers": {
+            "sleep_pressure_gain_mult": 1.8,
+            "hunger_gain_mult": 0.7,
+            "attention": -0.15
+          }
+        },
+        {
+          "id": "pallor",
+          "name": "Pallor",
+          "severity": 0.2,
+          "duration_ticks": 2000,
+          "stat_modifiers": {
+            "health_gain_mult": 0.85,
+            "social_need_gain_mult": 1.1
+          }
+        },
+        {
+          "id": "shortness_of_breath",
+          "name": "Shortness of Breath",
+          "severity": 0.3,
+          "duration_ticks": 1500,
+          "stat_modifiers": {
+            "health_gain_mult": 0.75,
+            "curiosity_gain_mult": 0.8
+          }
+        }
+      ],
+      "treatments": [
+        { "item": "iron_supplement", "effectiveness": 0.6, "side_effect_chance": 0.1 },
+        { "item": "iron_rich_food", "effectiveness": 0.4, "side_effect_chance": 0.0 },
+        { "item": "rest", "effectiveness": 0.2, "side_effect_chance": 0.0 }
+      ],
+      "complications": []
+    },
+    {
+      "id": "parasitic_worms",
+      "name": "Parasitic Worms",
+      "description": "Intestinal parasites from contaminated water or food.",
+      "category": "parasitic",
+      "transmission": "ingestion",
+      "incubation_ticks": 500,
+      "infectious_ticks": 2000,
+      "base_severity": 0.25,
+      "conditions": [
+        {
+          "id": "abdominal_pain",
+          "name": "Abdominal Pain",
+          "severity": 0.3,
+          "duration_ticks": 1000,
+          "stat_modifiers": {
+            "hunger_gain_mult": 0.6,
+            "health_gain_mult": 0.8
+          }
+        },
+        {
+          "id": "malabsorption",
+          "name": "Malabsorption",
+          "severity": 0.4,
+          "duration_ticks": 2000,
+          "stat_modifiers": {
+            "hunger_gain_mult": 1.5,
+            "health_gain_mult": 0.6
+          }
+        },
+        {
+          "id": "weight_loss",
+          "name": "Weight Loss",
+          "severity": 0.3,
+          "duration_ticks": 3000,
+          "stat_modifiers": {
+            "health_gain_mult": 0.7,
+            "social_need_gain_mult": 1.2
+          }
+        }
+      ],
+      "treatments": [
+        { "item": "antiparasitic", "effectiveness": 0.9, "side_effect_chance": 0.15 },
+        { "item": "pumpkin_seeds", "effectiveness": 0.3, "side_effect_chance": 0.0 },
+        { "item": "garlic", "effectiveness": 0.2, "side_effect_chance": 0.05 }
+      ],
+      "complications": [
+        { "disorder": "anemia", "chance": 0.15, "condition": "duration > 5000" }
+      ]
+    },
+    {
+      "id": "depression",
+      "name": "Depression",
+      "description": "Persistent low mood affecting motivation and social interaction.",
+      "category": "mental",
+      "transmission": "none",
+      "incubation_ticks": 2000,
+      "infectious_ticks": 0,
+      "base_severity": 0.4,
+      "conditions": [
+        {
+          "id": "low_mood",
+          "name": "Low Mood",
+          "severity": 0.5,
+          "duration_ticks": 5000,
+          "stat_modifiers": {
+            "social_need_gain_mult": 2.0,
+            "curiosity_gain_mult": 0.3,
+            "attention": -0.2
+          }
+        },
+        {
+          "id": "anhedonia",
+          "name": "Anhedonia",
+          "severity": 0.4,
+          "duration_ticks": 4000,
+          "stat_modifiers": {
+            "hunger_gain_mult": 0.5,
+            "curiosity_gain_mult": 0.2
+          }
+        },
+        {
+          "id": "insomnia",
+          "name": "Insomnia",
+          "severity": 0.3,
+          "duration_ticks": 3000,
+          "stat_modifiers": {
+            "sleep_pressure_gain_mult": 1.5,
+            "health_gain_mult": 0.8
+          }
+        }
+      ],
+      "treatments": [
+        { "item": "therapy", "effectiveness": 0.5, "side_effect_chance": 0.0 },
+        { "item": "st_johns_wort", "effectiveness": 0.3, "side_effect_chance": 0.1 },
+        { "item": "social_support", "effectiveness": 0.4, "side_effect_chance": 0.0 },
+        { "item": "exercise", "effectiveness": 0.3, "side_effect_chance": 0.0 }
+      ],
+      "complications": []
+    },
+    {
+      "id": "anxiety_disorder",
+      "name": "Anxiety Disorder",
+      "description": "Excessive worry and fear interfering with daily activities.",
+      "category": "mental",
+      "transmission": "none",
+      "incubation_ticks": 1000,
+      "infectious_ticks": 0,
+      "base_severity": 0.35,
+      "conditions": [
+        {
+          "id": "excessive_worry",
+          "name": "Excessive Worry",
+          "severity": 0.4,
+          "duration_ticks": 3000,
+          "stat_modifiers": {
+            "fear_gain_mult": 2.0,
+            "attention": -0.15,
+            "sleep_pressure_gain_mult": 1.3
+          }
+        },
+        {
+          "id": "panic_attacks",
+          "name": "Panic Attacks",
+          "severity": 0.5,
+          "duration_ticks": 100,
+          "stat_modifiers": {
+            "fear_gain_mult": 5.0,
+            "health_gain_mult": 0.5,
+            "attention": -0.5
+          }
+        },
+        {
+          "id": "avoidance",
+          "name": "Avoidance Behavior",
+          "severity": 0.3,
+          "duration_ticks": 4000,
+          "stat_modifiers": {
+            "curiosity_gain_mult": 0.4,
+            "social_need_gain_mult": 1.5
+          }
+        }
+      ],
+      "treatments": [
+        { "item": "therapy", "effectiveness": 0.6, "side_effect_chance": 0.0 },
+        { "item": "anxiolytic", "effectiveness": 0.7, "side_effect_chance": 0.2 },
+        { "item": "meditation", "effectiveness": 0.3, "side_effect_chance": 0.0 },
+        { "item": "exercise", "effectiveness": 0.25, "side_effect_chance": 0.0 }
+      ],
+      "complications": [
+        { "disorder": "depression", "chance": 0.2, "condition": "duration > 10000" }
+      ]
+    }
+  ],
+  "treatment_items": [
+    { "id": "herbal_tea", "name": "Herbal Tea", "type": "consumable", "base_effectiveness": 0.3 },
+    { "id": "rest", "name": "Rest", "type": "action", "base_effectiveness": 0.4 },
+    { "id": "antiviral", "name": "Antiviral Medication", "type": "consumable", "base_effectiveness": 0.7 },
+    { "id": "antibiotic", "name": "Antibiotic", "type": "consumable", "base_effectiveness": 0.8 },
+    { "id": "oxygen", "name": "Oxygen Therapy", "type": "action", "base_effectiveness": 0.6 },
+    { "id": "clean_water", "name": "Clean Water", "type": "consumable", "base_effectiveness": 0.5 },
+    { "id": "electrolyte_solution", "name": "Electrolyte Solution", "type": "consumable", "base_effectiveness": 0.8 },
+    { "id": "activated_charcoal", "name": "Activated Charcoal", "type": "consumable", "base_effectiveness": 0.6 },
+    { "id": "cool_water", "name": "Cool Water", "type": "consumable", "base_effectiveness": 0.7 },
+    { "id": "shade_rest", "name": "Rest in Shade", "type": "action", "base_effectiveness": 0.5 },
+    { "id": "ice_pack", "name": "Ice Pack", "type": "consumable", "base_effectiveness": 0.8 },
+    { "id": "warm_shelter", "name": "Warm Shelter", "type": "action", "base_effectiveness": 0.7 },
+    { "id": "hot_drink", "name": "Hot Drink", "type": "consumable", "base_effectiveness": 0.4 },
+    { "id": "blankets", "name": "Blankets", "type": "consumable", "base_effectiveness": 0.6 },
+    { "id": "antiseptic", "name": "Antiseptic", "type": "consumable", "base_effectiveness": 0.7 },
+    { "id": "clean_bandage", "name": "Clean Bandage", "type": "consumable", "base_effectiveness": 0.4 },
+    { "id": "burn_ointment", "name": "Burn Ointment", "type": "consumable", "base_effectiveness": 0.7 },
+    { "id": "sterile_dressing", "name": "Sterile Dressing", "type": "consumable", "base_effectiveness": 0.6 },
+    { "id": "iron_supplement", "name": "Iron Supplement", "type": "consumable", "base_effectiveness": 0.6 },
+    { "id": "iron_rich_food", "name": "Iron-Rich Food", "type": "consumable", "base_effectiveness": 0.4 },
+    { "id": "antiparasitic", "name": "Antiparasitic Medication", "type": "consumable", "base_effectiveness": 0.9 },
+    { "id": "pumpkin_seeds", "name": "Pumpkin Seeds", "type": "consumable", "base_effectiveness": 0.3 },
+    { "id": "garlic", "name": "Garlic", "type": "consumable", "base_effectiveness": 0.2 },
+    { "id": "therapy", "name": "Therapy Session", "type": "action", "base_effectiveness": 0.5 },
+    { "id": "st_johns_wort", "name": "St. John's Wort", "type": "consumable", "base_effectiveness": 0.3 },
+    { "id": "social_support", "name": "Social Support", "type": "action", "base_effectiveness": 0.4 },
+    { "id": "exercise", "name": "Exercise", "type": "action", "base_effectiveness": 0.3 },
+    { "id": "anxiolytic", "name": "Anxiolytic Medication", "type": "consumable", "base_effectiveness": 0.7 },
+    { "id": "meditation", "name": "Meditation", "type": "action", "base_effectiveness": 0.3 }
+  ]
+}
