@@ -1,0 +1,29 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/waken-core",
+    "crates/waken-dem",
+    "crates/waken-fsi",
+    "crates/waken-chem",
+    "crates/waken-chrono",
+    "crates/waken-godot",
+    "crates/niu-core",
+]
+
+[workspace.dependencies]
+libloading = "0.9.1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[patch.crates-io]
+libloading = { path = "vendor/libloading" }
+
+[package]
+name = "waken-village"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+waken-core = { path = "crates/waken-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }

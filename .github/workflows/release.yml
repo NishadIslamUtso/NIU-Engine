@@ -1,0 +1,88 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: ./engine
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: Install Node.js (for Electron)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            engine/target
+          key: ${{ runner.os }}-cargo-release-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Build release core (chrono, sph features)
+        run: cargo build --release --workspace --features chrono,sph
+
+      - name: Run test suite
+        run: cargo test --workspace --lib --release
+
+      - name: Generate SBOM (cyclonedx)
+        run: |
+          $ErrorActionPreference = "Continue"
+          cargo install cyclonedx-bom 2>$null | Out-Null
+          cyclonedx-bom --output-format json --output-target target/release/sbom.json 2>$null
+          if (Test-Path "target/release/sbom.json") {
+            Write-Host "SBOM generated at target/release/sbom.json"
+          } else {
+            Write-Host "SBOM generation skipped (cyclonedx-bom not available)"
+          }
+
+      - name: Code sign Windows binaries
+        run: |
+          $ErrorActionPreference = "Continue"
+          if (Test-Path "tools\sign_release.ps1") {
+            & ".\tools\sign_release.ps1" -InputPath "target\release\waken-village.exe" -OutputPath "target\release\waken-village-signed.exe"
+            if (Test-Path "target\release\waken-village-signed.exe") {
+              Write-Host "Code signing completed"
+            } else {
+              Write-Host "Code signing skipped (no certificate configured)"
+            }
+          } else {
+            Write-Host "sign_release.ps1 not found, skipping code signing"
+          }
+
+      - name: Package Electron app
+        run: |
+          cd ../niu-shell
+          npm ci
+          npm run dist:win
+        working-directory: .
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            engine/target/release/waken-village.exe
+            engine/target/release/sbom.json
+            niu-shell/dist/*.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

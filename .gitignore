@@ -1,0 +1,69 @@
+# Build artifacts
+target/
+build/
+**/CACHEDIR.TAG
+**/.ninja_log
+**/CMakeFiles/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+errors.txt
+check_errors.txt
+test_*.txt
+bench_output.txt
+
+# Environment
+.env
+*.cert
+*.pem
+*.key
+
+# Certificates
+certs/
+
+# Saves and data
+saves/
+exports/
+dist/
+
+# Random artifacts
+engine_backup_*
+*.pdf
+niu_test.txt
+physics_systems.rs
+--list
+mesh_fixture.obj
+run_*.bat
+run_*.ps1
+
+# Frontend build
+FRONTEND/**/dist/
+FRONTEND/**/node_modules/
+FRONTEND/**/.aistudio/
+
+# Temporary
+scratch/
+tmp/
+
+# Node modules
+**/node_modules/
+
+# Vendor libraries (pre-built)
+vendor/
+
+# Boost
+tools/boost_1_85_0/
+
+# Conda/cantera
+cantera-install/
+reaktoro-smoke/

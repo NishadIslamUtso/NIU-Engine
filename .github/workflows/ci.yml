@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -Dwarnings
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: ./engine
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      - name: Cache cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            engine/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Build workspace (debug)
+        run: cargo build --workspace
+
+      - name: Run unit tests
+        run: cargo test --workspace --lib
+
+      - name: Run doc tests
+        run: cargo test --workspace --doc
+
+      - name: Build release core (chrono, sph features)
+        run: cargo build --release --package waken-core --features chrono,sph
+
+      - name: Run DEM timing example (if CUDA available)
+        run: |
+          $ErrorActionPreference = "Continue"
+          cargo run --release --example dem_timing --package waken-dem -- 1 0.01 320 1e-4 2>&1 | Out-String -Width 200
+          if ($LASTEXITCODE -ne 0) { Write-Host "DEM timing example failed (CUDA may not be available on this runner)"; exit 0 }
+
+  fuzz:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: ./engine
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz
+
+      - name: Run fuzz tests (limited)
+        run: cargo fuzz run editor_commands --max_total_time 300
+        continue-on-error: true
