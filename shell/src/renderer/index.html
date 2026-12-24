@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NIU Engine</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body, #app { height: 100%; width: 100%; overflow: hidden; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0f0f1a;
+      color: #e8e8f0;
+    }
+    #app { display: flex; flex-direction: column; }
+    .header {
+      height: 36px;
+      background: #1a1a2e;
+      border-bottom: 1px solid #2a2a4a;
+      display: flex;
+      align-items: center;
+      padding: 0 16px;
+      gap: 16px;
+      user-select: none;
+      -webkit-app-region: drag;
+    }
+    .header h1 {
+      font-size: 14px;
+      font-weight: 600;
+      color: #ffffff;
+      -webkit-app-region: no-drag;
+    }
+    .header .spacer { flex: 1; -webkit-app-region: drag; }
+    .header button {
+      -webkit-app-region: no-drag;
+      background: transparent;
+      border: 1px solid #3a3a5a;
+      color: #a0a0c0;
+      padding: 4px 12px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 12px;
+      transition: all 0.15s;
+    }
+    .header button:hover { background: #2a2a4a; color: #ffffff; border-color: #4a4a7a; }
+    .header button:active { background: #3a3a6a; }
+    .content { flex: 1; display: flex; overflow: hidden; }
+    .sidebar {
+      width: 320px;
+      background: #151528;
+      border-right: 1px solid #2a2a4a;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .sidebar-section {
+      padding: 16px;
+      border-bottom: 1px solid #2a2a4a;
+    }
+    .sidebar-section h2 {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #6a6a8a;
+      margin-bottom: 12px;
+    }
+    .btn {
+      width: 100%;
+      background: #252545;
+      border: 1px solid #3a3a5a;
+      color: #e8e8f0;
+      padding: 10px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 13px;
+      text-align: left;
+      transition: all 0.15s;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn:hover { background: #2d2d55; border-color: #4a4a7a; }
+    .btn:active { background: #353565; }
+    .btn.primary { background: #3a5a9a; border-color: #4a7acc; }
+    .btn.primary:hover { background: #456acc; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .viewport-container { flex: 1; position: relative; background: #0a0a15; }
+    #viewport { width: 100%; height: 100%; display: block; }
+    .status-bar {
+      height: 28px;
+      background: #151528;
+      border-top: 1px solid #2a2a4a;
+      display: flex;
+      align-items: center;
+      padding: 0 16px;
+      gap: 24px;
+      font-size: 11px;
+      color: #8a8a9a;
+    }
+    .status-item { display: flex; align-items: center; gap: 6px; }
+    .status-dot { width: 6px; height: 6px; border-radius: 50%; background: #4a4a6a; }
+    .status-dot.running { background: #4ade80; }
+    .status-dot.error { background: #f87171; }
+    .log-panel {
+      height: 200px;
+      background: #0a0a15;
+      border-top: 1px solid #2a2a4a;
+      padding: 8px;
+      font-family: 'Consolas', 'Monaco', monospace;
+      font-size: 11px;
+      color: #8a8a9a;
+      overflow-y: auto;
+      display: none;
+    }
+    .log-panel.open { display: block; }
+    .log-line { margin: 2px 0; }
+    .log-line.error { color: #f87171; }
+    .log-line.warn { color: #fbbf24; }
+    .log-line.info { color: #60a5fa; }
+    .panel-tabs { display: flex; border-bottom: 1px solid #2a2a4a; }
+    .panel-tab {
+      padding: 8px 16px;
+      background: transparent;
+      border: none;
+      color: #6a6a8a;
+      cursor: pointer;
+      font-size: 12px;
+      border-bottom: 2px solid transparent;
+      transition: all 0.15s;
+    }
+    .panel-tab.active { color: #ffffff; border-bottom-color: #4a7acc; }
+    .panel-tab:hover:not(.active) { color: #9a9abc; }
+    .panel-content { display: none; padding: 16px; flex: 1; overflow-y: auto; }
+    .panel-content.active { display: block; }
+    .tree-item {
+      padding: 6px 8px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      user-select: none;
+    }
+    .tree-item:hover { background: #252545; }
+    .tree-item.selected { background: #2d3d5d; }
+    .tree-item .icon { width: 16px; text-align: center; }
+    .property-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 0;
+      border-bottom: 1px solid #2a2a4a;
+      font-size: 12px;
+    }
+    .property-label { color: #8a8a9a; }
+    .property-value { color: #e8e8f0; font-family: monospace; }
+    .metric-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .metric-card {
+      background: #1a1a2e;
+      border: 1px solid #2a2a4a;
+      border-radius: 6px;
+      padding: 12px;
+    }
+    .metric-label { font-size: 10px; color: #6a6a8a; text-transform: uppercase; }
+    .metric-value { font-size: 18px; font-weight: 600; color: #ffffff; font-family: monospace; }
+    .metric-unit { font-size: 10px; color: #6a6a8a; margin-left: 4px; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <header class="header">
+      <h1>NIU Engine</h1>
+      <div class="spacer"></div>
+      <button id="btn-toggle-log">Toggle Log</button>
+      <button id="btn-minimize">−</button>
+      <button id="btn-maximize">□</button>
+      <button id="btn-close">✕</button>
+    </header>
+    <div class="content">
+      <aside class="sidebar">
+        <div class="panel-tabs">
+          <button class="panel-tab active" data-tab="scene">Scene</button>
+          <button class="panel-tab" data-tab="assets">Assets</button>
+          <button class="panel-tab" data-tab="inspector">Inspector</button>
+          <button class="panel-tab" data-tab="debug">Debug</button>
+        </div>
+        <div class="panel-content active" id="panel-scene">
+          <div class="sidebar-section">
+            <h2>Hierarchy</h2>
+            <div id="scene-tree"></div>
+          </div>
+          <div class="sidebar-section">
+            <h2>Commands</h2>
+            <button class="btn" id="cmd-new-scene">New Scene</button>
+            <button class="btn" id="cmd-save">Save Scene</button>
+            <button class="btn" id="cmd-load">Load Scene</button>
+          </div>
+        </div>
+        <div class="panel-content" id="panel-assets">
+          <div class="sidebar-section">
+            <h2>Asset Browser</h2>
+            <div id="asset-tree"></div>
+          </div>
+        </div>
+        <div class="panel-content" id="panel-inspector">
+          <div class="sidebar-section">
+            <h2>Properties</h2>
+            <div id="inspector-props"></div>
+          </div>
+        </div>
+        <div class="panel-content" id="panel-debug">
+          <div class="sidebar-section">
+            <h2>Engine Metrics</h2>
+            <div class="metric-grid" id="metrics-grid"></div>
+          </div>
+          <div class="sidebar-section">
+            <h2>Simulation Controls</h2>
+            <button class="btn" id="cmd-play">▶ Play</button>
+            <button class="btn" id="cmd-pause">⏸ Pause</button>
+            <button class="btn" id="cmd-step">⏭ Step</button>
+            <button class="btn" id="cmd-reset">↺ Reset</button>
+          </div>
+        </div>
+      </aside>
+      <main class="viewport-container">
+        <canvas id="viewport"></canvas>
+      </main>
+    </div>
+    <div class="status-bar">
+      <div class="status-item">
+        <span class="status-dot" id="engine-status"></span>
+        <span>Engine: <span id="engine-status-text">Starting...</span></span>
+      </div>
+      <div class="status-item">
+        <span>Frame: <span id="frame-time">-- ms</span></span>
+      </div>
+      <div class="status-item">
+        <span>Tick: <span id="tick-time">-- ms</span></span>
+      </div>
+      <div class="status-item">
+        <span>Entities: <span id="entity-count">0</span></span>
+      </div>
+      <div class="status-item">
+        <span>FPS: <span id="fps-count">0</span></span>
+      </div>
+    </div>
+    <div class="log-panel" id="log-panel">
+      <div id="log-content"></div>
+    </div>
+  </div>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>
