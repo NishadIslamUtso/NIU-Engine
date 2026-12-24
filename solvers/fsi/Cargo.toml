@@ -6,7 +6,7 @@ edition = "2021"
 [dependencies]
 
 [dev-dependencies]
-waken-core = { path = "../waken-core" }
+waken-core = { path = "../../core" }
 
 [build-dependencies]
 cc = "1"

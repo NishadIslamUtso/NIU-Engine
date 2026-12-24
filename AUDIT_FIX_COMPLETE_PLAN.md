@@ -18,14 +18,14 @@
 
 ### Rules/restrictions removed
 - **PLAN.md standing rules:** Changed "correctness, conservation, and determinism are not traded away for speed" → **restored with legal boundaries intact**: correctness/conservation/determinism never traded for speed by default; weak-hardware degradation is an explicit opt-in profile (fewer agents, lower tick rate, simplified physics) — never silent behavior change. Legal and practical boundaries (certs, signing, license compliance, trusted-LAN-only multiplayer, owner-writable boundary) remain in force regardless of performance mode.
-- **Removed dead code:** ~1,080 lines from `crates/waken-core/src/npc_integration.rs` (NPC decision, medical, disease, condition systems — none wired into lib.rs). Kept `taxonomy` submodule which IS used.
-- **Removed dead `ClientPredictor` struct** (~40 lines) from `crates/niu-core/src/udp_transport.rs`.
+- **Removed dead code:** ~1,080 lines from `core/src/npc_integration.rs` (NPC decision, medical, disease, condition systems — none wired into lib.rs). Kept `taxonomy` submodule which IS used.
+- **Removed dead `ClientPredictor` struct** (~40 lines) from `engine-bin/src/udp_transport.rs`.
 
 ### Warnings fixed (~70 total)
-- `crates/waken-core/src/lib.rs`: unused `mut`, unused variables, dead assignments, unnecessary parens, dead self-assignment, dead `const`.
-- `crates/waken-godot/src/lib.rs`: unused `mut`, unused field.
-- `crates/niu-core/src/main.rs`: unused variables, `#[allow(dead_code)]` on multiplayer types kept for future use.
-- `crates/niu-core/src/udp_transport.rs`: removed dead code, `#[allow(dead_code)]` annotations.
+- `core/src/lib.rs`: unused `mut`, unused variables, dead assignments, unnecessary parens, dead self-assignment, dead `const`.
+- `godot-viewer/src/lib.rs`: unused `mut`, unused field.
+- `engine-bin/src/main.rs`: unused variables, `#[allow(dead_code)]` on multiplayer types kept for future use.
+- `engine-bin/src/udp_transport.rs`: removed dead code, `#[allow(dead_code)]` annotations.
 
 ### New features added
 - `Agent`: `willpower_budget`, `attention_limit`, `action_queue: Vec<u8>`, `action_progress: f64`, `pregnant`, `pregnancy_day`, `partner_id` fields; `Copy` → `Clone`.

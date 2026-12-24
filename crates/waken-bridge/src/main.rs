@@ -34,7 +34,7 @@ struct Editor {
 fn find_editor(root: &Path) -> Option<PathBuf> {
     let engine = root.parent()?;
     let cands = [
-        engine.join("crates/waken-core/target/x86_64-pc-windows-msvc/release/examples/editor.exe"),
+        engine.join("core/target/x86_64-pc-windows-msvc/release/examples/editor.exe"),
         engine.join("target/x86_64-pc-windows-msvc/release/examples/editor.exe"),
     ];
     cands.into_iter().find(|c| c.exists())

@@ -130,7 +130,7 @@ process (cwd `tools/`), optionally loads `WAKEN_SCENARIO` env file
 - Workshop replaces its view from `save` (cells/agents/parcels/
   organisms/grains/markets/transforms; f64-bits encoded numbers).
 - Editor command set: see `EDITOR_HELP` in
-  `crates/waken-core/src/lib.rs` (raise/dig/paint/pour/place/move/
+  `core/src/lib.rs` (raise/dig/paint/pour/place/move/
   delete/grain/plant/agent/job/cast/craft/bond/school/well/shrine/
   tick/undo/redo/save/...). Every edit = one undoable transaction.
 - Recording mode (no `?live=1`): loads `village_viewer_data.json`

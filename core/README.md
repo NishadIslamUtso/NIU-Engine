@@ -27,5 +27,5 @@ agents under one deterministic, bit-exact save/load contract.
   Cantera, Reaktoro, three.js, Sculta external tool).
 
 Build (Windows/MSVC): `tools/run_cargo.bat test --target
-x86_64-pc-windows-msvc --manifest-path crates/waken-core/Cargo.toml`
+x86_64-pc-windows-msvc --manifest-path core/Cargo.toml`
 or `tools/build_editor.bat` for the `editor` example.

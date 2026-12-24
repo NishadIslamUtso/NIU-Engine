@@ -256,9 +256,9 @@ ambitions: {"wealth": 0.7, "power": 0.3, "family": 0.8}
 
 | File | Description |
 |------|-------------|
-| `crates/waken-core/src/lib.rs` | Core engine: Agent, Person, Rank, Disorder, Condition, dialogue methods, save/load, tick_* systems |
-| `crates/waken-core/src/npc_integration.rs` | NPC decision framework, Person/Species migration helpers, taxonomy |
-| `crates/niu-core/src/main.rs` | NIU server, multiplayer host, stdio IPC, editor command handling |
+| `core/src/lib.rs` | Core engine: Agent, Person, Rank, Disorder, Condition, dialogue methods, save/load, tick_* systems |
+| `core/src/npc_integration.rs` | NPC decision framework, Person/Species migration helpers, taxonomy |
+| `engine-bin/src/main.rs` | NIU server, multiplayer host, stdio IPC, editor command handling |
 | `data/disorders.json` | 12 disorders, 27 treatments |
 | `data/dialogue.json` | Dialogue trees |
 | `data/skill_tree.json` | 10 skill nodes with prerequisites |

@@ -5,10 +5,10 @@ edition = "2021"
 description = "NIU Engine core library - simulation, world, and RPC server"
 
 [dependencies]
-waken-core = { path = "../waken-core" }
-waken-chrono = { path = "../waken-chrono", optional = true }
-waken-dem = { path = "../waken-dem", optional = true }
-waken-fsi = { path = "../waken-fsi", optional = true }
+waken-core = { path = "../core" }
+waken-chrono = { path = "../solvers/chrono", optional = true }
+waken-dem = { path = "../solvers/dem", optional = true }
+waken-fsi = { path = "../solvers/fsi", optional = true }
 
 serde = { workspace = true }
 serde_json = "1"

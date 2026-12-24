@@ -14,7 +14,7 @@ Build **NIU Engine** as a desktop app with:
 - A modular extension system and versioned project/content formats.
 - **Waken as a full sample game/content pack** used to test the engine. The engine itself must not contain Waken-specific names, recipes, or assumptions.
 
-NIU is **not a Godot fork**. The existing Godot work (`godot/`, `crates/waken-godot`) is retained as a reference implementation and optional viewer/import path only — it is not the product editor.
+NIU is **not a Godot fork**. The existing Godot work (`godot/`, `godot-viewer`) is retained as a reference implementation and optional viewer/import path only — it is not the product editor.
 
 ### Language boundary
 
@@ -150,7 +150,7 @@ Validation failure → nothing spent. Application goes through resolver: validat
 
 **There is no hero, only NPC.** Every character in the simulation is an NPC governed by the same systems — no player-controlled protagonist with special rules. All agents (villagers, creatures, predators) use identical data structures and decision logic, differentiated only by species data, detail level, and behavior mode.
 
-### Agent core (`crates/waken-core/src/lib.rs`)
+### Agent core (`core/src/lib.rs`)
 
 Physical + biological state: `hunger`, `health`, `food`, `goods`, `home_cell`, `goal`, `knows`, `flux`/`flux_max`, `injury`, `job`, `coins`, `age`, `mother`/`father`, `burn`/`cut`/`bruise`/`fracture`/`ill`, `blood`/`clot`, `muscle`/`vessel`/`nerve`, `attention`, `thirst`, `sleep_pressure`, `social_need`, `fear`, `curiosity`.
 

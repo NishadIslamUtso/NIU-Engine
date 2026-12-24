@@ -16,7 +16,7 @@ Build **NIU Engine** as a desktop app with:
 - A modular extension system and versioned project/content formats.
 - **Waken as a full sample game/content pack** used to test the engine. The engine itself must not contain Waken-specific names, recipes, or assumptions.
 
-NIU is **not a Godot fork**. The existing Godot work (`godot/`, `crates/waken-godot`) is retained as a reference implementation and optional viewer/import path only — it is not the product editor.
+NIU is **not a Godot fork**. The existing Godot work (`godot/`, `godot-viewer`) is retained as a reference implementation and optional viewer/import path only — it is not the product editor.
 
 ### Language boundary
 

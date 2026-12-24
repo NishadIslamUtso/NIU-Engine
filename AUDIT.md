@@ -78,13 +78,13 @@ engine/
 | data/materials.json | data/materials.json | implemented | master materials (2860 bytes) |
 | data/recipes.json | data/recipes.json | implemented | master recipes (176 bytes) |
 | data/packs/waken_village/ | data/packs/waken_village/ | implemented | shipped village scenario pack |
-| crates/niu-core/ | crates/niu-core/ | implemented | engine binary + stdio protocol |
-| crates/waken-core/ | crates/waken-core/ | implemented | simulation core |
+| engine-bin/ | engine-bin/ | implemented | engine binary + stdio protocol |
+| core/ | core/ | implemented | simulation core |
 | crates/waken-chrono/ | crates/waken-chrono/ | implemented | Chrono rigid/DEM bridge |
 | crates/waken-dem/ | crates/waken-dem/ | implemented | Chrono DEM bridge |
 | crates/waken-fsi/ | crates/waken-fsi/ | implemented | SPH fluids bridge |
 | crates/waken-chem/ | crates/waken-chem/ | implemented | Cantera/Reaktoro chemistry |
-| crates/waken-godot/ | crates/waken-godot/ | implemented | legacy Godot viewer (reference) |
+| godot-viewer/ | godot-viewer/ | implemented | legacy Godot viewer (reference) |
 | niu-shell/ | niu-shell/ | implemented | Electron shell |
 | FRONTEND/ | FRONTEND/ | implemented | React editor (renderer only) |
 | plugins/ | plugins/ | implemented | example-terrace-pack, example-wasm, example-native |
@@ -110,7 +110,7 @@ tested or attempted.
 
 ## 2. NPC systems audit
 
-### Agent core fields (crates/waken-core/src/lib.rs:2551)
+### Agent core fields (core/src/lib.rs:2551)
 
 Implemented fields: hunger, health, food, goods, home_cell, goal, knows,
 flux/flux_max, injury, job, coins, age, mother/father, burn/cut/bruise/fracture/ill,
@@ -175,7 +175,7 @@ need to eat, etc etc"
 implemented — complete reference covering agent model, emotions, actions, morals,
 systems interaction matrix, circadian rhythm, thermoregulation, memory→decisions,
 medical, dialogue, skill tree, rank, visual scripting nodes, save/load, poly
-budgets. References `crates/waken-core/src/npc_integration.rs` which still
+budgets. References `core/src/npc_integration.rs` which still
 exists (590 lines) and IS used — `get_taxonomy_tree()` at lib.rs:5068 calls
 `crate::npc_integration::TaxonomyTree::create_default()`, and the module is
 declared at lib.rs:12742. NOT a stale reference.
@@ -311,7 +311,7 @@ private key stays in owner store. Release binaries signed via
 2. **data/materials.json** — exists (2860 lines, 197609 bytes). Data files present; references correct.
 3. **data/recipes.json** — exists (176 lines, 197609 bytes). Data files present; references correct.
 4. **data/packs/waken_village/** — exists (shipped village scenario pack). References correct.
-5. **NPC_SYSTEMS.md reference correct** — references `crates/waken-core/src/npc_integration.rs` which still exists (590 lines) and IS used for taxonomy. No fix needed.
+5. **NPC_SYSTEMS.md reference correct** — references `core/src/npc_integration.rs` which still exists (590 lines) and IS used for taxonomy. No fix needed.
 
 ### P2 (improvements)
 
@@ -363,8 +363,8 @@ private key stays in owner store. Release binaries signed via
 
 ## 16. What was removed (dead code / legacy)
 
-- `crates/waken-core/src/npc_integration.rs` — TRIMMED, not deleted. ~1,080 lines of dead code removed (NPC decision, medical, disease, condition, migration systems — none wired into lib.rs). File now 590 lines, keeping only the `taxonomy` submodule which IS used: `get_taxonomy_tree()` at lib.rs:5068 calls `crate::npc_integration::TaxonomyTree::create_default()`, module declared at lib.rs:12742.
-- `crates/niu-core/src/udp_transport.rs` — dead `ClientPredictor` struct (~40 lines) removed.
+- `core/src/npc_integration.rs` — TRIMMED, not deleted. ~1,080 lines of dead code removed (NPC decision, medical, disease, condition, migration systems — none wired into lib.rs). File now 590 lines, keeping only the `taxonomy` submodule which IS used: `get_taxonomy_tree()` at lib.rs:5068 calls `crate::npc_integration::TaxonomyTree::create_default()`, module declared at lib.rs:12742.
+- `engine-bin/src/udp_transport.rs` — dead `ClientPredictor` struct (~40 lines) removed.
 - `COMPLETION_PLAN_2026-12-16.md` references — all removed from .md files (zero remain).
 - Root `Cargo.toml` vestigial `[package]` section — removed.
 

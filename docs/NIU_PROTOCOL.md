@@ -5,7 +5,7 @@ over **stdio JSON-lines**: UTF-8, one JSON object per line, exactly one response
 per request, responses in strict request order (FIFO). No HTTP server, no port.
 Core logs go to stderr only; stdout carries protocol frames exclusively.
 Mirrors: `FRONTEND/.../src/bridge/protocol.ts` (renderer types),
-`crates/niu-core/src/main.rs` (Request/Response enums — source of truth).
+`engine-bin/src/main.rs` (Request/Response enums — source of truth).
 
 ## Versions
 
@@ -61,7 +61,7 @@ the core's error string in `error`.
 ## Editor commands (`command` payloads)
 
 Space-separated text language; full list in `EDITOR_HELP`
-(`crates/waken-core/src/lib.rs`). Every edit is **one undoable transaction**
+(`core/src/lib.rs`). Every edit is **one undoable transaction**
 in the core (`undo` / `redo` commands); simulation ticks are never
 transactions. Path arguments may contain spaces (tokens are re-joined).
 
@@ -90,7 +90,7 @@ Highlights: `help`, `stats`, `raise|lower|dig|flatten|smooth`, `paint`,
 - **Bit-exact replay contract**: an identical input tape — same
   `command`/`tick`/`reset`/`load_scene` sequence with the sim **paused**
   (manual ticks only) — replays bit-identically across processes and
-  across save/load. Proven by `crates/niu-core/tests/stdio_protocol.rs`
+  across save/load. Proven by `engine-bin/tests/stdio_protocol.rs`
   (byte-identical saves from two fresh processes) and the in-process
   double-build test in waken-core. Tick paths iterate only ordered maps
   (BTreeMap/BTreeSet); there is no HashMap/HashSet in the simulation path.
@@ -141,7 +141,7 @@ Three kinds (full contract + ABIs in `plugins/README.md`):
   `raise3`), `plugins/example-wasm/` (`wasm_raise`, `wasm_flatten`),
   `plugins/example-native/` (`native_flatten`, `native_raise`).
   Verified by `code_plugins_wasm_and_native_expand` in
-  `crates/niu-core/tests/stdio_protocol.rs`.
+  `engine-bin/tests/stdio_protocol.rs`.
 
 ## Editor commands (shell vocabulary)
 
@@ -171,11 +171,11 @@ works for parcels (placement-validated move) and agents/organisms
 Rotation/scale/name/visibility/component tags are persisted editor state
 (in save v3 as additive optional keys; exposure doses on parcels/cells
 are persisted in appended save-row fields). Full text: `EDITOR_HELP` in
-`crates/waken-core/src/lib.rs`.
+`core/src/lib.rs`.
 
 ## Running it
 
-1. Core: `cargo build --manifest-path crates/niu-core/Cargo.toml`
+1. Core: `cargo build --manifest-path engine-bin/Cargo.toml`
    (on this host, MinGW-w64 must be on PATH for the C++ solver crates:
    `$env:PATH = "C:\mingw64\bin;" + $env:PATH` in PowerShell).
 2. Frontend: in `FRONTEND/untitled-dec-13-2026-7-12-42-pm/` —
@@ -200,8 +200,8 @@ embedded core. Host world is authoritative, trusted LAN only, no auth yet
 
 ## Tests
 
-- `cargo test --manifest-path crates/niu-core/Cargo.toml` — headless stdio
+- `cargo test --manifest-path engine-bin/Cargo.toml` — headless stdio
   proof: handshake, play/pause, scenario load, weather_scrub + undo,
   save/reset/load round-trip, structural replay equivalence.
-- `cargo test --manifest-path crates/waken-core/Cargo.toml sparse_flow` —
+- `cargo test --manifest-path core/Cargo.toml sparse_flow` —
   terrain-flow regression guard.

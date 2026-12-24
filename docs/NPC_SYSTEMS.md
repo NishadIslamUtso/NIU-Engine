@@ -267,9 +267,9 @@ Agent cost model: ~1.408 ms base + 0.0132 ms/agent (linear, full run). Tier proj
 
 | File | Description |
 |------|-------------|
-| `crates/waken-core/src/lib.rs` | Core engine: Agent, Person, Rank, Disorder, Condition, dialogue methods, save/load |
-| `crates/waken-core/src/npc_integration.rs` | NPC decision framework, Person/Species migration helpers |
-| `crates/niu-core/src/main.rs` | NIU server, multiplayer host, stdio IPC |
+| `core/src/lib.rs` | Core engine: Agent, Person, Rank, Disorder, Condition, dialogue methods, save/load |
+| `core/src/npc_integration.rs` | NPC decision framework, Person/Species migration helpers |
+| `engine-bin/src/main.rs` | NIU server, multiplayer host, stdio IPC |
 | `data/disorders.json` | 12 disorders, 27 treatments |
 | `data/dialogue.json` | Dialogue trees |
 | `data/skill_tree.json` | 10 skill nodes with prerequisites |

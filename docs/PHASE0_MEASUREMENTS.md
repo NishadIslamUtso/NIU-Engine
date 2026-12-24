@@ -49,7 +49,7 @@ Wall time matched core-reported time (single-threaded sim). Setup
 - [x] Calls Rust (hello/status/scene/tick/command/save/load all exercised
   in-app via the bridge during the CDP tour, zero console errors).
 - [x] Saves/reopens (in-app bridge save→load round-trip; headless byte-exact
-  replay proof in `crates/niu-core/tests/stdio_protocol.rs`).
+  replay proof in `engine-bin/tests/stdio_protocol.rs`).
 - [x] Measured frame/tick times recorded (this file).
 - [x] Transport decided + logged (stdio supervised process, PLAN §11).
 - [x] Viewport path measured: Electron WebGL renderer chosen for the editor;

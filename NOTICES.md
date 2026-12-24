@@ -25,8 +25,8 @@ has no git/GitHub remote, so vendor trees are patched in place locally):
   (same-stream ordering; host-read syncs kept — measured correct).
 - Cantera: two local SConscript quoting patches for paths with spaces.
 - Everything else is behind the thin C/C++ shims in `adapters/` and
-  `crates/waken-chem/reaktoro_shim.cpp`,
-  `crates/waken-chrono/src/chrono_shim.cpp` (crate-local copies may
+  `solvers/chem/reaktoro_shim.cpp`,
+  `solvers/chrono/src/chrono_shim.cpp` (crate-local copies may
   exist per crate; keep them in sync when editing).
 
 | Sculta / Forma (wrong-nebula/forma) | External asset-generation tool only (`vendor-external/forma/`): generates the watertight GLB props in `tools/assets/`. Not linked into any engine binary and no code copied; generated GLB outputs are ours. GPL-3.0 applies to the tool itself if redistributed. | GNU GPL v3, `vendor-external/forma/LICENSE` |

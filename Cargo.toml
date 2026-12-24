@@ -1,19 +1,19 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/waken-core",
-    "crates/waken-dem",
-    "crates/waken-fsi",
-    "crates/waken-chem",
-    "crates/waken-chrono",
-    "crates/waken-godot",
-    "crates/niu-core",
+    "core",
+    "solvers/dem",
+    "solvers/fsi",
+    "solvers/chem",
+    "solvers/chrono",
+    "godot-viewer",
+    "engine-bin",
 ]
 
 [workspace.dependencies]
 libloading = "0.9.1"
 serde = { version = "1.0", features = ["derive"] }
-waken-chem = { path = "../waken-chem" }
+waken-chem = { path = "../solvers/chem" }
 
 [patch.crates-io]
 libloading = { path = "vendor/libloading" }

@@ -89,7 +89,7 @@ cargo build --target wasm32-unknown-unknown --release
 Copy-Item target\wasm32-unknown-unknown\release\niu_example_wasm_plugin.wasm plugin.wasm
 ```
 
-Verified end-to-end by `crates/niu-core/tests/stdio_protocol.rs`
+Verified end-to-end by `engine-bin/tests/stdio_protocol.rs`
 (`data_plugins_expand_commands`, `code_plugins_wasm_and_native_expand`).
 
 ## Plugin registry (`plugins/registry.json`)
