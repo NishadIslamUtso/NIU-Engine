@@ -5,7 +5,7 @@ rigid parcels — Project Chrono, granular DEM, SPH fluids, gas/aqueous chemistr
 DEB-lite biology, agents, generative magic) on one Flecs-backed Rust core,
 driven by an Electron editor. The engine contains **no game-specific content**;
 games ship as data packs (the Waken world sim is a parked sample client — see
-`..\WAKEN_GAME_IDEAS.md`).
+`docs\WAKEN_3D_ASSET_INVENTORY.md`).
 
 ## ⚠️ Can this make a full AAA game with AAA graphical realism?
 
@@ -22,8 +22,7 @@ multiplayer, deterministic saves, and plugin security are all implemented at a
 sophisticated level. It is production-ready for simulation-style games
 (Godus/Tropico/Dwarf Fortress complexity), not for AAA visual fidelity.
 
-**Plan and status:** `PLAN.md` (phases, §8 performance canonical statement,
-§11 dated decision log); current work plan `COMPLETION_PLAN_2026-12-16.md`.
+**Plan and status:** `PLAN.md` (current status, §8 performance canonical statement, acceptance rules).
 **Wire contract:** `docs\NIU_PROTOCOL.md`.
 
 ## Architecture
@@ -31,9 +30,9 @@ sophisticated level. It is production-ready for simulation-style games
 - `crates\niu-core\` — engine binary. Owns the world on a simulation thread;
   speaks **stdio JSON-lines** (protocol v1) to the shell. No HTTP, no ports.
 - `crates\waken-core\` — simulation core: world state, tick systems, editor
-  command language (`help` via `EDITOR_HELP`), save v3 with in-place migration.
-- `crates\waken-chrono|waken-dem|waken-fsi|waken-chem\` — solver bridges
-  (Chrono rigid/DEM, SPH fluids, Cantera/Reaktoro chemistry).
+  command language (`help` via `EDITOR_HELP`), save v4 with in-place migration.
+- `crates\waken-chrono|waken-dem|waken-fsi|waken-chem` — solver bridges
+  **(Chrono rigid/DEM, SPH fluids, Cantera/Reaktoro chemistry). `waken-chem` is wired into the core tick — `tick_chemistry()` calls Cantera/Reaktoro FFI on cells with water or heat each tick.**
 - `niu-shell\` — Electron shell: supervises niu-core over stdio (FIFO-matched
   calls, native save/open dialogs, 2-minute autosave to userData), exposes
   `window.niu = {call, saveScene, loadScenePath}` via preload.
@@ -103,14 +102,12 @@ their own licences — see `NOTICES.md` and `docs\LICENSES.md`.
 
 ## Known tracked items
 
-Chrono DEM deeper sync refactor (remaining syncs are crash-proven
-load-bearing after bisection — managed-memory/CUB-scratch lifetimes;
-fixed-capacity composite + host-cached mode flags shipped, settle fixture
-51.65 s → 33.22 s, all chrono tests pass), full Chrono FSI module (SPH library
-built and wired as crate `crates\waken-fsi`; core-parcel tick feed wired via
-`sync_positions()` + `update_fsi_boundaries()`, GPU tests pass, bidirectional
-fluid pressure coupling pending), musculoskeletal dynamics beyond PD muscle
-links (bones/muscles/vessels/clots as severity fields, 6 tests verified passing),
-first-time-human §10.8 usability test (scripted proxy passes via
-`tools/workshop.html`; owner-assisted test pending). All other Phase 0–9 items
-verified complete per `COMPLETION_PLAN_2026-12-16.md` (2026-12-22).
+§10.8 first-time-human usability test (scripted proxy passes via
+`tools/workshop.html`; owner-assisted test pending). All other Phase 0–9 items verified complete per `PLAN.md` §2 (2026-12-23).
+**Plugin marketplace:** Local registry (`plugins/registry.json`), package source
+(`plugins/packages/`), signature verification on install. Editor commands:
+`plugin list`, `plugin update`, `plugin install <name>`, `plugin remove <name>`.
+Auto-update check runs at startup.
+
+3D asset inventory: `docs/WAKEN_3D_ASSET_INVENTORY.md` (design spec for the Waken world);
+`data/packs/waken_village/` (shipped village scenario pack).

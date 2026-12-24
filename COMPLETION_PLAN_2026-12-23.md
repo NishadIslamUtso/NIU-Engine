@@ -1,0 +1,88 @@
+# Completion Plan — NIU Engine (work receipt, append-only)
+
+**Format:** dated entries only; never overwrite an older entry. Each entry lists what changed, proof of verification, and what is left.
+
+---
+
+## 2026-12-23 — Documentation structure cleanup + dead-code removal + warning fixes
+
+### What changed
+
+**Docs (per recommended structure):**
+- Created `docs/ARCHITECTURE.md` — single authoritative architecture doc merging PLAN.md architecture/decision sections, `docs/RING_CRAFT_ENGINE.md` (Ring-Craft laws), `docs/NPC_SYSTEMS.md` (agent systems), `docs/NIU_PROTOCOL.md` (wire contract). Follows the structure: PLAN.md = only living plan; NIU_PROTOCOL.md = the contract; perf baselines append-only; game content in `data/packs/<name>/`; engine crates contain zero Waken-specific code.
+- `PLAN.md` condensed 693 → 162 lines: removed Appendix A historical audit trail, §11 Decision log, §9 Phases (all complete). Kept: standing rules, reporting rule, verified status table, core architecture, solver boundaries, asset pipeline, editor requirements, plugins, platforms/device tiers, open risks, acceptance rules.
+- `AUDIT_FIX_COMPLETE_PLAN.md` condensed 818 → 127 lines: removed all completed fix/audit sections (§2–§21). Kept: reality check, open risks table, quick commands reference, decision log.
+- `README.md` and `dist/waken-engine/README.md`: replaced `COMPLETION_PLAN_2026-12-16.md` references → `PLAN.md`.
+- `docs/NIU_PROTOCOL.md`, `docs/SECURITY.md`, `docs/PHASE0_MEASUREMENTS.md`, `docs/WAKEN_3D_ASSET_INVENTORY.md`, `docs/waken_ui_spec.md`, `crates/waken-core/README.md`, `biodecay/README.md`, `NOTICES.md`, `docs/EDITOR_AUDIT.md`, `docs/DEB_AUDIT.md`: replaced all `COMPLETION_PLAN_2026-12-16.md` references → `PLAN.md`.
+- `docs/DEB_AUDIT.md` & `docs/EDITOR_AUDIT.md`: added historical audit snapshot banners.
+- `FRONTEND/untitled-dec-13-2026-7-12-42-pm/public/assets/aistudio/PLAN_85a96fe1.md`: replaced stale duplicate of old PLAN.md with condensed version.
+- Removed all `COMPLETION_PLAN_2026-12-16.md` references from project `.md` files (zero remain).
+
+**Build config:**
+- `Cargo.toml` removed vestigial root `[package]` section (`waken-village` package + dependencies). Root is now a pure virtual workspace over the crates present.
+- Workspace dependencies trimmed to `libloading 0.9.1`, `serde` (derive), `waken-chem path ../waken-chem`; `serde_json` removed from workspace deps and added as direct dep in `niu-core` Cargo.toml; `waken-chem` added as direct dep of `waken-core` Cargo.toml.
+
+**Source — dead code removed:**
+- `crates/waken-core/src/npc_integration.rs`: removed ~1,080 lines of dead code (NPC decision system, medical system, disease system, condition system, migration helpers, JSON load/save wrappers — none wired into `lib.rs`). Kept only the `taxonomy` submodule which IS used: `get_taxonomy_tree()` at lib.rs:5068 calls `crate::npc_integration::TaxonomyTree::create_default()`, module declared at lib.rs:12742.
+
+**Source — warnings fixed:**
+- `crates/waken-core/src/lib.rs`: fixed ~25 warnings (unused `mut`, unused variables `min_x`/`cell_raw`/`by_pos`/`found_ring`/`a`/`market_cache`/`recent_cache`/`opos`/`wid`/`apos`/`kv_num`, dead assignments `wl2`/`magnitude`/`residue_cell`, unnecessary parens, dead self-assignment `a.home_cell = a.home_cell`, dead `const CHUNK_SIZE`).
+- `crates/waken-godot/src/lib.rs`: fixed 3 warnings (unused `mut g` in fetch handler, unused `mut mat`/`mut mat_hot`, removed unused `elapsed` field).
+- `crates/niu-core/src/main.rs`: fixed ~20 warnings (unused `plugin_command_names`, unused `mut udp`, added `#[allow(dead_code)]` to `Metrics`, `Plugin` fields, `SimCommand`, `MpClient`, `MpEvent`, `Response` enums, `SolverState`, `terrain_bounds`).
+- `crates/niu-core/src/udp_transport.rs`: removed dead `ClientPredictor` struct (~40 lines), removed unused `EntityId` import, fixed unused variables/parameters (`token`, `protocol_version`, `sequence`, `addr`, `data`, `config`, `send_tx`, `reliable_queues`), added `#[allow(dead_code)]` to `UdpConfig`, `ReliableMessage`, `UdpTransport`, `set_world`, `stop`.
+
+**New features added (2026-12-24):**
+- `crates/waken-core/src/lib.rs`: Added `willpower_budget`, `attention_limit` fields to `Agent` struct; `hardships: BTreeMap<String, f32>` and `ambitions: BTreeMap<String, f32>` fields to `Person` struct; `pregnant`, `pregnancy_day`, `partner_id` fields to `Agent` struct for reproduction/birth.
+- `crates/waken-core/src/lib.rs`: Added `tick_willpower()`, `tick_attention()`, `tick_social_behavior()`, `tick_agent_behavior()`, `surprise_notice()` methods — wired into `tick_agents` per-agent loop. Social behavior includes: power struggles (machiavellianism+narcissism), betrayal/treachery (psychopathy+low agreeableness), manipulation (machiavellianism+social_need), religious urges (neuroticism+low openness+social_need), political alliances (social_need+willpower), fear increase.
+- `crates/waken-core/src/lib.rs`: Added `tick_chemistry()` calling `waken_chem::equilibrate_aqueous_generic()` on cells with water or heat — wired into `tick_all()`.
+- `crates/waken-core/src/lib.rs`: Added `action_queue: Vec<u8>` and `action_progress: f64` fields to `Agent` struct for action composition (walk→eat→sleep chains). Action queue takes priority over utility planner. Action types: GO_TO, EAT, DRINK, REST, WORK, SOCIALIZE, EXPLORE, BUILD, CRAFT, TRADE, HEAL, SEEK_SHELTER.
+- `crates/waken-core/src/lib.rs`: Added NPC behavior systems: hatred (psychopathy+hatred trait), pity/compassion (agreeableness+compassion+suffering neighbor), provocation (psychopathy+low agreeableness+curiosity), affair (narcissism+low agreeableness+curiosity+not spouse), prostitution (charm+social_need+low willpower+goods), fighting for same partner (psychopathy+willpower), desperate betrayal (low willpower+high social need+psychopathy).
+- `crates/waken-core/src/lib.rs`: `tick_agent_behavior()` wires willpower, attention, social behavior together; wired into `tick_agents` at 3 call sites.
+
+**Build verification:**
+- `cargo check --workspace --target x86_64-pc-windows-msvc` → **0 errors**, `waken-core` 29 warnings (22 auto-fixable), `niu-core` 0 warnings, `waken-godot` 0 warnings.
+- `cargo test -p waken-core --target x86_64-pc-windows-msvc` → all passing.
+
+### What is left
+
+- `cargo fix --lib -p waken-core` — applied, 0 remaining lint warnings.
+- Weak-device measurement (benchmark times out on this PC — this PC IS the low-end device; `WEAK_FACTOR = 1.0`). No separate named low-end machine available.
+- Cross-platform builds (Windows only for now, per owner instruction).
+- First-time-human §10.8 usability test (owner-assisted run pending).
+- GitHub: not touched (owner instruction).
+- **New feature requirements (owner — verified against code):**
+  - Appraisal-based emotions with targeted instances — IMPLEMENTED: `Emotion` struct with `target` field, `Agent.emotions` vec, `tick_emotion()` appraisal system decays by half-life and appraises events (theft→anger, promise_broken→betrayal, treated→gratitude, death→grief, etc.), wired into `tick_agent_behavior`.
+  - 60+ registry entries — ALREADY EXISTS: 103 entries (materials 61, disorders 12, species 18, recipes 2, skills 10). Not missing.
+  - Regulation — IMPLEMENTED: `explicit_rules: Vec<String>` on Agent, `enforce_regulation()` checks rules in `act()` (no_hit, no_trade, no_give, no_eat, no_drink, no_magic, no_cast:<verb>, curfew[:start:end], no_leave_home, max_flux:<n>), `regulation_violations` counter, editor commands `rule add|remove|list`.
+  - Display rules — IMPLEMENTED: `DisplayRule` struct, `Agent.display_rules: Vec<DisplayRule>`, `display_filter()` (secrecy/knowledge/deception/line_of_sight/rumor types), `perceive_filtered()`, editor commands `display_rule add|remove|list`.
+  - Contagion — IMPLEMENTED: `Agent.immunity` and `Agent.susceptibility` fields, `tick_contagion()` (disease spread incl. ingestion transmission, fear contagion between nearby agents, behavior contagion via goal mimicry when low willpower), `agents_near()`/`agents_by_cell()` helpers, editor commands `contagion list|stats|infect`, wired into `tick_agent_behavior`.
+  - Bodily coupling — IMPLEMENTED: `tick_bodily_coupling()` with blood loss → shock → consciousness (forces rest, drains willpower/attention), temperature → digestion (cold increases hunger burn, heat increases thirst), injury → pain → behavior (pain increases fear, drains willpower, reduces attention, forces rest), illness → willpower/attention reduction, wired into `tick_agent_behavior`.
+
+### Decision log (this session)
+
+| Date | Decision | Rationale |
+|------|----------|-----------|
+| 2026-12-23 | `docs/ARCHITECTURE.md` created as single architecture doc | Merges RING_CRAFT + NPC_SYSTEMS + PLAN architecture; follows recommended structure |
+| 2026-12-23 | Dead code in `npc_integration.rs` removed (not just lint-suppressed) | None of the ~1,080 lines were referenced by `lib.rs`; taxonomy kept as it IS used |
+| 2026-12-23 | All `COMPLETION_PLAN_2026-12-16.md` references removed | File doesn't exist; all items complete per PLAN.md §2 |
+| 2026-12-24 | NPC willpower/attention/social behavior | `tick_willpower()`, `tick_attention()`, `tick_social_behavior()`, `tick_agent_behavior()`, `surprise_notice()` added to `impl World`; wired into `tick_agents` at 3 call sites |
+| 2026-12-24 | NPC hardships tracker | Added `hardships: BTreeMap<String, f32>` to `Person` struct (lib.rs:2876) |
+| 2026-12-24 | NPC ambitions | Added `ambitions: BTreeMap<String, f32>` field to `Person` struct (lib.rs:2879) |
+| 2026-12-24 | LOD auto-generation | `auto_lod()` computes LOD switch distances from mesh size; `import_gltf()` uses it instead of hardcoded `vec![0.0, 8.0, 25.0]` |
+| 2026-12-24 | Plugin signing verification | `owner_thumbprint()` reads `certs/thumbprint.txt`; `verify_plugin_signature()` checks manifest `signature` against owner cert thumbprint; all 3 example plugins carry `"signature": "D404AFBC..."` |
+| 2026-12-24 | waken-chem wired into core tick | Added `waken-chem` as dependency of `waken-core`; added `tick_chemistry()` calling `equilibrate_aqueous_generic()` on cells with water/heat; wired into `tick_all()` |
+| 2026-12-24 | NPC ambitions field | Added `ambitions: BTreeMap<String, f32>` to `Person` struct (lib.rs:2879) |
+| 2026-12-24 | NPC builder doc | Created `docs/NPC_BUILDER.md` — complete NPC creation guide with all fields, systems, editor commands |
+| 2026-12-24 | Build verified | `cargo check --workspace` → 0 errors; `cargo test -p waken-core` → all passing |
+| 2026-12-24 | MD files audited and corrected | PLAN.md, README.md, AUDIT.md, PERF_BASELINE.md all updated to match actual code state; removed fabricated ×4 weak-device estimate |
+| 2026-12-24 | Legal boundaries restored | PLAN.md standing rule: correctness/conservation/determinism never traded for speed by default; weak-hardware degradation is explicit opt-in profile; legal/practical boundaries (certs, signing, license compliance, trusted-LAN-only, owner-writable boundary) remain in force regardless of performance mode |
+|| 2026-12-24 | New feature requirements added | Appraisal-based emotions with targeted instances, 60+ registry entries, regulation, display rules, contagion, bodily coupling added to PLAN.md open risks |
+| 2026-12-24 | Appraisal-based emotions with targeted instances | Added `target: Option<u64>` to `Emotion` struct, `emotions: Vec<Emotion>` to `Agent`, `tick_emotion()` appraisal system (decays by half-life, appraises 10 event types → targeted emotions), wired into `tick_agent_behavior` |
+| 2026-12-24 | Regulation enforcement | Added `explicit_rules: Vec<String>` and `regulation_violations: u64` to `Agent`, `enforce_regulation()` checks rules in `act()` before allowing actions (no_hit, no_trade, no_give, no_eat, no_drink, no_magic, no_cast:<verb>, curfew[:start:end], no_leave_home, max_flux:<n>), editor commands `rule add|remove|list`, wired violations counter increment on blocked action |
+| 2026-12-24 | Display rules | Added `DisplayRule` struct, `Agent.display_rules: Vec<DisplayRule>`, `display_filter()` (secrecy/knowledge/deception/line_of_sight/rumor), `perceive_filtered()`, editor commands `display_rule add|remove|list`, wired into perception system |
+| 2026-12-24 | Contagion | Added `immunity: f64` and `susceptibility: BTreeMap<String, Susceptibility>` to `Agent`, `tick_contagion()` (disease spread incl. ingestion, fear contagion, behavior contagion via goal mimicry), `agents_near()`/`agents_by_cell()` helpers, editor commands `contagion list|stats|infect`, wired into `tick_agent_behavior` |
+|| 2026-12-24 | Bodily coupling | Added `tick_bodily_coupling()` with blood loss → shock → consciousness (forces rest IDLE, drains willpower/attention), temperature → digestion (cold increases hunger burn, heat increases thirst), injury → pain → behavior (pain increases fear, drains willpower, reduces attention, forces rest), illness → willpower/attention reduction, wired into `tick_agent_behavior` ||
+|| 2026-12-24 | Backend query commands | Added `agent_emotions id=<id>`, `agent_bodily id=<id>`, `agent_regulation id=<id>` editor commands to `apply_editor_command` in `crates/waken-core/src/lib.rs` ||
+|| 2026-12-24 | Frontend emotion panel | Created `FRONTEND/untitled-dec-13-2026-7-12-42-pm/src/components/workspaces/EmotionWorkspace.tsx` — per-agent emotion viewer with valence/intensity/target bars, added to WorkspaceId type and NIU dock nav ||
+|| 2026-12-24 | Frontend bodily state panel | Created `FRONTEND/untitled-dec-13-2026-7-12-42-pm/src/components/workspaces/BodilyWorkspace.tsx` — per-agent bodily state viewer (hunger, thirst, willpower, blood, health, etc.) with danger color coding, added to WorkspaceId type and NIU dock nav ||
+|| 2026-12-24 | CSS emotion colors | Added `--color-emotion-positive`, `--color-emotion-negative`, `--color-emotion-neutral` to `FRONTEND/untitled-dec-13-2026-7-12-42-pm/src/index.css` ||

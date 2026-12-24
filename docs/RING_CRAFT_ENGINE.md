@@ -202,4 +202,4 @@ physics.
 - [x] Body-segment function derived from anatomy severities
 - [x] Folklore/belief records, spreading at gatherings, save/load, starter era packs
 - [x] Long-chain fixtures and full crate test suites green (core 100, Chrono 13, chem 7; spark→fire→detritus chain fixture)
-- [ ] Full fluid-pressure FSI in Chrono, DEM sync refactor (crash-proven load-bearing syncs remain), musculoskeletal dynamics beyond PD muscle links, exhaustive per-era folklore research packs, weak-PC measurement, windowed native executable packaging (no windowing crates in offline cache; terminal play + browser workshop are the shells)
+- [ ] Full fluid-pressure FSI in Chrono, weak-PC measurement, windowed native executable packaging (no windowing crates in offline cache; terminal play + browser workshop are the shells)

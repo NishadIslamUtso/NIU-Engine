@@ -1,8 +1,10 @@
+> **Historical audit snapshot (2026-12-11).** This document records the DEB/Madingley parameter audit as it stood at that date. All changes listed below have been applied to `data/species.json` and `SpeciesDef`. Current parameter values live in the shipped data files; this file is kept for provenance only.
+
 # DEB / Madingley parameter audit (2026-12-11)
 
 > Update note (2026-12-16): the per-species literature pass for all 18
-> shipped species is tracked as step 7 in `COMPLETION_PLAN_2026-12-16.md`
-> at the engine root. Values below remain the audited baseline until then.
+> shipped species is tracked in `PLAN.md`. Values below remain the audited
+> baseline.
 
 Audit of `data/species.json` + `SpeciesDef` defaults and the
 `SpeciesDef::deb_derived` scaling formulas against the primary literature.

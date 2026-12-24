@@ -2,6 +2,7 @@
   "name": "example-wasm-pack",
   "version": "1",
   "description": "Example WASM plugin: wasm_raise/wasm_flatten expand inside a fuel-capped sandbox with no host imports.",
+  "signature": "D404AFBC69CAFFDAD09BD7A18508CC5AAFBF97D3",
   "commands": [],
   "dependencies": [],
   "permissions": {

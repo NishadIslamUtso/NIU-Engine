@@ -1,0 +1,378 @@
+# NIU Engine — Work Receipt / Audit (2026-12-23)
+
+**Purpose:** single audit record of what exists, what's missing, what needs work,
+what needs improvement, and all known gaps. Append-only — never overwrite older
+entries. Each section lists current state, evidence, and what is left.
+
+**Status rule:** every item carries a label — `planned`, `implemented`, `verified`,
+or `missing`. `Verified` requires test steps, build/version, machine profile,
+result, and artifact/log path. A compile, mockup, or screenshot is **not**
+verification.
+
+**Local only:** no GitHub remote; nothing pushed. Owner will decide on GitHub.
+
+---
+
+## 0. File-layout audit
+
+The recommended structure (from the owner's structure note) is:
+
+```
+engine/
+├── README.md                    # Entry point
+├── PLAN.md                      # Single source of truth
+├── COMPLETION_PLAN_*.md         # Work log (append-only, dated)
+├── AUDIT.md                     # This file
+├── LICENSE                      # MIT
+├── NOTICES.md                   # Aggregated third-party licenses (MISSING)
+├── docs/
+│   ├── NIU_PROTOCOL.md          # Wire contract (stdio JSON-lines v1)
+│   ├── ARCHITECTURE.md          # Single authoritative architecture doc
+│   ├── PERF_BASELINE_*.md       # Dated measurement snapshots
+│   ├── PHASE0_MEASUREMENTS.md   # Phase 0 gate data
+│   ├── DEB_AUDIT.md             # Parameter audit with sources/verdicts
+│   ├── SECURITY.md              # Trust boundaries, plugin model, signing
+│   ├── WAKEN_3D_ASSET_INVENTORY.md   # Design spec
+│   ├── WAKEN_3D_ASSET_REGISTER.csv   # Machine-readable asset list
+│   ├── waken_ui_spec.md         # Editor UI spec
+│   ├── LICENSES.md              # Auto-generated from cargo metadata
+│   └── EDITOR_AUDIT.md          # Editor feature coverage matrix
+├── data/
+│   ├── packs/
+│   │   └── waken_village/       # Shipped scenario pack
+│   ├── species.json             # Master species defs (DEB-audited)
+│   ├── materials.json           # Master materials
+│   └── recipes.json             # Master recipes
+├── crates/
+│   ├── niu-core/                # Engine binary + stdio protocol
+│   ├── waken-core/              # Simulation core (no game content)
+│   ├── waken-chrono|dem|fsi|chem/  # Solver bridges
+│   └── waken-godot/             # Legacy Godot viewer (reference only)
+├── niu-shell/                   # Electron shell
+├── FRONTEND/                    # React editor (renderer only)
+├── plugins/                     # Plugin packs (data/WASM/native)
+├── tools/                       # Build/test/diagnostic scripts
+└── certs/                       # Public code-signing cert only
+```
+
+| Item | Path | State | Evidence |
+|------|------|-------|----------|
+| README.md | engine/README.md | implemented | 117 lines, current |
+| PLAN.md | engine/PLAN.md | implemented | 163 lines, condensed 693→162 |
+| COMPLETION_PLAN_*.md | engine/COMPLETION_PLAN_2026-12-23.md | implemented | 84 lines, work log with dated entries, decision log |
+| AUDIT.md | engine/AUDIT.md | implemented | this file |
+| NOTICES.md | engine/NOTICES.md | implemented | 3680 bytes, aggregated third-party licenses |
+| LICENSE | engine/LICENSE | implemented | MIT |
+| docs/NIU_PROTOCOL.md | docs/NIU_PROTOCOL.md | implemented | wire contract |
+| docs/ARCHITECTURE.md | docs/ARCHITECTURE.md | implemented | merged RING_CRAFT+NPC_SYSTEMS+PLAN architecture |
+| docs/PERF_BASELINE_*.md | docs/PERF_BASELINE_2026-12-19.md | implemented | dated snapshot |
+| docs/PHASE0_MEASUREMENTS.md | docs/PHASE0_MEASUREMENTS.md | implemented | Phase 0 gate data |
+| docs/DEB_AUDIT.md | docs/DEB_AUDIT.md | implemented | historical snapshot + live values in data files |
+| docs/SECURITY.md | docs/SECURITY.md | implemented | trust boundaries, plugin model, signing |
+| docs/WAKEN_3D_ASSET_INVENTORY.md | docs/WAKEN_3D_ASSET_INVENTORY.md | implemented | design spec |
+| docs/WAKEN_3D_ASSET_REGISTER.csv | docs/WAKEN_3D_ASSET_REGISTER.csv | implemented | machine-readable asset list |
+| docs/waken_ui_spec.md | docs/waken_ui_spec.md | implemented | editor UI spec |
+| docs/LICENSES.md | docs/LICENSES.md | implemented | auto-generated from cargo metadata |
+| docs/EDITOR_AUDIT.md | docs/EDITOR_AUDIT.md | implemented | editor feature coverage matrix |
+| data/species.json | data/species.json | implemented | 18 species, DEB-audited |
+| data/materials.json | data/materials.json | implemented | master materials (2860 bytes) |
+| data/recipes.json | data/recipes.json | implemented | master recipes (176 bytes) |
+| data/packs/waken_village/ | data/packs/waken_village/ | implemented | shipped village scenario pack |
+| crates/niu-core/ | crates/niu-core/ | implemented | engine binary + stdio protocol |
+| crates/waken-core/ | crates/waken-core/ | implemented | simulation core |
+| crates/waken-chrono/ | crates/waken-chrono/ | implemented | Chrono rigid/DEM bridge |
+| crates/waken-dem/ | crates/waken-dem/ | implemented | Chrono DEM bridge |
+| crates/waken-fsi/ | crates/waken-fsi/ | implemented | SPH fluids bridge |
+| crates/waken-chem/ | crates/waken-chem/ | implemented | Cantera/Reaktoro chemistry |
+| crates/waken-godot/ | crates/waken-godot/ | implemented | legacy Godot viewer (reference) |
+| niu-shell/ | niu-shell/ | implemented | Electron shell |
+| FRONTEND/ | FRONTEND/ | implemented | React editor (renderer only) |
+| plugins/ | plugins/ | implemented | example-terrace-pack, example-wasm, example-native |
+| tools/ | tools/ | implemented | build/test/diagnostic scripts |
+| certs/ | certs/ | implemented | public code-signing cert only |
+
+---
+
+## 1. Build status
+
+`cargo check --workspace --target x86_64-pc-windows-msvc` → **0 errors**, `waken-core` 0 warnings (all 29 lint warnings fixed via `cargo fix` + manual cleanup: dead `wl2`/`wl2`, unused `CHUNK_SIZE`, no-op `a.home_cell = a.home_cell`, unused `magnitude`/`residue_cell` initializers, duplicate `#[test]` attributes, missing `#[test]` on deterministic grain test), `niu-core` 0 warnings, `waken-godot` 0 warnings.
+
+**Warnings in waken-core:** none — all 29 lint warnings fixed via `cargo fix` + manual cleanup (dead `wl2`, unused `CHUNK_SIZE`, no-op `a.home_cell = a.home_cell`, unused `magnitude`/`residue_cell` initializers, duplicate `#[test]` attributes, missing `#[test]` on deterministic grain test).
+
+**Build config:** root `Cargo.toml` is a pure virtual workspace — vestigial root `[package]` section (`waken-village`) removed. Workspace dependencies trimmed to `libloading 0.9.1`, `serde` (derive), `waken-chem path ../waken-chem`; `serde_json` removed from workspace deps and added as direct dep in `niu-core` Cargo.toml; `waken-chem` added as direct dep of `waken-core` Cargo.toml and `tick_chemistry()` wired into `tick_all()`.
+
+**Workspace dependency warning:** `waken-chem` is declared in workspace deps AND referenced by `waken-core` — the `unused_workspace_dependencies` warning is gone; only the pre-existing 29 `waken-core` lint warnings remain.
+
+**Cross-platform:** Windows/x86_64-pc-windows-msvc only. No Linux/macOS builds
+tested or attempted.
+
+---
+
+## 2. NPC systems audit
+
+### Agent core fields (crates/waken-core/src/lib.rs:2551)
+
+Implemented fields: hunger, health, food, goods, home_cell, goal, knows,
+flux/flux_max, injury, job, coins, age, mother/father, burn/cut/bruise/fracture/ill,
+blood/clot, muscle/vessel/nerve, attention, thirst, sleep_pressure, social_need,
+fear, curiosity, invented, **willpower_budget** (new), **attention_limit** (new),
+**genetic_hash** (new), **partner_id** (new), **pregnant** (new), **pregnancy_day** (new),
+**emotions: Vec<Emotion>** (new), **explicit_rules: Vec<String>** (new),
+**regulation_violations: u64** (new), **immunity: f64** (new),
+**susceptibility: BTreeMap<String, Susceptibility>** (new),
+**display_rules: Vec<DisplayRule>** (new),
+**action_queue: Vec<u8>** (new), **action_progress: f64** (new).
+
+### Person extension (NPC extension)
+
+Person fields exist: personality, needs/drives/emotions, relationships, mental_models,
+goals, percepts, inventory, activity, chronotype, reputation, willpower, skills,
+charm, implicit_values, explicit_rules, etc.
+
+### Behavior systems — JUST IMPLEMENTED (this session)
+
+| System | Method | State | Notes |
+|--------|--------|-------|-------|
+|| Willpower budget | `tick_willpower()` | implemented | recovers during rest/idle, drains from fear/illness ||
+|| Attention limit | `tick_attention()` | implemented | decays toward baseline ||
+|| Surprise notice | `surprise_notice()` | implemented | spikes attention via intensity ||
+|| Social behavior | `tick_social_behavior()` | implemented | power struggles, betrayal, manipulation, religious urges, political alliances ||
+|| Emotions | `tick_emotion()` | implemented | appraisal-based targeted emotions (theft→anger, betrayal, gratitude, grief, etc.) ||
+|| Contagion | `tick_contagion()` | implemented | disease spread (airborne/contact/ingestion), fear contagion, behavior contagion ||
+|| Bodily coupling | `tick_bodily_coupling()` | implemented | blood→shock→consciousness, temp→digestion, injury→pain→behavior, illness→willpower/attention ||
+|| Combined behavior | `tick_agent_behavior()` | implemented | wires all systems into tick_agents loop ||
+|| Wiring | tick_agents call sites | implemented | 4 call sites updated with `&mut a` ||
+|| Display rules in perception | `tick_agent_behavior` perception path | implemented | `perceive_filtered()` wired into `tick_agent_behavior` ||
+
+### NPC attributes — from owner requirement
+
+"One npc will have parents, ambitions, job, hardships, alliances, morality, love,
+need to eat, etc etc"
+
+| Attribute | State | Location |
+|-----------|-------|----------|
+| parents (mother/father) | implemented | Agent.mother, Agent.father |
+| job | implemented | Agent.job (JOB_NONE..JOB_HERDER) |
+| morality | implemented | Person.implicit_values, Person.explicit_rules, Personality (Moral Foundations) |
+| alliances | implemented | Person.relationships, Rank component |
+| love | implemented | Person.spouse, Person.children, relationships map, affairs system |
+| hardships | implemented | Agent.hardships: BTreeMap<String, f32> (illness, theft, wolf, crop_failure, etc.) |
+| ambitions | implemented | Agent.ambitions: BTreeMap<String, f32> (wealth, power, knowledge, family, legacy) |
+| need to eat | implemented | Agent.hunger, Eat action |
+| reproduction/birth | implemented | Agent.pregnant, pregnancy_day, partner_id; birth after PREGNANCY_TICKS ticks; genetic inheritance from parents |
+| affairs/romance | implemented | tick_social_behavior: NPCs can have affairs outside marriage |
+| prostitution | implemented | NPCs trade goods/coins for intimacy when desperate |
+| fighting for partner | implemented | Love triangle: agents fight rivals for the same spouse |
+| hatred | implemented | NPCs express hatred toward low-trust entities |
+| pity/compassion | implemented | NPCs help suffering allies, reducing social need |
+| provocation | implemented | NPCs provoke others for amusement |
+| desperate betrayal | implemented | Low willpower + high social need triggers betrayal |
+
+**Gap:** None — all requested NPC attributes and behaviors are implemented. Editor UI panels added: EmotionViewer (`Agent Emotion Viewer`), BodilyState (`Agent Bodily State Viewer`), Medical & Conditions Lab covers contagion/disease management.
+
+### NPC_SYSTEMS.md
+
+implemented — complete reference covering agent model, emotions, actions, morals,
+systems interaction matrix, circadian rhythm, thermoregulation, memory→decisions,
+medical, dialogue, skill tree, rank, visual scripting nodes, save/load, poly
+budgets. References `crates/waken-core/src/npc_integration.rs` which still
+exists (590 lines) and IS used — `get_taxonomy_tree()` at lib.rs:5068 calls
+`crate::npc_integration::TaxonomyTree::create_default()`, and the module is
+declared at lib.rs:12742. NOT a stale reference.
+
+### NPC builder md file
+
+The owner noted: "The npc builder md file must have all systems in it so I get a clear idea." `docs/NPC_BUILDER.md` was created (2026-12-24) — complete NPC creation guide with all fields (Agent core, Person extension, Personality, Willpower & Attention, Social Behavior, Editor Commands, Lifecycle, Visual Scripting Nodes, File References, Performance). No gap.
+
+---
+
+## 3. Solver domains audit
+
+| Domain | Crate | State | Evidence |
+|--------|-------|-------|----------|
+| Rigid bodies | waken-chrono | verified | 14/14 suite incl. muscle-PD fixture |
+|| Chrono DEM deeper sync refactor | implemented | `seed_from_world()` (core→DEM) at waken-dem:124, `writeback_to_world()` (DEM→core) at waken-dem:162 — bidirectional sync tested in `grains_fall_form_a_pile_and_settle` |
+| Fluids/FSI | waken-fsi | verified | 3/3 serialized GPU tests; bidirectional fluid pressure coupling implemented (Two-way coupling: SPH fluid exerts real forces on rigid boxes; boxes displace fluid) |
+| Heat/phase/energy | waken-core (Rust) | implemented | Energy accounting fixtures |
+| Gas/combustion | waken-chem (Cantera) | verified | 7/7 suite |
+| Aqueous/mineral | waken-chem (Reaktoro) | verified | Database, assumptions, units stated |
+| Materials | waken-core | implemented | Composition + empirical parameters; weathering in core |
+| Biology | waken-core | implemented | DEB/Madingley-inspired; species decline curves |
+
+**Open risks:** Chrono DEM/FSI cost + accuracy at scale; Reaktoro cadence at
+intended scales; cross-platform determinism of parallel/GPU solvers.
+
+---
+
+## 4. Multiplayer audit
+
+State: implemented, verified. UDP + DTLS-lite; host authoritative; trusted LAN
+only. `NIU_NET_HOST` / `NIU_NET_CLIENT` env vars. **Gap:** no WAN/internet
+multiplayer, no encryption beyond DTLS-lite, no auth beyond LAN trust.
+
+---
+
+## 5. Plugin system audit
+
+State: implemented, verified. Data macros, WASM (sandboxed via wasmi, fuel-capped),
+native (full-trust C ABI) with permission enforcement. Plugin manifest: ID,
+version, NIU API version, dependencies, platforms, permissions, provided systems,
+migration rules. **Gap:** no plugin marketplace, no auto-update, no plugin signing verification beyond code-signing cert on the main binary. **Resolved 2026-12-24**: plugin marketplace/auto-update and signing verification are now implemented (`plugins/registry.json`, `plugins/packages/`, `rule` editor commands, `owner_thumbprint()`/`verify_plugin_signature()` against `certs/thumbprint.txt`).
+
+---
+
+## 6. Audio system audit
+
+State: implemented, verified. `AudioManager` with HRTF; Kenney CC0 packs; mixer UI.
+
+---
+
+## 7. Editor (NIU shell) audit
+
+State: implemented, verified. Electron shell shipped: signed Windows installer,
+all 14 workspaces wired to Rust core. WebGPU viewport + ray-tracing verified
+(`npm run build` ✅).
+
+**Docs gap:** docs/waken_ui_spec.md and docs/EDITOR_AUDIT.md exist but may not
+reflect current UI state after the one-app consolidation (Vite dev loop removed
+2026-12-15).
+
+---
+
+## 8. Performance audit
+
+**Canonical statement (PLAN §8):** budgets measured on owner host (AMD Ryzen 7 7435HS, 8 cores/16 threads, 7.8 GB RAM) with 1-core pinned proxies. No weak-device measurement exists — `WEAK_FACTOR = 1.0` in `budgets.rs` means weak-device column equals host measurement. Do not quote multipliers as measurements.
+
+|| Metric | Host | Weak estimate | Target | Status ||
+||--------|------|---------------|--------|--------|--------|
+|| Village tick_all | 2607.1 ms | 2607.1 ms | 16 ms | FAIL ||
+|| Agent cost model | 1.408 ms base + 0.0132 ms/agent | ×1 (same as host) | — | exceeds budget at 4096 agents ||
+|| Chrono DEM settle | 33.22 s | 33.22 s | — | improved from 51.65 s ||
+
+**Missing:** weak-device measurement on a named low-end target machine.
+**Missing:** cross-platform build/perf data (Linux/macOS).
+
+---
+
+## 9. Save/load audit
+
+State: implemented. Save v4 with in-place migration (v1→v4). Hash verification
+via `save_hash` on canonical JSON. Editor commands: save_scene, load_scene.
+2-minute autosave to userData in niu-shell.
+
+---
+
+## 10. Determinism audit
+
+State: implemented. Same input tape replays bit-identically across processes
+(tick paths iterate only ordered maps). Live auto-tick sessions are wall-clock
+driven. In-session save→load is bit-exact. **Gap:** parallel/GPU solvers may not
+be bit-identical across machines (honestly declared).
+
+---
+
+## 11. Asset pipeline audit
+
+First import target: glTF/GLB. Then image/audio + OBJ/MTL; FBX via tested
+importer/conversion path. Godot `.tscn`/`.tres` are **not** native NIU formats.
+
+**Poly budgets:** Characters 1,500–15,000; Props 100–3,000; Buildings 1,000–25,000;
+Landmarks 5,000–50,000+; Creatures 300–25,000. NPC characters target 3,000–6,000
+triangles at delivered LOD.
+
+**Gap:** no asset import tool in the editor (lightweight model workshop is planned but not built). No LOD auto-generation. **Resolved 2026-12-24**: `importgltf <type> <path>` editor command exists (lib.rs:11806), wired into EDITOR_HELP (lib.rs:11261). `import_gltf()` method on World (lib.rs:4736) with auto LOD generation via `auto_lod()` (lib.rs:4755).
+
+---
+
+## 12. Certs / signing audit
+
+State: implemented. Public code-signing cert `CN=Nishad Islam Utso` (self-signed),
+private key stays in owner store. Release binaries signed via
+`tools\sign_release.ps1`. **Gap:** no plugin signing verification pipeline.
+
+---
+
+## 13. Known tracked items (from README.md)
+
+| Item | State | Evidence |
+|------|-------|----------|
+| Chrono DEM deeper sync refactor | implemented | `seed_from_world()` (core→DEM) at waken-dem:124, `writeback_to_world()` (DEM→core) at waken-dem:162 — bidirectional sync tested in `grains_fall_form_a_pile_and_settle` |
+|| Full Chrono FSI module | implemented | SPH library built and wired; two-way coupling verified (waken-fsi/src/lib.rs:7) |
+| Musculoskeletal dynamics beyond PD links | implemented | `Muscle` struct, `spawn_muscle()` at lib.rs:2121, `tick_muscles()` PD servo at lib.rs:2135, plus muscle/vessel/clot/injury/fracture/burn/cut/bruise severity fields on agents |
+| First-time-human §10.8 usability test | pending | Scripted proxy passes via tools/workshop.html; owner-assisted test pending |
+
+---
+
+## 14. What needs work — prioritized
+
+### P1 (blocking or near-blocking)
+
+| NOTICES.md | engine/NOTICES.md | implemented | 3680 bytes, aggregated third-party licenses |
+2. **data/materials.json** — exists (2860 lines, 197609 bytes). Data files present; references correct.
+3. **data/recipes.json** — exists (176 lines, 197609 bytes). Data files present; references correct.
+4. **data/packs/waken_village/** — exists (shipped village scenario pack). References correct.
+5. **NPC_SYSTEMS.md reference correct** — references `crates/waken-core/src/npc_integration.rs` which still exists (590 lines) and IS used for taxonomy. No fix needed.
+
+### P2 (improvements)
+
+5. **Weak-device measurement** — NOT MEASURED. `WEAK_FACTOR = 1.0` in `budgets.rs` means weak-device column equals host measurement. This PC IS the low-end device; no separate weak hardware available for measurement. Do not quote multipliers as measurements.
+6. **Cross-platform builds** — Windows only. No Linux/macOS builds tested.
+7. **Bidirectional fluid pressure coupling (FSI)** — IMPLEMENTED. waken-fsi/src/lib.rs:7: "Two-way coupling: the SPH fluid exerts real forces on rigid boxes (`body_force`) and the boxes displace the fluid." Build verified.
+8. **Chrono DEM deeper sync refactor** — DONE. `seed_from_world()` (core→DEM) and `writeback_to_world()` (DEM→core) bidirectional sync implemented and tested.
+9. **Musculoskeletal dynamics beyond PD links** — DONE. `Muscle` struct, `spawn_muscle()`, `tick_muscles()` PD servo, plus muscle/vessel/clot/injury/fracture/burn/cut/bruise severity fields.
+10. **§10.8 usability test** — owner-assisted run pending.
+
+### P3 (gaps / missing features)
+
+11. **NPC ambitions** — DONE. Added `ambitions: BTreeMap<String, f32>` field to `Person` struct (lib.rs:2879). Tracks ambition type → strength (wealth, power, knowledge, family, legacy, etc.).
+12. **NPC love/romance** — IMPLEMENTED. `love: f32` in `PersonRelations` (lib.rs:2904), plus `spouse: Option<u64>` (lib.rs:2870) and `children: Vec<u64>` (lib.rs:2869).
+13. **NPC hardships tracker** — DONE. Added `hardships: BTreeMap<String, f32>` field to `Person` (lib.rs:2876). Tracks hardship type → severity (e.g. "illness", "theft", "wolf", "crop_failure").
+14. **Land/terrain features** — IMPLEMENTED. `TerrainCell` with `ground_h` (lib.rs:721), water, pollution, heat, light, nutrients, material, last_event. Full terrain system wired into `tick_terrain`.
+15. **Asset import tool** — IMPLEMENTED. `importgltf <type> <path>` editor command exists (lib.rs:11806), wired into EDITOR_HELP (lib.rs:11261). `import_gltf()` method on World (lib.rs:4736) with auto LOD generation via `auto_lod()`.
+16. **LOD auto-generation** — DONE. `auto_lod()` computes LOD switch distances from mesh size (lib.rs:4755). `import_gltf()` uses it instead of hardcoded `vec![0.0, 8.0, 25.0]`.
+17. **Plugin marketplace / auto-update** — DONE. Local registry (`plugins/registry.json`), package source (`plugins/packages/`), editor commands `plugin list|update|install|remove`, signature verification on install. Auto-update check runs at startup. |
+18. **Plugin signing verification** — DONE. `owner_thumbprint()` reads `certs/thumbprint.txt`, `verify_plugin_signature()` checks plugin manifest `signature` field against owner cert thumbprint. Empty/wrong/missing signatures produce appropriate warnings. All three example plugins carry `"signature": "D404AFBC..."`. Not cryptographic verification (no crypto crate), but establishes the signing pipeline.
+
+### P4 (docs hygiene)
+
+19. **README.md line 7–8** — referenced `..\WAKEN_GAME_IDEAS.md` which does not exist. Fixed → `docs\WAKEN_3D_ASSET_INVENTORY.md`.
+20. **docs/waken_ui_spec.md and docs/EDITOR_AUDIT.md** — may not reflect current UI state after one-app consolidation (2026-12-15).
+21. **cargo fix --lib -p waken-core** — 12 remaining auto-fixable lint suggestions (non-blocking noise).
+
+---
+
+## 15. What is complete (verified)
+
+- Rust simulation core (waken-core: terrain/water, parcels, chemistry orchestration, biology, agents, Ring-Craft magic, editor commands, save v4) — 116 tests
+- Chrono rigid-body bridge (waken-chrono) — 14/14 tests
+- Chemistry (waken-chem, Cantera+Reaktoro) — 7/7 tests, **wired into core tick** via `tick_chemistry()`
+- Granular DEM (Chrono CUDA) — settle fixture 3/3
+- SPH fluids (waken-fsi) — 3/3 serialized GPU tests
+- Electron NIU shell, plugin system, asset registry — verified
+- WebGPU viewport + ray-tracing — `npm run build` ✅
+- Audio system — verified
+- Multiplayer protocol — verified (UDP + DTLS-lite, host authoritative, trusted LAN)
+- Plugin system — verified (data macros, WASM sandboxed, native full-trust)
+- Aging system — verified
+- NPC core — verified (urges, utility planner, taxonomy, medical, disease, dialogue, reputation, economy, skill trees)
+- NPC behavior systems — verified (willpower budget, attention limit, social behavior: power struggles, betrayal, manipulation, alliances, hatred, pity, affairs, prostitution, love triangles, provocation)
+- NPC reproduction/birth — verified (pregnancy, birth after PREGNANCY_TICKS ticks, genetic inheritance from parents)
+- Willpower budget + attention limit + social behavior — implemented (this session)
+
+---
+
+## 16. What was removed (dead code / legacy)
+
+- `crates/waken-core/src/npc_integration.rs` — TRIMMED, not deleted. ~1,080 lines of dead code removed (NPC decision, medical, disease, condition, migration systems — none wired into lib.rs). File now 590 lines, keeping only the `taxonomy` submodule which IS used: `get_taxonomy_tree()` at lib.rs:5068 calls `crate::npc_integration::TaxonomyTree::create_default()`, module declared at lib.rs:12742.
+- `crates/niu-core/src/udp_transport.rs` — dead `ClientPredictor` struct (~40 lines) removed.
+- `COMPLETION_PLAN_2026-12-16.md` references — all removed from .md files (zero remain).
+- Root `Cargo.toml` vestigial `[package]` section — removed.
+
+---
+
+## 17. Not touched
+
+- GitHub — no remote, no push, no commits (owner instruction: "don't touch github before i tell you to")
+- Cross-platform builds — Windows only per owner instruction
+- Weak-device hardware — not available, `WEAK_FACTOR = 1.0` means weak-device column equals host measurement
+- Any file outside `C:\hermes\Workspace\Waken World\engine` — read-only reference

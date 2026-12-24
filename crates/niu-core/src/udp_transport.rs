@@ -9,7 +9,7 @@ use std::net::{SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
-use waken_core::{EntityId, World};
+use waken_core::World;
 
 /// Maximum UDP packet size (safe for most networks)
 pub const MAX_PACKET_SIZE: usize = 1400;
@@ -147,6 +147,7 @@ pub struct EntitySnapshot {
 
 /// UDP Transport configuration
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct UdpConfig {
     pub bind_addr: SocketAddr,
     pub max_clients: usize,
@@ -197,6 +198,7 @@ struct UdpClient {
 
 /// Reliable message queue entry
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 struct ReliableMessage {
     sequence: u64,
     message: UdpMessage,
@@ -206,6 +208,7 @@ struct ReliableMessage {
 }
 
 /// UDP Transport for multiplayer
+#[allow(dead_code)]
 pub struct UdpTransport {
     socket: Arc<UdpSocket>,
     config: UdpConfig,
@@ -255,6 +258,7 @@ impl UdpTransport {
     }
     
     /// Set the world reference for snapshot generation
+    #[allow(dead_code)]
     pub fn set_world(&self, world: World) {
         *self.world.lock().unwrap() = Some(world);
     }
@@ -449,6 +453,7 @@ impl UdpTransport {
     }
     
     /// Stop the transport
+    #[allow(dead_code)]
     pub fn stop(&self) {
         *self.running.lock().unwrap() = false;
     }
@@ -465,7 +470,7 @@ impl UdpTransport {
         send_tx: &Arc<Mutex<Sender<(SocketAddr, Vec<u8>)>>>,
     ) {
         match msg {
-            UdpMessage::Join { client_id, token, protocol_version } => {
+            UdpMessage::Join { client_id, .. } => {
                 // Handle new client connection
                 let mut clients_guard = clients.lock().unwrap();
                 if clients_guard.len() >= config.max_clients {
@@ -595,7 +600,7 @@ impl UdpTransport {
                     Self::queue_reliable(client.addr, pong, reliable_queues, client_id);
                 }
             }
-            UdpMessage::Pong { client_id, sequence, send_time, recv_time: _ } => {
+            UdpMessage::Pong { client_id, send_time, .. } => {
                 let mut clients_guard = clients.lock().unwrap();
                 if let Some(client) = clients_guard.get_mut(&client_id) {
                     let now = std::time::SystemTime::now()
@@ -643,14 +648,14 @@ impl UdpTransport {
     
     /// Queue a message for reliable delivery
     fn queue_reliable(
-        addr: SocketAddr,
+        _addr: SocketAddr,
         msg: UdpMessage,
         reliable_queues: &Arc<Mutex<std::collections::HashMap<u64, Vec<ReliableMessage>>>>,
         client_id: u64,
     ) {
         if client_id == 0 {
             // For unauthenticated messages, send directly
-            if let Ok(data) = serde_json::to_vec(&msg) {
+            if let Ok(_data) = serde_json::to_vec(&msg) {
                 // Would send directly here in real implementation
             }
             return;
@@ -681,8 +686,8 @@ impl UdpTransport {
         server_tick: u64,
         world: &World,
         clients: &Arc<Mutex<HashMap<u64, UdpClient>>>,
-        reliable_queues: &Arc<Mutex<HashMap<u64, Vec<ReliableMessage>>>>,
-        config: &UdpConfig,
+        _reliable_queues: &Arc<Mutex<HashMap<u64, Vec<ReliableMessage>>>>,
+        _config: &UdpConfig,
         send_tx: &Arc<Mutex<Sender<(SocketAddr, Vec<u8>)>>>,
     ) {
         // Generate entity snapshots using the engine's own method
@@ -726,8 +731,8 @@ impl UdpTransport {
     /// Process reliable message retransmissions
     fn process_reliable_messages(
         reliable_queues: &Arc<Mutex<HashMap<u64, Vec<ReliableMessage>>>>,
-        config: &UdpConfig,
-        send_tx: &Arc<Mutex<Sender<(SocketAddr, Vec<u8>)>>>,
+        _config: &UdpConfig,
+        _send_tx: &Arc<Mutex<Sender<(SocketAddr, Vec<u8>)>>>,
     ) {
         let mut queues = reliable_queues.lock().unwrap();
         for (_client_id, queue) in queues.iter_mut() {
@@ -764,47 +769,5 @@ impl UdpTransport {
     /// Get connected client count
     pub fn client_count(&self) -> usize {
         self.clients.lock().unwrap().len()
-    }
-}
-
-/// Client-side prediction and reconciliation
-pub struct ClientPredictor {
-    local_tick: u64,
-    pending_inputs: Vec<(u64, PlayerInput)>, // (tick, input)
-    server_state: Option<Vec<EntitySnapshot>>,
-    last_server_tick: u64,
-}
-
-impl ClientPredictor {
-    pub fn new() -> Self {
-        Self {
-            local_tick: 0,
-            pending_inputs: Vec::new(),
-            server_state: None,
-            last_server_tick: 0,
-        }
-    }
-    
-    /// Apply local input and predict next state
-    pub fn predict(&mut self, input: &PlayerInput) -> PlayerInput {
-        self.pending_inputs.push((self.local_tick, input.clone()));
-        self.local_tick += 1;
-        input.clone()
-    }
-    
-    /// Reconcile with server state
-    pub fn reconcile(&mut self, server_snapshot: Vec<EntitySnapshot>, server_tick: u64) {
-        self.server_state = Some(server_snapshot);
-        self.last_server_tick = server_tick;
-        
-        // Remove acknowledged inputs
-        self.pending_inputs.retain(|(tick, _)| *tick > server_tick);
-        
-        // Re-simulate from server state with remaining inputs
-        // (In real implementation, would re-run physics simulation)
-    }
-    
-    pub fn local_tick(&self) -> u64 {
-        self.local_tick
     }
 }

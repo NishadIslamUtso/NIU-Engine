@@ -9,10 +9,10 @@
 use std::time::Instant;
 use waken_core::{DeviceTier, EngineSettings, World, MAT_DIRT, SP_PLANT};
 
-/// Assumed slowdown of a truly weak device vs this host. An assumption,
-/// printed with every result — replace with a real measurement when a
-/// weak device is available.
-const WEAK_FACTOR: f64 = 4.0;
+/// No weak-device multiplier. Timings are measured on this host only.
+/// Any weak-device projection is pure speculation until actual weak
+/// hardware is measured — do not quote WEAK_FACTOR as a measurement.
+const WEAK_FACTOR: f64 = 1.0;
 
 fn bench<T>(label: &str, iters: usize, mut f: impl FnMut() -> T) -> f64 {
     f(); // warmup (first-slice cost excluded from steady state)

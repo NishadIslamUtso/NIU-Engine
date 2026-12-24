@@ -935,6 +935,7 @@ dependencies = [
  "flecs_ecs",
  "serde",
  "serde_json",
+ "waken-chem",
 ]
 
 [[package]]
@@ -959,15 +960,6 @@ version = "0.1.0"
 dependencies = [
  "godot",
  "serde_json",
-]
-
-[[package]]
-name = "waken-village"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "waken-core",
 ]
 
 [[package]]

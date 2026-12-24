@@ -2,6 +2,7 @@
   "name": "example-terrace-pack",
   "version": "1",
   "description": "Example data plugin: convenience terrain commands built from core editor commands. A project extends the engine from data alone — no core edits, no native code.",
+  "signature": "D404AFBC69CAFFDAD09BD7A18508CC5AAFBF97D3",
   "commands": [
     { "name": "flatten3", "expand": "flatten {args}" },
     { "name": "pond", "expand": "pour {args}" },

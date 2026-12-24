@@ -1,0 +1,41 @@
+{
+  "name": "niu-engine-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "NIU Engine editor renderer for Electron. Rendering/editor chrome only - all simulation and world authority is Rust (see FRONTEND_FIXES.md).",
+  "scripts": {
+    "dev": "vite --port=3000 --host=127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --port=3000",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource/lato": "^5.0.0",
+    "@fontsource/red-hat-text": "^5.0.0",
+    "@fontsource/spline-sans-mono": "^5.0.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/three": "^0.187.0",
+    "fflate": "^0.8.4",
+    "lucide-react": "^0.546.0",
+    "material-symbols": "*",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1",
+    "three": "^0.187.0",
+    "three-gpu-pathtracer": "^0.0.31",
+    "three-mesh-bvh": "^0.10.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "autoprefixer": "^10.4.21",
+    "esbuild": "^0.28.2",
+    "tailwindcss": "^4.3.3",
+    "tsx": "^4.21.0",
+    "typescript": "^7.0.2",
+    "vite": "^7.3.8"
+  }
+}

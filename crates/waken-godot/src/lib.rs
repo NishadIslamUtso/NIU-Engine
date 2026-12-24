@@ -20,7 +20,6 @@ use std::time::Duration;
 struct WakenBridge {
     base: Base<Node3D>,
     tick: i64,
-    elapsed: f64,
     parcel_ids: std::collections::HashSet<i64>,
     fetch_slot: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     fetch_busy: bool,
@@ -35,7 +34,6 @@ impl INode3D for WakenBridge {
         Self {
             base,
             tick: -1,
-            elapsed: 0.0,
             parcel_ids: std::collections::HashSet::new(),
             fetch_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
             fetch_busy: false,
@@ -230,7 +228,7 @@ impl WakenBridge {
             Some(m) => m,
             None => return -2,
         };
-        let mut mat = Gd::<StandardMaterial3D>::default();
+        let mat = Gd::<StandardMaterial3D>::default();
         let mut mat_base = mat.clone().upcast::<BaseMaterial3D>();
         mat_base.set_flag(godot::classes::base_material_3d::Flags::ALBEDO_FROM_VERTEX_COLOR, true);
         mat_base.set_cull_mode(godot::classes::base_material_3d::CullMode::DISABLED);
@@ -311,7 +309,7 @@ impl WakenBridge {
             let mat_norm = Gd::<StandardMaterial3D>::default();
             let mut mn_base = mat_norm.clone().upcast::<BaseMaterial3D>();
             mn_base.set_albedo(Color { r: 0.55, g: 0.42, b: 0.30, a: 1.0 });
-            let mut mat_hot = Gd::<StandardMaterial3D>::default();
+            let mat_hot = Gd::<StandardMaterial3D>::default();
             let mut mh_base = mat_hot.clone().upcast::<BaseMaterial3D>();
             mh_base.set_albedo(Color { r: 0.95, g: 0.40, b: 0.10, a: 1.0 });
             let mut base = self.base_mut();

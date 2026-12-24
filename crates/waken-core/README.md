@@ -22,8 +22,7 @@ agents under one deterministic, bit-exact save/load contract.
 - **Editor API:** `apply_editor_command` — one text line = one validated
   command (terrain, placement, agents, casts, tick, save/load). Undo/redo
   transactions currently cover terrain and parcel place/move/delete/dig;
-  full undo coverage is tracked in the engine-root
-  `COMPLETION_PLAN_2026-12-16.md` step 2.
+  full undo coverage is tracked in `PLAN.md`.
 - **Licences:** see `NOTICES.md` at the engine root (Flecs, Chrono,
   Cantera, Reaktoro, three.js, Sculta external tool).
 

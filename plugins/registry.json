@@ -1,0 +1,51 @@
+{
+  "registry_version": 1,
+  "generated": "2026-12-24",
+  "plugins": [
+    {
+      "name": "example-terrace-pack",
+      "version": "1",
+      "description": "Example data plugin: convenience terrain commands built from core editor commands.",
+      "package": "example-terrace-pack.zip",
+      "checksum": "",
+      "signature": "D404AFBC69CAFFDAD09BD7A18508CC5AAFBF97D3",
+      "permissions": {
+        "filesystem": false,
+        "network": false,
+        "native_code": false,
+        "plugin_management": false,
+        "engine_api": false
+      }
+    },
+    {
+      "name": "example-wasm-pack",
+      "version": "1",
+      "description": "Example WASM plugin: sandboxed fuel-capped expansion commands.",
+      "package": "example-wasm-pack.zip",
+      "checksum": "",
+      "signature": "D404AFBC69CAFFDAD09BD7A18508CC5AAFBF97D3",
+      "permissions": {
+        "filesystem": false,
+        "network": false,
+        "native_code": false,
+        "plugin_management": false,
+        "engine_api": true
+      }
+    },
+    {
+      "name": "example-native-pack",
+      "version": "1",
+      "description": "Example native plugin: full-trust native expansion commands.",
+      "package": "example-native-pack.zip",
+      "checksum": "",
+      "signature": "D404AFBC69CAFFDAD09BD7A18508CC5AAFBF97D3",
+      "permissions": {
+        "filesystem": true,
+        "network": false,
+        "native_code": true,
+        "plugin_management": false,
+        "engine_api": true
+      }
+    }
+  ]
+}

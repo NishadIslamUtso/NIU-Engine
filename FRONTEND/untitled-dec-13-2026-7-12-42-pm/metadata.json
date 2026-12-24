@@ -1,0 +1,6 @@
+{
+  "name": "NIU Engine",
+  "description": "Single-window 3D scene editor, real-time physics, skeletal PD-muscle rigging, shader graph, particle simulation, and procedural voxel assembly workbench.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

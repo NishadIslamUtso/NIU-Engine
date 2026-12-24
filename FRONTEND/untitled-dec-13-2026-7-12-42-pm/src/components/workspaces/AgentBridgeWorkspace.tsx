@@ -1,0 +1,286 @@
+import React, { useState } from 'react';
+import { useNiuEngine } from '../../state/useNiuEngine';
+import { SubLabNav } from './SubLabNav';
+
+// Command templates are built inside the component from the live
+// selection (see AgentBridgeWorkspace) so they target real core entities.
+
+export const AgentBridgeWorkspace: React.FC = () => {
+  const {
+    executeCliCommand,
+    agentProposals,
+    applyAgentProposal,
+    rejectAgentProposal,
+    applyBatchMacro,
+    bridgeStatus,
+    probeLocalBridge,
+    pullBridgeSnapshot,
+    deterministicHash,
+    world,
+    undoStack,
+    notify,
+  } = useNiuEngine();
+
+  const selectedEntityId =
+    world.selectedId && world.selectedId !== 'root_main'
+      ? world.selectedId
+      : (world.entities[0]?.id ?? '<entity-id>');
+  const QUICK_COMMANDS = [
+    'apply_editor_command spawn_entity kind=barrel name=buoy_prop_03 x=0.5 z=0.5',
+    `apply_editor_command set_exposure id=${selectedEntityId} years=8.5 sunUv=0.8 hydration=0.6 saltMolKg=0.68`,
+    'apply_editor_command expand_terrain dir=east cells=10',
+    'apply_editor_command step_sim ticks=10',
+  ];
+
+  const [cliInput, setCliInput] = useState(QUICK_COMMANDS[0]);
+  const [cliResults, setCliResults] = useState<Array<{ cmd: string; ok: boolean; out: string }>>([
+    {
+      cmd: 'status --bridge',
+      ok: true,
+      out: 'AI Agent & Automation Bridge ready. All editor commands record Undo/Redo transactions.',
+    },
+  ]);
+
+  const runCli = () => {
+    const res = executeCliCommand(cliInput);
+    setCliResults((prev) => [{ cmd: cliInput, ok: res.ok, out: res.output }, ...prev.slice(0, 24)]);
+  };
+
+  return (
+    <div className="flex h-full w-full min-h-0 flex-col bg-surface-dim select-none">
+      <SubLabNav />
+      {/* Top Toolbar */}
+      <div className="h-8 bg-surface-container-low border-b border-outline-variant px-gutter-md flex items-center justify-between gap-gutter-sm shrink-0">
+        <div className="flex items-center gap-gutter-xs min-w-0">
+          <span className="material-symbols-outlined text-[15px] text-primary">smart_toy</span>
+          <span className="font-title text-title-sm text-on-surface truncate">
+            AI Agent &amp; Automation Bridge (apply_editor_command · MCP / Live Bridge)
+          </span>
+          <span
+            className={`font-mono text-mono-sm shrink-0 ${
+              bridgeStatus.mode === 'Embedded Core' ? 'text-success' : 'text-tertiary'
+            }`}
+          >
+            [{bridgeStatus.mode}]
+          </span>
+        </div>
+
+        <div className="flex items-center gap-gutter-xs shrink-0">
+          <span className="hidden lg:inline font-mono text-mono-sm text-on-surface-variant mr-gutter-xs">
+            Hash: <strong className="text-on-surface">{deterministicHash}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => probeLocalBridge()}
+            className="whitespace-nowrap px-gutter-sm py-0.5 rounded-xs bg-surface-container border border-outline-variant hover:border-primary text-on-surface font-label text-label-sm"
+          >
+            Connect Rust Bridge
+          </button>
+          <button
+            type="button"
+            onClick={() => pullBridgeSnapshot()}
+            className="whitespace-nowrap px-gutter-sm py-0.5 rounded-xs bg-surface-container border border-outline-variant hover:border-primary text-on-surface font-label text-label-sm"
+          >
+            Pull Snapshot
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const ctx = {
+                selectedId: world.selectedId,
+                activeChunk: world.activeChunk,
+                terrainSizeM: [world.terrain.width, world.terrain.depth],
+                entities: world.entities.map((e) => ({
+                  id: e.id,
+                  name: e.name,
+                  pos: e.position,
+                  material: e.material,
+                  condition: e.condition,
+                })),
+              };
+              navigator.clipboard?.writeText(JSON.stringify(ctx, null, 2)).catch(() => {});
+              notify('Copied compact AI-agent world context JSON', 'success');
+            }}
+            className="whitespace-nowrap px-gutter-sm py-0.5 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110"
+          >
+            Copy World Context JSON
+          </button>
+        </div>
+      </div>
+
+      {/* 3-Column Godot Grid */}
+      <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-3 bg-surface-container-lowest">
+        {/* Column 1: CLI / MCP Executor */}
+        <section className="flex flex-col min-h-0 border-r border-outline-variant bg-surface-container-low">
+          <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface">
+            Direct CLI / MCP Command Executor
+          </div>
+          <div className="p-gutter-sm flex flex-col gap-gutter-sm flex-1 min-h-0">
+            <div className="flex gap-gutter-xs">
+              <input
+                value={cliInput}
+                onChange={(e) => setCliInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') runCli();
+                }}
+                className="min-w-0 flex-1 bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={runCli}
+                className="px-gutter-sm py-gutter-xs rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110"
+              >
+                Execute
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <span className="font-label text-label-sm text-on-surface-variant">
+                Command Templates
+              </span>
+              {QUICK_COMMANDS.map((cmd, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setCliInput(cmd)}
+                  className="truncate bg-surface-container border border-outline-variant hover:border-primary rounded-xs px-gutter-xs py-1 text-left font-mono text-[10.5px] text-primary"
+                >
+                  {cmd}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex-1 overflow-y-auto bg-surface-container-lowest border border-outline-variant rounded-xs p-gutter-sm font-mono text-mono-sm flex flex-col gap-gutter-xs">
+              {cliResults.map((r, i) => (
+                <div key={i} className="border-b border-outline-variant/50 pb-1">
+                  <div className="text-on-surface-variant">&gt; {r.cmd}</div>
+                  <div className={r.ok ? 'text-success' : 'text-error'}>{r.out}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Column 2: Scene-Diff Proposals */}
+        <section className="flex flex-col min-h-0 border-r border-outline-variant bg-surface-container-lowest">
+          <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface">
+            Agent Scene-Diff Proposals (Approve / Reject)
+          </div>
+          <div className="flex-1 overflow-y-auto p-gutter-sm flex flex-col gap-gutter-sm">
+            {agentProposals.map((prop) => (
+              <div
+                key={prop.id}
+                className="bg-surface-container border border-outline-variant rounded-xs p-gutter-sm flex flex-col gap-gutter-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-title text-title-sm text-on-surface">{prop.agentName}</span>
+                  <span
+                    className={`font-mono text-mono-sm uppercase ${
+                      prop.status === 'applied'
+                        ? 'text-success'
+                        : prop.status === 'rejected'
+                          ? 'text-error'
+                          : 'text-tertiary'
+                    }`}
+                  >
+                    {prop.status}
+                  </span>
+                </div>
+                <p className="font-body text-body-sm text-on-surface-variant">{prop.summary}</p>
+                <div className="flex flex-col gap-1">
+                  {prop.ops.map((op) => (
+                    <div
+                      key={op.id}
+                      className="bg-surface-container-lowest border border-outline-variant rounded-xs p-gutter-xs font-mono text-[10.5px]"
+                    >
+                      <div className="text-on-surface">{op.description}</div>
+                      <div className="text-primary">{op.cliCommand}</div>
+                    </div>
+                  ))}
+                </div>
+                {prop.status === 'pending' && (
+                  <div className="flex gap-gutter-xs pt-1">
+                    <button
+                      type="button"
+                      onClick={() => applyAgentProposal(prop.id)}
+                      className="flex-1 py-gutter-xs rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110"
+                    >
+                      Approve &amp; Commit Undoable Diff
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => rejectAgentProposal(prop.id)}
+                      className="px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-high border border-outline-variant hover:border-error text-error font-label text-label-sm"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Column 3: Batch Macros & CLI Undo Stream */}
+        <section className="flex flex-col min-h-0 bg-surface-container-low">
+          <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface">
+            Zero-Repetition Batch Macros
+          </div>
+          <div className="p-gutter-sm flex flex-col gap-gutter-xs border-b border-outline-variant">
+            <button
+              type="button"
+              onClick={() => applyBatchMacro('moss_timber')}
+              className="w-full bg-surface-container border border-outline-variant hover:border-primary rounded-xs p-gutter-xs text-left"
+            >
+              <div className="font-label text-label-md text-on-surface">
+                Colonize All Timber with CoastalMoss
+              </div>
+              <div className="font-body text-body-sm text-on-surface-variant">
+                Applies Organism:CoastalMoss (26%) to WoodPlanks &amp; PineWood entities.
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => applyBatchMacro('salt_expose_all')}
+              className="w-full bg-surface-container border border-outline-variant hover:border-primary rounded-xs p-gutter-xs text-left"
+            >
+              <div className="font-label text-label-md text-on-surface">
+                Advance Coastal Aging +2.0 Years (All Entities)
+              </div>
+              <div className="font-body text-body-sm text-on-surface-variant">
+                Syncs ambient salinity and recomputes MPa toughness across the scene.
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => applyBatchMacro('ground_all_props')}
+              className="w-full bg-surface-container border border-outline-variant hover:border-primary rounded-xs p-gutter-xs text-left"
+            >
+              <div className="font-label text-label-md text-on-surface">
+                Snap-Ground All Entities to Sculpted Terrain
+              </div>
+              <div className="font-body text-body-sm text-on-surface-variant">
+                Samples bilinear heightfield Y at every entity&apos;s (X, Z) coordinate.
+              </div>
+            </button>
+          </div>
+
+          <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface flex items-center justify-between">
+            <span>Recorded CLI Undo Stream</span>
+            <span className="font-mono text-mono-sm text-primary">{undoStack.length}</span>
+          </div>
+          <div className="flex-1 overflow-y-auto p-gutter-sm flex flex-col gap-1 font-mono text-[10.5px]">
+            {[...undoStack].reverse().map((tx) => (
+              <div
+                key={tx.id}
+                className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-1 text-primary"
+              >
+                {tx.cliCommand}
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+};

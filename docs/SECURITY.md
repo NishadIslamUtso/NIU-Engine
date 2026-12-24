@@ -12,7 +12,7 @@ internet-facing use.
   (`--net-host=<port|host:port>`, shell env `NIU_NET_HOST`) also listens on
   TCP and serves the same protocol to `NIU_NET_CLIENT` instances; the host
   world is authoritative. There is **no authentication yet** (join
-  password planned, see `COMPLETION_PLAN_2026-12-16.md` step 6): anyone who
+  password planned, see `PLAN.md` §8 open risks): anyone who
   can reach the port can send core commands, so host mode is trusted-LAN
   only. Never port-forward it to the internet.
 - **Renderer**: sandboxed (`contextIsolation: true`, `nodeIntegration:

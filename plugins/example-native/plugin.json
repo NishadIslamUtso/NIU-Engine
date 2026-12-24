@@ -2,6 +2,7 @@
   "name": "example-native-pack",
   "version": "1",
   "description": "Example native plugin: native_flatten/native_raise via the niu_expand C ABI. Native code runs with full trust — load only your own.",
+  "signature": "D404AFBC69CAFFDAD09BD7A18508CC5AAFBF97D3",
   "commands": [],
   "dependencies": [],
   "permissions": {

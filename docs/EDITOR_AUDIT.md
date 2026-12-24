@@ -1,8 +1,10 @@
+> **Historical audit snapshot (2026-12-14).** This document records the editor audit vs Unity 6 / Godot 4 / Unreal 5 as it stood at that date. All B1-B10 fixes listed below have been applied; preview screens have been rewired to real core systems. Current editor state is described in `PLAN.md` §6 and §2; this file is kept for provenance only.
+
 # NIU Editor audit vs Unity 6 / Godot 4 / Unreal 5 (2026-12-14)
 
 > Status 2026-12-16: historical audit snapshot. The B1-B10 broken list and
 > preview-screen items below were fixed in later passes (see PLAN.md dated
-> log). Current gaps are tracked in `COMPLETION_PLAN_2026-12-16.md`. Do not
+> log). Current status is tracked in `PLAN.md` §2 and §6. Do not
 > treat this file as current state.
 
 Method: every screen/option inventoried from frontend code and classified

@@ -1,0 +1,828 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { CHUNK_SIZE_M } from '../../data/initialWorld';
+import { useNiuEngine, computeEntityExposure } from '../../state/useNiuEngine';
+import { PlacementMode } from '../../types/niu';
+
+type RightTab = 'inspector' | 'node' | 'history' | 'niu';
+
+// Property presets storage
+const PRESETS_KEY = 'niu.inspector.presets.v1';
+interface InspectorPreset {
+  name: string;
+  properties: Record<string, unknown>;
+  componentType?: string;
+}
+
+function loadPresets(): InspectorPreset[] {
+  try {
+    const raw = localStorage.getItem(PRESETS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function savePresets(presets: InspectorPreset[]) {
+  try {
+    localStorage.setItem(PRESETS_KEY, JSON.stringify(presets));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+const AVAILABLE_COMPONENTS = [
+  'RigidBody',
+  'Buoyancy',
+  'Organism:Moss',
+  'Combustible',
+  'PointLight',
+];
+
+export const RightDock: React.FC = () => {
+  const {
+    world,
+    selectedEntity,
+    selectedIds,
+    activeChunkTelemetry,
+    runtimeMetrics,
+    updateEntity,
+    applyMaterialExposure,
+    addEntityComponent,
+    removeEntityComponent,
+    removeEntityColonization,
+    materialSpecs,
+    undoStack,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
+    virtualFiles,
+    selectedFileId,
+    inspectFileInDock,
+    setInspectFileInDock,
+    updateVirtualFileContent,
+    setActiveChunk,
+    displayFlags,
+    toggleDisplayFlag,
+    setShowWorkshopModal,
+    settings,
+    simTick,
+    simTimeSec,
+    setActiveWorkspace,
+  } = useNiuEngine();
+
+  const [tab, setTab] = useState<RightTab>('inspector');
+  const [showCompPop, setShowCompPop] = useState(false);
+
+  // Search/filter (Step 18a)
+  const [inspectorFilter, setInspectorFilter] = useState('');
+
+  // Presets (Step 18c)
+  const [presets, setPresets] = useState<InspectorPreset[]>(() => loadPresets());
+  const [showPresetModal, setShowPresetModal] = useState(false);
+  const [newPresetName, setNewPresetName] = useState('');
+
+  // Context menu (Step 18e)
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; property: string } | null>(null);
+
+  // Editable material & aging drafts
+  const [matDraft, setMatDraft] = useState('WoodPlanks');
+  const [yearsDraft, setYearsDraft] = useState(0);
+  const [uvDraft, setUvDraft] = useState(0.7);
+  const [hydDraft, setHydDraft] = useState(0.5);
+  const [saltDraft, setSaltDraft] = useState(0.58);
+
+  // Inline JSON Schema Editor state
+  const selectedFile = useMemo(
+    () => virtualFiles.find((f) => f.id === selectedFileId) ?? null,
+    [virtualFiles, selectedFileId]
+  );
+  const [fileDraft, setFileDraft] = useState('');
+  const [fileError, setFileError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (selectedEntity) {
+      setMatDraft(selectedEntity.material);
+      setYearsDraft(selectedEntity.years);
+      setUvDraft(selectedEntity.sunUv);
+      setHydDraft(selectedEntity.hydration);
+      setSaltDraft(selectedEntity.saltMolKg);
+    }
+  }, [
+    selectedEntity?.id,
+    selectedEntity?.material,
+    selectedEntity?.years,
+    selectedEntity?.sunUv,
+    selectedEntity?.hydration,
+    selectedEntity?.saltMolKg,
+  ]);
+
+  useEffect(() => {
+    if (selectedFile) {
+      setFileDraft(selectedFile.content);
+      setFileError(null);
+    }
+  }, [selectedFile?.id, selectedFile?.content]);
+
+  const exposurePreview = useMemo(() => {
+    if (!selectedEntity) return null;
+    return computeEntityExposure(
+      {
+        ...selectedEntity,
+        material: matDraft,
+        years: yearsDraft,
+        sunUv: uvDraft,
+        hydration: hydDraft,
+        saltMolKg: saltDraft,
+      },
+      materialSpecs
+    );
+  }, [selectedEntity, matDraft, yearsDraft, uvDraft, hydDraft, saltDraft, materialSpecs]);
+
+  // Dynamic fixed 10m chunks covering terrain bounds
+  const chunkGridMeta = useMemo(() => {
+    const t = world.terrain;
+    const minCx = Math.floor(t.originX / CHUNK_SIZE_M);
+    const maxCx = Math.ceil((t.originX + t.width) / CHUNK_SIZE_M) - 1;
+    const minCz = Math.floor(t.originZ / CHUNK_SIZE_M);
+    const maxCz = Math.ceil((t.originZ + t.depth) / CHUNK_SIZE_M) - 1;
+    const coords: Array<[number, number]> = [];
+    for (let cz = minCz; cz <= maxCz; cz++) {
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        coords.push([cx, cz]);
+      }
+    }
+    return coords;
+  }, [world.terrain]);
+
+  const handleVectorEdit = (
+    field: 'position' | 'rotation' | 'scale',
+    axisIdx: 0 | 1 | 2,
+    rawVal: string
+  ) => {
+    if (selectedIds.length === 0) return;
+    const num = Number(rawVal);
+    if (Number.isNaN(num)) return;
+
+    // Get the reference entity (first selected) for the vector value
+    const refEntity = world.entities.find((e) => e.id === selectedIds[0]);
+    if (!refEntity) return;
+    const nextVec = [...refEntity[field]] as [number, number, number];
+    nextVec[axisIdx] = num;
+
+    // Core transform keys are pos=/rot=/scale= (audit B2: position=/
+    // rotation= were refused by the core on every keystroke).
+    const coreKey = field === 'position' ? 'pos' : field === 'rotation' ? 'rot' : 'scale';
+
+    // Apply to all selected entities (multi-edit)
+    selectedIds.forEach((eid) => {
+      const ent = world.entities.find((e) => e.id === eid);
+      if (!ent) return;
+      const entVec = [...ent[field]] as [number, number, number];
+      entVec[axisIdx] = num;
+      updateEntity(
+        eid,
+        { [field]: entVec },
+        `Set ${ent.name} ${field}`,
+        `apply_editor_command transform id=${eid} ${coreKey}=${entVec.join(',')}`
+      );
+    });
+  };
+
+  return (
+    <aside className="flex h-full min-h-0 min-w-0 select-none flex-col overflow-hidden border-l border-outline-variant bg-surface-container-low">
+      {/* Right Dock Tab Bar */}
+      <div
+        role="tablist"
+        aria-label="Right dock"
+        className="flex items-center border-b border-outline-variant bg-surface-container-lowest"
+      >
+        {(
+          [
+            ['inspector', 'Inspector'],
+            ['node', 'Node'],
+            ['history', 'History'],
+            ['niu', 'NIU'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={tab === id}
+            type="button"
+            onClick={() => setTab(id)}
+            className={`border-t-2 px-gutter-sm py-gutter-xs font-label text-label-sm ${
+              tab === id
+                ? 'border-r border-outline-variant border-t-primary bg-surface-container-low px-gutter-md text-primary'
+                : 'border-t-transparent text-on-surface-variant hover:text-on-surface'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* INSPECTOR: INLINE JSON SCHEMA EDITOR */}
+      {tab === 'inspector' && inspectFileInDock && selectedFile && (
+        <div className="flex flex-1 flex-col gap-gutter-sm overflow-hidden p-gutter-sm">
+          <div className="flex items-center justify-between border-b border-outline-variant pb-gutter-xs">
+            <div className="min-w-0">
+              <div className="truncate font-headline text-headline-sm text-primary">
+                {selectedFile.name}
+              </div>
+              <div className="truncate font-mono text-mono-sm text-on-surface-variant">
+                {selectedFile.path}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setInspectFileInDock(false)}
+              className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-gutter-2xs font-label text-label-sm text-on-surface hover:border-primary"
+            >
+              Entity
+            </button>
+          </div>
+
+          <textarea
+            value={fileDraft}
+            onChange={(e) => {
+              setFileDraft(e.target.value);
+              setFileError(null);
+            }}
+            spellCheck={false}
+            className="flex-1 resize-none rounded-xs border border-outline-variant bg-surface-container-lowest p-gutter-sm font-mono text-mono-sm leading-relaxed text-on-surface focus:border-primary focus:outline-none"
+          />
+
+          {fileError && (
+            <div className="rounded-xs border border-error/60 bg-error-container px-gutter-xs py-gutter-2xs font-mono text-mono-sm text-on-error-container">
+              Schema Error: {fileError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-gutter-xs">
+            <button
+              type="button"
+              onClick={() => {
+                const res = updateVirtualFileContent(selectedFile.id, fileDraft);
+                if (!res.ok) setFileError(res.error || 'Validation failed');
+                else setFileError(null);
+              }}
+              className="rounded-xs bg-primary-container py-gutter-xs font-label text-label-sm text-on-primary-container"
+            >
+              Validate &amp; Apply
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFileDraft(selectedFile.content);
+                setFileError(null);
+              }}
+              className="rounded-xs border border-outline-variant bg-surface-container-high py-gutter-xs font-label text-label-sm text-on-surface"
+            >
+              Revert
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* INSPECTOR: EDGE-TO-EDGE GODOT ENTITY INSPECTOR */}
+      {tab === 'inspector' && (!inspectFileInDock || !selectedFile) && selectedEntity && (
+        <div className="flex flex-1 flex-col overflow-y-auto">
+          {/* Entity Name Header */}
+          <div className="flex items-center justify-between gap-gutter-xs border-b border-outline-variant bg-surface-container p-gutter-sm">
+            <input
+              type="text"
+              aria-label="Entity Name"
+              value={selectedEntity.name}
+              onChange={(e) =>
+                updateEntity(selectedEntity.id, { name: e.target.value }, `Rename ${selectedEntity.name}`)
+              }
+              className="min-w-0 flex-1 rounded-xs border border-transparent bg-transparent px-1 py-0.5 font-headline text-headline-sm text-on-surface hover:border-outline-variant focus:border-primary focus:bg-surface-container-lowest focus:outline-none"
+            />
+            <div className="flex shrink-0 items-center gap-1">
+              {selectedIds.length > 1 && (
+                <span className="rounded-xs bg-secondary-container px-1 py-0.5 font-mono text-[10px] text-on-secondary-container">
+                  {selectedIds.length} sel
+                </span>
+              )}
+              <span className="font-mono text-mono-sm text-primary">
+                {selectedEntity.id}
+              </span>
+            </div>
+          </div>
+
+          {/* Identity */}
+          <div className="border-b border-outline-variant bg-surface-container-high px-gutter-sm py-gutter-xs font-title text-title-sm text-on-surface flex items-center justify-between gap-gutter-xs">
+            <span>Identity</span>
+            <div className="flex items-center gap-gutter-xs">
+              <input
+                type="text"
+                placeholder="Filter properties…"
+                value={inspectorFilter}
+                onChange={(e) => setInspectorFilter(e.target.value)}
+                className="w-40 rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-mono text-mono-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPresetModal(true)}
+                className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary"
+              >
+                Presets
+              </button>
+            </div>
+          </div>
+          <div className="flex flex-col gap-gutter-xs border-b border-outline-variant p-gutter-sm">
+            {(() => {
+              const properties = [
+                { label: 'Asset ID', value: selectedEntity.assetId, type: 'text' as const },
+                { label: 'Source (glTF)', value: selectedEntity.sourcePath, type: 'text' as const },
+                { 
+                  label: 'Mass (kg)', 
+                  value: selectedEntity.massKg, 
+                  type: 'number' as const,
+                  onChange: (val: number) => selectedIds.forEach(eid => 
+                    updateEntity(eid, { massKg: Math.max(0, val) }, `Set mass`, `apply_editor_command set_mass id=${eid} mass=${val}`)
+                  )
+                },
+              ];
+              return properties
+                .filter((p) => p.label.toLowerCase().includes(inspectorFilter.toLowerCase()))
+                .map((p, idx) => (
+                  <div key={idx} className="grid grid-cols-[88px_1fr] items-center gap-gutter-xs">
+                    <span className="font-body text-body-sm text-on-surface-variant">{p.label}</span>
+                    {p.type === 'text' ? (
+                      <span className="truncate font-mono text-mono-sm text-on-surface">{p.value as string}</span>
+                    ) : (
+                      <input
+                        type="number"
+                        value={p.value as number}
+                        onChange={(e) => p.onChange(Number(e.target.value))}
+                        className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-mono text-mono-sm text-on-surface tabular-nums focus:border-primary focus:outline-none"
+                      />
+                    )}
+                  </div>
+                ));
+            })()}
+          </div>
+
+          {/* Transform (SI Units) */}
+          <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container-high px-gutter-sm py-gutter-xs">
+            <span className="font-title text-title-sm text-on-surface">Transform</span>
+            <div className="flex items-center gap-gutter-xs">
+              <span className="font-mono text-mono-sm text-on-surface-variant">SI (m / deg)</span>
+              {selectedIds.length > 1 && (
+                <span className="rounded-xs bg-secondary-container px-1 py-0.5 font-mono text-[10px] text-on-secondary-container">
+                  {selectedIds.length} entities
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-col gap-gutter-xs border-b border-outline-variant p-gutter-sm">
+            {(
+              [
+                ['Position', 'position'],
+                ['Rotation', 'rotation'],
+                ['Scale', 'scale'],
+              ] as const
+            ).map(([label, field]) => (
+              <div key={field} className="grid grid-cols-[64px_1fr] items-center gap-gutter-xs">
+                <span className="font-body text-body-sm text-on-surface-variant">{label}</span>
+                <div className="grid grid-cols-3 gap-gutter-2xs">
+                  {(
+                    [
+                      [0, 'border-l-axis-x'],
+                      [1, 'border-l-axis-y'],
+                      [2, 'border-l-axis-z'],
+                    ] as const
+                  ).map(([idx, borderCls]) => (
+                    <input
+                      key={idx}
+                      type="number"
+                      step={field === 'rotation' ? 1 : 0.1}
+                      value={selectedEntity[field][idx]}
+                      onChange={(e) => handleVectorEdit(field, idx, e.target.value)}
+                      className={`min-w-0 rounded-xs border border-outline-variant border-l-2 ${borderCls} bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-mono text-mono-sm text-on-surface tabular-nums focus:border-primary focus:outline-none`}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Material & Aging */}
+          <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container-high px-gutter-sm py-gutter-xs">
+            <span className="font-title text-title-sm text-on-surface">Material &amp; Aging</span>
+            <span className="font-mono text-mono-sm text-success">{selectedEntity.provenance}</span>
+          </div>
+          <div className="flex flex-col gap-gutter-xs border-b border-outline-variant p-gutter-sm">
+            <div className="grid grid-cols-[88px_1fr] items-center gap-gutter-xs">
+              <span className="font-body text-body-sm text-on-surface-variant">Material</span>
+              <select
+                value={matDraft}
+                onChange={(e) => setMatDraft(e.target.value)}
+                className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-0.5 font-mono text-mono-sm text-on-surface"
+              >
+                {materialSpecs.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <span className="font-body text-body-sm text-on-surface-variant">Condition</span>
+              <span className="font-mono text-mono-sm text-on-surface tabular-nums">
+                {exposurePreview?.conditionPct ?? selectedEntity.condition}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={exposurePreview?.conditionPct ?? selectedEntity.condition}
+              onChange={(e) => {
+                const targetCond = Number(e.target.value);
+                const derivedYears = Number(((100 - targetCond) / 7).toFixed(1));
+                setYearsDraft(derivedYears);
+              }}
+              className="w-full"
+            />
+
+            <div className="grid grid-cols-3 gap-gutter-2xs font-mono text-mono-sm">
+              <label className="flex flex-col gap-0.5 text-on-surface-variant">
+                Years
+                <input
+                  type="number"
+                  step={0.1}
+                  min={0}
+                  value={yearsDraft}
+                  onChange={(e) => setYearsDraft(Number(e.target.value))}
+                  className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-0.5 text-on-surface tabular-nums"
+                />
+              </label>
+              <label className="flex flex-col gap-0.5 text-on-surface-variant">
+                Sun/UV
+                <input
+                  type="number"
+                  step={0.05}
+                  min={0}
+                  max={1}
+                  value={uvDraft}
+                  onChange={(e) => setUvDraft(Number(e.target.value))}
+                  className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-0.5 text-on-surface tabular-nums"
+                />
+              </label>
+              <label className="flex flex-col gap-0.5 text-on-surface-variant">
+                Hydration
+                <input
+                  type="number"
+                  step={0.05}
+                  min={0}
+                  max={1}
+                  value={hydDraft}
+                  onChange={(e) => setHydDraft(Number(e.target.value))}
+                  className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-0.5 text-on-surface tabular-nums"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-[88px_1fr] items-center gap-gutter-xs font-mono text-mono-sm">
+              <span className="font-body text-body-sm text-on-surface-variant">
+                Salt ({saltDraft.toFixed(2)})
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={1.2}
+                step={0.02}
+                value={saltDraft}
+                onChange={(e) => setSaltDraft(Number(e.target.value))}
+                className="w-full"
+              />
+            </div>
+
+            <div className="grid grid-cols-[88px_1fr] items-center gap-gutter-xs">
+              <span className="font-body text-body-sm text-on-surface-variant">Toughness</span>
+              <span className="font-mono text-mono-sm text-on-surface-variant">
+                {exposurePreview?.toughnessMpa ?? '0.69'} MPa (Derived)
+              </span>
+            </div>
+
+            <div className="grid grid-cols-[88px_1fr] items-center gap-gutter-xs">
+              <span className="font-body text-body-sm text-on-surface-variant">Colonization</span>
+              <span className="truncate font-mono text-mono-sm text-success">
+                {selectedEntity.colonization
+                  ? `${selectedEntity.colonization.organism} ${selectedEntity.colonization.percent}%`
+                  : 'None (Clean Surface)'}
+              </span>
+            </div>
+
+            {exposurePreview && (
+              <div className="flex flex-col gap-0.5 rounded-xs border border-outline-variant bg-surface-container-lowest p-gutter-xs font-mono text-[11px] text-on-surface-variant">
+                <div className="flex items-center justify-between text-on-surface">
+                  <span>Exposure Causes (NIU Log)</span>
+                  {selectedEntity.colonization && (
+                    <button
+                      type="button"
+                      onClick={() => removeEntityColonization(selectedEntity.id)}
+                      className="text-error hover:underline"
+                    >
+                      Clear Bio
+                    </button>
+                  )}
+                </div>
+                {exposurePreview.causes.slice(0, 3).map((c, idx) => (
+                  <span
+                    key={idx}
+                    className={
+                      c.severity === 'warn'
+                        ? 'text-tertiary'
+                        : c.severity === 'good'
+                          ? 'text-success'
+                          : 'text-on-surface-variant'
+                    }
+                  >
+                    · {c.label}: {c.effect}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-gutter-xs pt-gutter-2xs">
+              <button
+                type="button"
+                onClick={() =>
+                  applyMaterialExposure(
+                    selectedEntity.id,
+                    matDraft,
+                    yearsDraft,
+                    uvDraft,
+                    hydDraft,
+                    saltDraft
+                  )
+                }
+                className="rounded-xs bg-primary-container py-gutter-xs font-label text-label-sm text-on-primary-container hover:bg-primary hover:text-on-primary"
+              >
+                Apply Override
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setYearsDraft(0);
+                  setSaltDraft(0);
+                  setHydDraft(0.25);
+                  applyMaterialExposure(selectedEntity.id, matDraft, 0, uvDraft, 0.25, 0);
+                }}
+                className="rounded-xs border border-outline-variant bg-surface-container-high py-gutter-xs font-label text-label-sm text-on-surface hover:border-primary"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+
+          {/* Modular Components */}
+          <div className="relative flex items-center justify-between border-b border-outline-variant bg-surface-container-high px-gutter-sm py-gutter-xs">
+            <span className="font-title text-title-sm text-on-surface">Components</span>
+            <div className="flex items-center gap-gutter-xs">
+              <button
+                type="button"
+                onClick={() => setActiveWorkspace('items')}
+                className="font-mono text-[11px] text-on-surface-variant hover:text-primary"
+              >
+                Item View
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCompPop((v) => !v)}
+                className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-mono text-[11px] text-primary hover:border-primary"
+              >
+                + Add
+              </button>
+            </div>
+            {showCompPop && (
+              <div className="absolute right-2 top-full z-30 mt-0.5 flex w-44 flex-col rounded-xs border border-primary/60 bg-surface-container-high py-1 font-mono text-[11px]">
+                {AVAILABLE_COMPONENTS.map((comp) => (
+                  <button
+                    key={comp}
+                    type="button"
+                    onClick={() => {
+                      addEntityComponent(selectedEntity.id, comp);
+                      setShowCompPop(false);
+                    }}
+                    className="px-2 py-1 text-left text-on-surface hover:bg-secondary-container"
+                  >
+                    + {comp}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1 border-b border-outline-variant p-gutter-sm font-mono text-[11px]">
+            {selectedEntity.components.map((comp) => (
+              <span
+                key={comp}
+                className="inline-flex items-center gap-1 rounded-xs border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 text-on-surface"
+              >
+                {comp}
+                <button
+                  type="button"
+                  onClick={() => removeEntityComponent(selectedEntity.id, comp)}
+                  className="text-on-surface-variant hover:text-error"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+
+          {/* Placement */}
+          <div className="border-b border-outline-variant bg-surface-container-high px-gutter-sm py-gutter-xs font-title text-title-sm text-on-surface">
+            Placement
+          </div>
+          <div className="grid grid-cols-3 gap-gutter-2xs p-gutter-sm">
+            {(['Fixed', 'Free', 'Snap'] as PlacementMode[]).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() =>
+                  updateEntity(selectedEntity.id, { placement: mode }, `Set placement ${mode}`)
+                }
+                className={`rounded-xs py-gutter-2xs font-label text-label-sm ${
+                  selectedEntity.placement === mode
+                    ? 'bg-secondary-container text-on-secondary-container'
+                    : 'bg-surface-container-high text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* NODE TAB */}
+      {tab === 'node' && selectedEntity && (
+        <div className="flex flex-1 flex-col gap-gutter-sm p-gutter-sm font-mono text-mono-sm">
+          <div className="flex flex-col gap-gutter-xs rounded-xs border border-outline-variant bg-surface-container p-gutter-sm">
+            <span className="text-on-surface">Groups: {selectedEntity.groups.join(', ')}</span>
+            <span className="text-on-surface-variant">
+              Signals: condition_changed(f32), colonized(id)
+            </span>
+            <span className="text-primary">
+              Collision Proxy: BoxCollider ({selectedEntity.nodeType})
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowWorkshopModal(true)}
+            className="rounded-xs border border-outline-variant bg-surface-container-high py-gutter-xs font-label text-label-sm text-on-surface hover:border-primary"
+          >
+            Inspect glTF &amp; Proxies
+          </button>
+        </div>
+      )}
+
+      {/* HISTORY TAB */}
+      {tab === 'history' && (
+        <div className="flex flex-1 flex-col gap-gutter-xs overflow-y-auto p-gutter-sm font-mono text-mono-sm">
+          <div className="flex items-center justify-between border-b border-outline-variant pb-gutter-2xs text-on-surface-variant">
+            <span>Transactions (Cap: {settings.undoCap})</span>
+            <span>{undoStack.length}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-gutter-xs">
+            <button
+              type="button"
+              disabled={!canUndo}
+              onClick={undo}
+              className="rounded-xs border border-outline-variant bg-surface-container-high py-gutter-2xs text-on-surface hover:border-primary disabled:opacity-40"
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              disabled={!canRedo}
+              onClick={redo}
+              className="rounded-xs border border-outline-variant bg-surface-container-high py-gutter-2xs text-on-surface hover:border-primary disabled:opacity-40"
+            >
+              Redo
+            </button>
+          </div>
+          <div className="flex flex-col gap-gutter-2xs">
+            {undoStack.length === 0 ? (
+              <div className="py-4 text-center text-on-surface-variant">
+                No transactions yet. Edit transforms or terrain to record history.
+              </div>
+            ) : (
+              [...undoStack].reverse().map((tx, idx) => (
+                <div
+                  key={tx.id}
+                  className={`px-gutter-xs py-gutter-2xs ${
+                    idx === 0
+                      ? 'bg-secondary-container text-on-secondary-container'
+                      : 'bg-surface-container-high text-on-surface-variant'
+                  }`}
+                >
+                  <div>{tx.label}</div>
+                  <div className="truncate text-[10px] opacity-80">{tx.cliCommand}</div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* NIU CHUNK INSPECTOR TAB */}
+      {tab === 'niu' && (
+        <div className="flex flex-1 flex-col gap-gutter-xs overflow-y-auto p-gutter-sm font-mono text-mono-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-on-surface-variant">Active Chunk (Click to Select)</span>
+            <button
+              type="button"
+              onClick={() => setActiveChunk(0, 0)}
+              className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 text-[11px] text-on-surface hover:border-primary"
+            >
+              Reset
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1">
+            {chunkGridMeta.map(([cx, cz]) => {
+              const isActive = cx === world.activeChunk[0] && cz === world.activeChunk[1];
+              return (
+                <button
+                  key={`${cx}_${cz}`}
+                  type="button"
+                  onClick={() => setActiveChunk(cx, cz)}
+                  className={`rounded-xs border px-2 py-1 ${
+                    isActive
+                      ? 'border-primary bg-primary-container text-on-primary-container'
+                      : 'border-outline-variant bg-surface-container text-on-surface-variant hover:border-primary'
+                  }`}
+                >
+                  ({cx},{cz})
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-3 gap-1 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setActiveChunk(0, 0)}
+              className="truncate rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-1 text-on-surface-variant hover:border-primary"
+            >
+              Coastal Spit
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveChunk(1, -1)}
+              className="truncate rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-1 text-on-surface-variant hover:border-primary"
+            >
+              Timber Ridge
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveChunk(-1, 1)}
+              className="truncate rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-1 text-on-surface-variant hover:border-primary"
+            >
+              Shallow Cove
+            </button>
+          </div>
+
+          <div className="flex flex-col gap-gutter-2xs rounded-xs border border-outline-variant bg-surface-container p-gutter-sm">
+            <div className="text-on-surface">
+              Detail: Full Cell Grid (1m) · Chunk ({world.activeChunk[0]}, {world.activeChunk[1]}) ·{' '}
+              {activeChunkTelemetry.cellCount} cells
+            </div>
+            <div className="text-primary">
+              Dom: {activeChunkTelemetry.dominantMaterial} · Avg H:{' '}
+              {activeChunkTelemetry.avgHeightM.toFixed(2)}m · Moisture:{' '}
+              {activeChunkTelemetry.avgMoisture.toFixed(2)}
+            </div>
+            <div className="text-on-surface-variant">
+              Heat: {activeChunkTelemetry.avgHeat.toFixed(2)} · Pollution:{' '}
+              {activeChunkTelemetry.avgPollution.toFixed(2)} · Salt: {settings.ambientSaltMolKg}{' '}
+              mol/kg
+            </div>
+            <div className="text-on-surface-variant">
+              Entities: {activeChunkTelemetry.entityCount} ({activeChunkTelemetry.entityMassKg.toFixed(1)}{' '}
+              kg) · Tick {simTick} ({simTimeSec.toFixed(1)}s)
+            </div>
+            <div className="text-success">
+              Conservation Delta: {runtimeMetrics.conservationDeltaKg.toFixed(6)} kg
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => toggleDisplayFlag('proxies')}
+            className="rounded-xs border border-outline-variant bg-surface-container-high py-gutter-xs font-label text-label-sm text-on-surface hover:border-primary"
+          >
+            Proxies: {displayFlags.proxies ? 'Enabled (Surroundings Proxied)' : 'Hidden'}
+          </button>
+        </div>
+      )}
+    </aside>
+  );
+};

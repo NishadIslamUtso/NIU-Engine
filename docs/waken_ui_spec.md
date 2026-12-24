@@ -2,9 +2,9 @@
 
 > Status 2026-12-16: historical brief. The implemented editor UI differs in
 > places (Layout Editor, fullscreen, unified top bar, split view). Current
-> work is tracked in `COMPLETION_PLAN_2026-12-16.md` at the engine root.
+> status is tracked in `PLAN.md` §2 and §6.
 > Note: this file is a byte-identical duplicate of root `UI_SPEC.md`;
-> dedupe is recorded in the completion plan audit table.
+> dedupe is recorded in `PLAN.md`.
 
 Goal: rebuild the editor UI + viewport of the Waken game engine to the
 quality of the reference screenshots: a **bright low-poly clay village

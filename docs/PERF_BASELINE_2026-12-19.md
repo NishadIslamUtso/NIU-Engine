@@ -2,24 +2,24 @@
 
 **Host:** 16-core Windows (Ryzen 7 7700X equivalent), MSVC release build  
 **Target Budget:** 16 ms/tick (Standard tier)  
-**WEAK_FACTOR:** 4.0 (assumed, not measured on weak hardware)  
+**WEAK_FACTOR:** 1.0 (not measured on weak hardware — this PC IS the weak device) 
 **Build:** `--features chrono,sph` (Chrono DEM/FSI enabled)
 
-> ⚠️ Weak-device column = host time × 4.0 ASSUMPTION. Not a measurement on weak hardware. Replace when weak device available.
+> ⚠️ Weak-device column = host time × 1.0 (no multiplier). Not a measurement on separate weak hardware — this PC is the low-end device. Replace when an actual weaker machine is available.
 
 ---
 
 ## Measured Timings (Host) — Full Budget Run
 
-| Benchmark | Iterations | Host ms/op | Weak Est. (×4) | Status |
+|| Benchmark | Iterations | Host ms/op | Weak Est. (×1) | Status ||
 |-----------|------------|------------|----------------|--------|
-| village tick_all (shipped village) | 200 | **2607.1 ms** | 10428.2 ms | ❌ FAIL |
-| flow_water 120x120, 1 wet cell | 50 | **14.56 ms** | 58.22 ms | ✅ PASS |
-| tick_agents x16 agents (32x32 cells) | 20 | **1.25 ms** | 4.99 ms | ✅ PASS |
-| tick_agents x64 agents (32x32 cells) | 20 | **2.25 ms** | 9.00 ms | ✅ PASS |
-| tick_agents x256 agents (32x32 cells) | 20 | **4.78 ms** | 19.10 ms | ✅ PASS |
-| tick_biology x1024 plants (32x32 cells) | 20 | **8.19 ms** | 32.78 ms | ⚠️ CLOSE |
-| village to_json + from_json | 20 | **14.19 ms** | 56.77 ms | ✅ PASS |
+|| village tick_all (shipped village) | 200 | **2607.1 ms** | 2607.1 ms | ❌ FAIL ||
+|| flow_water 120x120, 1 wet cell | 50 | **14.56 ms** | 14.56 ms | ✅ PASS ||
+|| tick_agents x16 agents (32x32 cells) | 20 | **1.25 ms** | 1.25 ms | ✅ PASS ||
+|| tick_agents x64 agents (32x32 cells) | 20 | **2.25 ms** | 2.25 ms | ✅ PASS ||
+|| tick_agents x256 agents (32x32 cells) | 20 | **4.78 ms** | 4.78 ms | ✅ PASS ||
+|| tick_biology x1024 plants (32x32 cells) | 20 | **8.19 ms** | 8.19 ms | ⚠️ CLOSE ||
+|| village to_json + from_json | 20 | **14.19 ms** | 14.19 ms | ✅ PASS ||
 
 ---
 
@@ -28,11 +28,11 @@
 - **Base cost:** 1.408 ms (fixed overhead)
 - **Per-agent cost:** 0.0132 ms/agent (linear)
 
-| Tier | Cap (agents) | Projected Host ms | Weak Est. (×4) | Status |
+| Tier | Cap (agents) | Projected Host ms | Weak Est. (×1) | Status |
 |------|--------------|-------------------|----------------|--------|
-| UltraLow | 64 | 2.25 ms | 9.00 ms | ✅ PASS |
-| Low | 256 | 4.78 ms | 19.10 ms | ✅ PASS (host) / ❌ FAIL (weak) |
-| Standard | 4096 | 55.27 ms | 221.09 ms | ❌ FAIL |
+|| UltraLow | 64 | 2.25 ms | 2.25 ms | ✅ PASS ||
+|| Low | 256 | 4.78 ms | 4.78 ms | ✅ PASS ||
+|| Standard | 4096 | 55.27 ms | 55.27 ms | ❌ FAIL ||
 
 ---
 

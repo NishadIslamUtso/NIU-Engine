@@ -5,6 +5,24 @@ startup (sorted by folder name; later packs win command-name collisions).
 No core rebuild needed for data packs. The core also accepts
 `NIU_PLUGINS_DIR` to point at a different root (used by tests).
 
+## Plugin marketplace / auto-update (local-only, no network)
+
+The engine includes a local plugin marketplace system. Plugin packages live
+in `plugins/packages/<name>/` and the catalog is `plugins/registry.json`.
+There is no network access — packages are copied locally from `packages/`.
+
+Editor commands (via stdio IPC or the editor UI):
+
+| Command | Description |
+|---------|-------------|
+| `plugin list` | List installed plugins with versions, and check registry for updates |
+| `plugin update` | Check registry and install any available updates |
+| `plugin install <name>` | Install a plugin from the registry (package must exist in `plugins/packages/`) |
+| `plugin remove <name>` | Remove an installed plugin (example plugins are protected) |
+
+At startup, niu-core automatically checks the registry and prints a notice
+if updates are available (run `plugin update` to apply them).
+
 ## Manifest kinds
 
 ```json
@@ -73,3 +91,45 @@ Copy-Item target\wasm32-unknown-unknown\release\niu_example_wasm_plugin.wasm plu
 
 Verified end-to-end by `crates/niu-core/tests/stdio_protocol.rs`
 (`data_plugins_expand_commands`, `code_plugins_wasm_and_native_expand`).
+
+## Plugin registry (`plugins/registry.json`)
+
+The registry lists available plugins with their versions, checksums,
+signatures, and required permissions. Example:
+
+```json
+{
+  "registry_version": 1,
+  "plugins": [
+    {
+      "name": "example-terrace-pack",
+      "version": "1",
+      "description": "Example data plugin: convenience terrain commands.",
+      "package": "example-terrace-pack.zip",
+      "checksum": "",
+      "signature": "D404AFBC69CAFFDAD09BD7A18508CC5AAFBF97D3",
+      "permissions": { "filesystem": false, "network": false, "native_code": false, "plugin_management": false, "engine_api": false }
+    }
+  ]
+}
+```
+
+The `signature` field should match the owner's cert thumbprint
+(`certs/thumbprint.txt`). Plugins with mismatched or missing signatures
+produce warnings at load time.
+
+## Plugin package structure (`plugins/packages/<name>/`)
+
+To make a plugin available for installation via the marketplace, place its
+files in `plugins/packages/<name>/`:
+
+```
+plugins/packages/<name>/
+├── plugin.json          # manifest (must include "signature")
+├── plugin.wasm          # (for WASM plugins)
+├── plugin.dll           # (for native plugins)
+└── ...other files...
+```
+
+Then `plugin install <name>` will copy it from `packages/` to `plugins/`
+and verify its signature against the owner's cert.

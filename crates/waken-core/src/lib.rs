@@ -12,6 +12,8 @@ use std::hash::{Hash, Hasher};
 use flecs_ecs::prelude::*;
 use flecs_ecs::core::World as FlecsWorld;
 
+use waken_chem;
+
 // ---------- IDs ----------
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
 pub struct EntityId(pub u64);
@@ -2197,7 +2199,7 @@ pub fn generate_character(seed: u64, age: f64) -> CharacterDef {
     let mut r = Rng::new(seed.wrapping_mul(0x9E3779B97F4A7C15).wrapping_add(0x2545F4914F6CDD1D));
     fn mix(r: &mut Rng, base: f64, spread: f64) -> f64 { (base + (r.next_f64() - 0.5) * spread).clamp(0.05, 0.95) }
     let adult_h = 1.45 + r.next_f64() * 0.45;
-    let child_scale = if age < 0.0 { 1.0 } else { (0.45 + 0.55 * (age / ADULT_AGE).min(1.0)) };
+    let child_scale = if age < 0.0 { 1.0 } else { 0.45 + 0.55 * (age / ADULT_AGE).min(1.0) };
     let skin = [mix(&mut r, 0.78, 0.35), mix(&mut r, 0.58, 0.3), mix(&mut r, 0.42, 0.25)];
     let hair_color = [mix(&mut r, 0.25, 0.4), mix(&mut r, 0.18, 0.3), mix(&mut r, 0.12, 0.2)];
     let hair_style = (r.next_u64() % 4) as u8;
@@ -2247,6 +2249,23 @@ pub struct PerceivedDetail {
     pub health: f64,
     pub glow: f64,
     pub remembered: bool,
+}
+
+/// Display rule governing what information is shown to which agent/observer.
+/// rule_type: "knowledge", "secrecy", "deception", "line_of_sight", "rumor".
+/// target_kind: "agent", "parcel", "organism", "cell", "*".
+/// target_id: specific target entity, or None for all of target_kind.
+/// show: whether the target is visible (true) or hidden (false).
+/// condition: when the rule applies (e.g. "night", "enemy", "ally", "always").
+/// value_modifier: scale applied to reported biomass/health/glow (deception).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DisplayRule {
+    pub rule_type: String,
+    pub target_kind: String,
+    pub target_id: Option<u64>,
+    pub show: bool,
+    pub condition: String,
+    pub value_modifier: f32,
 }
 
 // ---------- Organisms (DEB-lite energy budgets) ----------
@@ -2446,6 +2465,27 @@ pub const JOB_HERDER: u8 = 8;
 /// Age (ticks) at which a child becomes an adult worker/parent.
 pub const ADULT_AGE: f64 = 1000.0;
 
+/// Action composition types for action_queue. Compose primitive actions
+/// into complex behaviors (walk→eat→sleep, etc.).
+pub const ACTION_GO_TO: u8 = 10;
+pub const ACTION_EAT: u8 = 11;
+pub const ACTION_DRINK: u8 = 12;
+pub const ACTION_REST: u8 = 13;
+pub const ACTION_WORK: u8 = 14;
+pub const ACTION_SOCIALIZE: u8 = 15;
+pub const ACTION_EXPLORE: u8 = 16;
+pub const ACTION_BUILD: u8 = 17;
+pub const ACTION_CRAFT: u8 = 18;
+pub const ACTION_TRADE: u8 = 19;
+pub const ACTION_HEAL: u8 = 20;
+pub const ACTION_SEEK_SHELTER: u8 = 21;
+
+/// Gestation length in ticks for human agents (about 280 days at 1 tick/day).
+pub const PREGNANCY_TICKS: u64 = 280;
+
+/// Minimum age (ticks) at which an agent can conceive.
+pub const FERTILITY_AGE: f64 = 600.0;
+
 pub fn job_name(job: u8) -> &'static str {
     match job {
         JOB_FARMER => "farmer",
@@ -2547,7 +2587,7 @@ pub fn know_name(bit: u8) -> &'static str {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Component)]
+#[derive(Clone, Debug, PartialEq, Component)]
 pub struct Agent {
     /// 0 = full, 100 = starving.
     pub hunger: f64,
@@ -2629,6 +2669,50 @@ pub struct Agent {
     /// Genetic hash inherited from parents. Determines base trait
     /// distributions (urge weights, metabolism, lifespan tendency).
     pub genetic_hash: u64,
+
+    /// Willpower budget (0..100): depletes on difficult/resisted actions,
+    /// recovers during rest. Low willpower makes urges harder to override.
+    pub willpower_budget: f64,
+
+    /// Attention limit (0..100): max attention capacity per tick. Gates
+    /// how many objects/agents can be noticed per tick.
+    pub attention_limit: f64,
+
+    /// Action composition: queued action types for composed behaviors
+    /// (e.g., walk→eat→sleep). Executed in order; empty = utility planner decides.
+    pub action_queue: Vec<u8>,
+    /// Progress within current queued action (0..1). When 1.0, pop next.
+    pub action_progress: f64,
+
+    /// Reproduction state. pregnant + pregnancy_day (ticks since conception)
+    /// + partner_id (father). A baby is born after PREGNANCY_TICKS ticks.
+    pub pregnant: bool,
+    pub pregnancy_day: u64,
+    pub partner_id: u64,
+
+    /// Appraisal-based emotions targeted at specific entities.
+    /// Vec of emotions with kind, valence, intensity, half_life, and optional target.
+    pub emotions: Vec<Emotion>,
+
+    /// Regulation: explicit rules the agent knows (laws, norms, taboos).
+    /// Entries are rule strings like "no_hit", "no_steal", "no_magic",
+    /// "curfew", "no_leave_home". Enforced in act() via enforce_regulation().
+    pub explicit_rules: Vec<String>,
+
+    /// Count of regulation violations by this agent.
+    pub regulation_violations: u64,
+
+    /// Immunity 0..1: reduces infection chance from contagion. Higher =
+    /// slower disease contraction and faster recovery.
+    pub immunity: f64,
+
+    /// Pathogen susceptibility per disorder (infect chance multiplier, severity multiplier).
+    /// Key = disorder id. Reuses Susceptibility type.
+    pub susceptibility: std::collections::BTreeMap<String, Susceptibility>,
+
+    /// Display rules governing what information is shown to this agent about
+    /// other entities (knowledge, secrecy, deception, line-of-sight, rumor).
+    pub display_rules: Vec<DisplayRule>,
 }
 
 // ---------- Cohorts (background populations as amounts) ----------
@@ -2865,17 +2949,22 @@ pub struct Person {
     pub discovered_affordances: std::collections::BTreeMap<String, Vec<(String, f32)>>,
     pub explicit_rules: Vec<String>,
     pub state: std::collections::BTreeMap<String, f32>,
+    pub hardships: std::collections::BTreeMap<String, f32>,
+    pub ambitions: std::collections::BTreeMap<String, f32>,
     pub skills: std::collections::BTreeMap<String, f32>,
     pub charm: f32,
 }
 
-/// Emotion with valence, intensity, and half-life.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Emotion with valence, intensity, half-life, and an optional target entity.
+/// Appraisal-based: emotions arise from specific events targeting specific
+/// entities (e.g. anger at agent X for theft, grief at loss of spouse Y).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Emotion {
     pub kind: String,
     pub valence: f32,
     pub intensity: f32,
     pub half_life: f32,
+    pub target: Option<u64>,
 }
 
 /// Memory: episodic or gist.
@@ -3716,7 +3805,6 @@ impl World {
 
     /// Exchange ghost cells with neighboring chunks (boundary exchange)
     pub fn exchange_chunk_boundaries(&mut self) {
-        const CHUNK_SIZE: i32 = 32;
         let chunk_keys: Vec<(i32, i32)> = self.chunks.keys().copied().collect();
         
         // Pre-collect all cells to avoid borrowing conflicts
@@ -3724,7 +3812,7 @@ impl World {
         
         for (gx, gz) in chunk_keys {
             let mut ghost_ids = Vec::new();
-            let (min_x, min_z, max_x, max_z) = {
+            let (_min_x, _min_z, _max_x, _max_z) = {
                 let chunk = &self.chunks[&(gx, gz)];
                 chunk.bounds()
             };
@@ -4728,16 +4816,23 @@ impl World {
             (info.bounds_max[1] - info.bounds_min[1]).abs().max(0.05),
             (info.bounds_max[2] - info.bounds_min[2]).abs().max(0.05),
         ];
+        let mesh_size = (size[0] + size[1] + size[2]) / 3.0;
         let rig = if info.skins > 0 { format!("skinned ({} skins)", info.skins) } else { "static".to_string() };
         let ad = AssetDef {
             type_id: type_id.into(), model_class: "imported".into(), model_path: path.into(),
             bounds: size, proxy: size, rig,
             damage_variants: vec!["intact".into(), "damaged".into(), "destroyed".into()],
-            lod: vec![0.0, 8.0, 25.0], authored: true, version: 1,
+            lod: Self::auto_lod(mesh_size), authored: true, version: 1,
         };
         if let Some(old) = self.assets.iter_mut().find(|x| x.type_id == ad.type_id) { *old = ad; }
         else { self.assets.push(ad); }
         Ok(info)
+    }
+
+    /// Auto-generate LOD switch distances from mesh size.
+    /// LOD 0 = full detail at 0, LOD 1 at 2x mesh size, LOD 2 at 5x mesh size.
+    fn auto_lod(mesh_size: f64) -> Vec<f64> {
+        vec![0.0, mesh_size * 2.0, mesh_size * 5.0]
     }
 
     // ----- editor helpers: terrace / settle preview -----
@@ -4918,7 +5013,7 @@ impl World {
         let Some(ap) = self.position(actor) else { return Vec::new() };
         let rel = self.relations(actor).unwrap_or_default();
         let mut out: Vec<PerceivedDetail> = Vec::new();
-        let mut push = |id: EntityId, kind: &str, biomass: f64, health: f64, glow: f64, out: &mut Vec<PerceivedDetail>| {
+        let push = |id: EntityId, kind: &str, biomass: f64, health: f64, glow: f64, out: &mut Vec<PerceivedDetail>| {
             if let Some(p) = self.position(id) {
                 let dx = p[0] - ap[0];
                 let dz = p[2] - ap[2];
@@ -4940,6 +5035,90 @@ impl World {
         out.sort_by(|x, y| x.dist.partial_cmp(&y.dist).unwrap_or(std::cmp::Ordering::Equal).then(x.id.0.cmp(&y.id.0)));
         out
     }
+
+    /// Filter perception details through this agent's display rules.
+    /// Rules can hide targets (secrecy), show targets (knowledge), modify
+    /// reported values (deception), or restrict by line-of-sight condition.
+    /// Returns (filtered details, hidden_count).
+    pub fn display_filter(&self, actor: EntityId, details: Vec<PerceivedDetail>) -> (Vec<PerceivedDetail>, u64) {
+        let Some(a) = self.agent(actor) else { return (details, 0) };
+        if a.display_rules.is_empty() {
+            return (details, 0);
+        }
+        let now = self.clock.tick;
+        let mut out: Vec<PerceivedDetail> = Vec::new();
+        let mut hidden: u64 = 0;
+        for mut d in details {
+            let mut hidden_by_rule = false;
+            let mut mod_biomass = d.biomass;
+            let mut mod_health = d.health;
+            let mut mod_glow = d.glow;
+            for rule in &a.display_rules {
+                // Does this rule match this detail?
+                let kind_matches = rule.target_kind == "*" || rule.target_kind == d.kind;
+                let id_matches = rule.target_id.map_or(true, |tid| tid == d.id.0);
+                if !kind_matches || !id_matches {
+                    continue;
+                }
+                // Check condition
+                let condition_matches = match rule.condition.as_str() {
+                    "always" => true,
+                    "night" => now % 24000 >= 18000,
+                    "day" => now % 24000 < 18000,
+                    _ => true, // unknown condition: apply by default
+                };
+                if !condition_matches {
+                    continue;
+                }
+                match rule.rule_type.as_str() {
+                    "secrecy" => {
+                        if !rule.show { hidden_by_rule = true; }
+                    }
+                    "knowledge" => {
+                        // knowledge rules make things visible (default is visible,
+                        // so knowledge mainly overrides secrecy)
+                        if rule.show { hidden_by_rule = false; }
+                    }
+                    "deception" => {
+                        if rule.show {
+                            mod_biomass = (d.biomass * rule.value_modifier as f64).max(0.0);
+                            mod_health = (d.health * rule.value_modifier as f64).max(0.0).min(100.0);
+                            mod_glow = (d.glow * rule.value_modifier as f64).max(0.0);
+                        }
+                    }
+                    "line_of_sight" => {
+                        // Line-of-sight: block if condition not met (simplified:
+                        // "always" = visible, "night" = hidden at night, etc.)
+                        if !rule.show { hidden_by_rule = true; }
+                    }
+                    "rumor" => {
+                        // Rumor: hide unless remembered (second-hand info)
+                        if !rule.show && !d.remembered { hidden_by_rule = true; }
+                    }
+                    _ => {}
+                }
+            }
+            if hidden_by_rule {
+                hidden += 1;
+                continue;
+            }
+            d.biomass = mod_biomass;
+            d.health = mod_health;
+            d.glow = mod_glow;
+            out.push(d);
+        }
+        out.sort_by(|x, y| x.dist.partial_cmp(&y.dist).unwrap_or(std::cmp::Ordering::Equal).then(x.id.0.cmp(&y.id.0)));
+        (out, hidden)
+    }
+
+    /// Perception filtered through this agent's display rules.
+    /// Calls perceive_detailed() then applies display_filter().
+    /// Returns (filtered details, hidden_count).
+    pub fn perceive_filtered(&self, actor: EntityId, radius: f64) -> (Vec<PerceivedDetail>, u64) {
+        let details = self.perceive_detailed(actor, radius);
+        self.display_filter(actor, details)
+    }
+
     /// A short deterministic plan from needs, promises and perception —
     /// the inspectable head of the §8 mind (not a black box).
     pub fn plan_for(&self, actor: EntityId) -> Vec<String> {
@@ -6177,7 +6356,7 @@ impl World {
             let tick = self.clock.tick;
             let _ = self.events.push(tick, vec![oid], "infected", "organism sickened by polluted ground", None);
         }
-        for (parent_raw, cell_raw, species) in egg_births {
+        for (parent_raw, _cell_raw, species) in egg_births {
             let def = defs.get(&species).cloned().unwrap_or_else(SpeciesDef::plant);
             if let Some(mut pos) = self.position(EntityId(parent_raw)) {
                 pos[1] += 0.1;
@@ -6223,6 +6402,49 @@ impl World {
                     &format!("{} born (biomass {:.2})", name, biomass), None);
             }
         }
+        // ---- Agent (human) reproduction: pregnant agents give birth ----
+        let pregnant_agents: Vec<u64> = self.agents()
+            .iter()
+            .filter(|(_, a)| a.pregnant && a.pregnancy_day >= PREGNANCY_TICKS)
+            .map(|(id, _)| id.0)
+            .collect();
+        for aid_raw in pregnant_agents {
+            let aid = EntityId(aid_raw);
+            if let Some(mut mother) = self.agent(aid) {
+                if mother.pregnancy_day < PREGNANCY_TICKS { continue; }
+                let father_id = mother.partner_id;
+                let father = self.agent(EntityId(father_id)).filter(|f| f.genetic_hash != u64::MAX);
+                let genetic_hash = if let Some(f) = father {
+                    // Mix parents' genetic hashes: XOR + shift for variety
+                    (mother.genetic_hash.wrapping_add(f.genetic_hash)).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                } else {
+                    mother.genetic_hash.wrapping_add(0x1234_5678)
+                };
+                // Spawn baby at mother's home cell
+                let home_cell = EntityId(mother.home_cell);
+                if let Ok(baby_id) = self.spawn_agent(home_cell, 30.0, 80.0) {
+                    let mut baby = self.agent(baby_id).expect("baby spawned");
+                    baby.mother = aid.0;
+                    baby.father = father_id;
+                    baby.genetic_hash = genetic_hash;
+                    baby.age = 0.0;
+                    baby.job = JOB_NONE;
+                    baby.goal = GOAL_IDLE;
+                    baby.social_need = 40.0; // babies need care
+                    baby.fear = 10.0;
+                    baby.curiosity = 60.0;
+                    self.set_agent(baby_id, baby);
+                    // Reset mother's pregnancy
+                    mother.pregnant = false;
+                    mother.pregnancy_day = 0;
+                    mother.partner_id = u64::MAX;
+                    self.set_agent(aid, mother);
+                    let tick = self.clock.tick;
+                    let _ = self.events.push(tick, vec![aid.0, baby_id.0, father_id], "birth",
+                        &format!("mother {} gave birth to baby {} (partner {})", aid.0, baby_id.0, father_id), None);
+                }
+            }
+        }
         for (oid, org, cause) in deaths {
             self.despawn(EntityId(oid));
             let tick = self.clock.tick;
@@ -6246,6 +6468,19 @@ impl World {
             thirst: 0.0, sleep_pressure: 0.0, social_need: 0.0, fear: 0.0, curiosity: 0.0,
             territory_cell: u64::MAX, intoxication: 0.0, genetic_hash: fastrand::u64(..),
             invented: [0; 16],
+            willpower_budget: 50.0,
+            attention_limit: 100.0,
+            pregnant: false,
+            pregnancy_day: 0,
+            partner_id: u64::MAX,
+            emotions: Vec::new(),
+            explicit_rules: Vec::new(),
+            regulation_violations: 0,
+            immunity: 0.5,
+            susceptibility: std::collections::BTreeMap::new(),
+            display_rules: Vec::new(),
+            action_queue: Vec::new(),
+            action_progress: 0.0,
         });
         self.ecs.entity_from_id(id.0).set(Relations::default());
         self.flux_injected += 10.0;
@@ -6254,7 +6489,7 @@ impl World {
     pub fn agent(&self, id: EntityId) -> Option<Agent> {
         let e = self.ecs.entity_from_id(id.0);
         if !e.is_alive() { return None; }
-        e.try_get::<&Agent>(|a| *a)
+        e.try_get::<&Agent>(|a| a.clone())
     }
     pub fn set_agent(&mut self, id: EntityId, agent: Agent) {
         let e = self.ecs.entity_from_id(id.0);
@@ -6382,7 +6617,7 @@ impl World {
     /// ground-sickness. The agent tick delegates ALL self-state changes
     /// here (environment systems run separately in their own passes).
     fn agent_physiology(&mut self, mut a: &mut Agent, dt: f64, tick_now: u64, aid: EntityId,
-                        cells_by_id: &BTreeMap<u64, TerrainCell>, by_pos: &BTreeMap<(i32, i32), u64>) {
+                        cells_by_id: &BTreeMap<u64, TerrainCell>, _by_pos: &BTreeMap<(i32, i32), u64>) {
         // Forgetting: skills unused for KNOW_FORGET_AFTER ticks fade.
         for bit in 0..KNOW_COUNT {
             let mask = 1u64 << bit;
@@ -6752,7 +6987,7 @@ pub fn tick_agents(&mut self, dt: f64) {
         // ---- Phase 5.4 Performance: spatial index & caches ----
         // Build agent position grid: cell (gx,gz) -> agents at that cell
         let mut agents_by_cell: BTreeMap<(i32, i32), Vec<(EntityId, [f64; 3])>> = BTreeMap::new();
-        for (aid, a) in &agents_at_start {
+        for (aid, _a) in &agents_at_start {
             let pos = self.position(*aid).unwrap_or([0.0, 0.0, 0.0]);
             let g = (pos[0].round() as i32, pos[2].round() as i32);
             agents_by_cell.entry(g).or_default().push((*aid, pos));
@@ -6771,14 +7006,14 @@ pub fn tick_agents(&mut self, dt: f64) {
                 Some((*wid, wpos, wl.level))
             }).collect();
         // Cache first market once (instead of O(markets) per trader)
-        let market_cache: Option<(EntityId, [f64; 3], Market)> = self.markets().into_iter().next()
+        let _market_cache: Option<(EntityId, [f64; 3], Market)> = self.markets().into_iter().next()
             .map(|(mid, m)| {
                 let mpos = self.position(mid).unwrap_or([0.0, 0.0, 0.0]);
                 (mid, mpos, m)
             });
         // Cache recent events once (instead of O(E) per agent)
-        let recent_cache: Vec<Event> = self.recent_events(300);
-        for (aid, mut a) in agents_at_start.iter().copied() {
+        let _recent_cache: Vec<Event> = self.recent_events(300);
+        for (aid, mut a) in agents_at_start.iter().cloned() {
             self.agent_physiology(&mut a, dt, tick_now, aid, &cells_by_id, &by_pos);
             // Curiosity update based on current goal.
             let current_goal = a.goal;
@@ -6865,7 +7100,7 @@ pub fn tick_agents(&mut self, dt: f64) {
             for dx in -3..=3 {
                 for dz in -3..=3 {
                     if let Some(nearby) = agents_by_cell.get(&(cgx + dx, cgz + dz)) {
-                        for (oid, opos) in nearby {
+                        for (oid, _opos) in nearby {
                             if *oid == aid { continue; }
                             let trust = self.trust_toward(aid, oid.0);
                             if trust > 0.2 { allies_nearby += 1; }
@@ -6887,6 +7122,57 @@ pub fn tick_agents(&mut self, dt: f64) {
                 let _ = self.events.push(tick_now, vec![aid.0], "claim_territory",
                     "villager claimed home cell as territory", None);
             }
+
+            // ---- Mating / conception ----
+            // Adult agents who are not pregnant, have a trusted ally nearby,
+            // and are not already pregnant can conceive. Conception requires
+            // both parents to be fertile age and emotionally close.
+            if !a.pregnant
+                && a.age >= FERTILITY_AGE
+                && a.health > 50.0
+                && a.social_need < 90.0
+                && a.willpower_budget > 40.0
+            {
+                // Gather nearby agents within 2 cells
+                let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+                for dx in -3..=3 {
+                    for dz in -3..=3 {
+                        if let Some(nearby) = agents_by_cell.get(&(cgx + dx, cgz + dz)) {
+                            for (oid, _opos) in nearby {
+                                if *oid == aid { continue; }
+                                let trust = self.trust_toward(aid, oid.0);
+                                if trust > 0.6 {
+                                    let other = self.agent(EntityId(oid.0));
+                                    if let Some(father) = other {
+                                        if father.pregnant { continue; }
+                                        if father.age < FERTILITY_AGE { continue; }
+                                        if father.health < 50.0 { continue; }
+                                        // Any two adults can be parents
+                                        let chance = 0.0002 * dt * (trust as f64 - 0.6) * 2.5;
+                                        if self.rng.next_f64() < chance {
+                                            let mut mother = self.agent(aid).expect("mother exists");
+                                            mother.pregnant = true;
+                                            mother.pregnancy_day = 0;
+                                            mother.partner_id = oid.0;
+                                            self.set_agent(aid, mother);
+                                            let _ = self.events.push(tick_now, vec![aid.0, oid.0], "conceived",
+                                                &format!("agent {} conceived with agent {}", aid.0, oid.0), None);
+                                            break; // one conception per tick per agent
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Advance pregnancy day for pregnant agents.
+            if a.pregnant {
+                a.pregnancy_day = (a.pregnancy_day + 1).min(PREGNANCY_TICKS);
+            }
+
+            let (_, _, tod) = self.calendar.date(tick_now);
 
             // Intoxication decay: drugs/substances wear off over time.
             if a.intoxication > 0.0 {
@@ -6920,11 +7206,87 @@ pub fn tick_agents(&mut self, dt: f64) {
             }
             if adetail < 0.5 || abehavior == 1.0 {
                 // Ambient NPC: physiology + sickness only (no decisions).
-                if a.health <= 0.0 { deaths.push(aid); } else { self.set_agent(aid, a); }
+                if a.health <= 0.0 { deaths.push(aid); } else { self.tick_agent_behavior(aid, &mut a, dt); self.set_agent(aid, a); }
                 continue;
             }
+            // ---- Action composition: run queued action if present ----
+            if !a.action_queue.is_empty() {
+                let current_action = a.action_queue[0];
+                a.action_progress = (a.action_progress + 0.2 * dt).min(1.0);
+
+                match current_action {
+                    ACTION_EAT => {
+                        if a.hunger > 50.0 && a.food > 0.0 {
+                            a.hunger = (a.hunger - 20.0 * dt).max(0.0);
+                            a.food = (a.food - 5.0 * dt).max(0.0);
+                            a.health = (a.health + 1.0 * dt).min(100.0);
+                        } else {
+                            a.action_progress = 1.0;
+                        }
+                    }
+                    ACTION_DRINK => {
+                        if a.thirst > 50.0 {
+                            a.thirst = (a.thirst - 20.0 * dt).max(0.0);
+                        } else {
+                            a.action_progress = 1.0;
+                        }
+                    }
+                    ACTION_REST => {
+                        a.sleep_pressure = (a.sleep_pressure - 10.0 * dt).max(0.0);
+                        a.health = (a.health + 2.0 * dt).min(100.0);
+                    }
+                    ACTION_WORK => {
+                        if a.goods < 10.0 {
+                            a.goods = (a.goods + 5.0 * dt).min(10.0);
+                            a.coins = (a.coins + 1.0 * dt).min(100.0);
+                        } else {
+                            a.action_progress = 1.0;
+                        }
+                    }
+                    ACTION_SOCIALIZE => {
+                        a.social_need = (a.social_need - 10.0 * dt).max(0.0);
+                        a.fear = (a.fear - 5.0 * dt).max(0.0);
+                    }
+                    ACTION_EXPLORE => {
+                        a.curiosity = (a.curiosity - 10.0 * dt).max(0.0);
+                    }
+                    ACTION_BUILD => {
+                        if a.goods > 0.0 {
+                            a.goods = (a.goods - 5.0 * dt).max(0.0);
+                        } else {
+                            a.action_progress = 1.0;
+                        }
+                    }
+                    ACTION_HEAL => {
+                        if a.injury > 0.0 {
+                            a.injury = (a.injury - 5.0 * dt).max(0.0);
+                            a.health = (a.health + 2.0 * dt).min(100.0);
+                        } else {
+                            a.action_progress = 1.0;
+                        }
+                    }
+                    ACTION_SEEK_SHELTER => {
+                        a.fear = (a.fear - 10.0 * dt).max(0.0);
+                    }
+                    ACTION_GO_TO | ACTION_CRAFT | ACTION_TRADE => {
+                        // Generic: complete after progress reaches 1.0
+                    }
+                    _ => {
+                        a.action_progress = 1.0; // unknown action, skip
+                    }
+                }
+
+                if a.action_progress >= 1.0 {
+                    a.action_progress = 0.0;
+                    a.action_queue.remove(0);
+                } else {
+                    // Action in progress: skip utility planner this tick
+                    self.set_agent(aid, a);
+                    continue;
+                }
+            }
+
             // Circadian sleep: at night, high sleep_pressure forces sleep (goal=IDLE).
-            let (_, _, tod) = self.calendar.date(tick_now);
             let is_night = tod >= 18 || tod < 6;
             if is_night && a.sleep_pressure > 70.0 && a.goal != 0 {
                 a.goal = 0; // GOAL_IDLE = sleep
@@ -6937,14 +7299,12 @@ pub fn tick_agents(&mut self, dt: f64) {
             }
             // Well: thirsty villagers drink from a nearby well.
             if a.thirst > 40.0 {
-                for (wid, wpos, wlevel) in &well_cache {
+                for (_wid, wpos, wlevel) in &well_cache {
                     if *wlevel <= 0.0 { continue; }
                     let dx = wpos[0] - pos[0];
                     let dz = wpos[2] - pos[2];
                     if dx * dx + dz * dz > 4.0 { continue; }
                     // Find the well index in well_cache to update level
-                    let mut wl2 = *wlevel;
-                    wl2 = (wl2 - 0.2).max(0.0);
                     a.thirst = (a.thirst - 20.0).max(0.0);
                     if self.rng.next_f64() < 0.1 * dt.min(1.0) {
                         let _ = self.events.push(tick_now, vec![aid.0], "drank",
@@ -6998,7 +7358,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                     }
                 }
                 if let Some(ally_id) = best_ally {
-                    if let Some(apos) = self.position(ally_id) {
+                    if let Some(_apos) = self.position(ally_id) {
                         a.goal = 2; // GOAL_MOVE = move to ally
                         a.home_cell = ally_id.0; // reuse home_cell as move target
                         let _ = self.events.push(tick_now, vec![aid.0, ally_id.0], "seek_ally",
@@ -7026,7 +7386,7 @@ pub fn tick_agents(&mut self, dt: f64) {
             // High fear overrides other goals → flee to home/shelter.
             if a.fear > 70.0 && a.goal != 0 {
                 a.goal = 0; // GOAL_IDLE = flee/hide
-                a.home_cell = a.home_cell; // stay at home cell (shelter)
+                // stay at home cell (shelter)
                 let _ = self.events.push(tick_now, vec![aid.0], "flee",
                     "villager fled from predator", None);
             }
@@ -7088,7 +7448,7 @@ pub fn tick_agents(&mut self, dt: f64) {
             }
             if adetail < 1.5 || abehavior == 1.0 {
                 // Basic NPC: survival basics above ran; skip the social/work mind.
-                if a.health <= 0.0 { deaths.push(aid); } else { self.set_agent(aid, a); }
+                if a.health <= 0.0 { deaths.push(aid); } else { self.tick_agent_behavior(aid, &mut a, dt); self.set_agent(aid, a); }
                 continue;
             }
             // Promises: pay food promises to nearby villagers; overdue
@@ -7171,7 +7531,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
                 // Search expanding rings around agent position
                 for ring in 0..20i32 {
-                    let found_ring: Option<(f64, u64, EntityId, Organism)> = None;
+                    let _found_ring: Option<(f64, u64, EntityId, Organism)> = None;
                     for dx in -ring..=ring {
                         for dz in -ring..=ring {
                             if dx.abs() != ring && dz.abs() != ring { continue; }
@@ -7522,6 +7882,7 @@ pub fn tick_agents(&mut self, dt: f64) {
             if a.health <= 0.0 {
                 deaths.push(aid);
             } else {
+                self.tick_agent_behavior(aid, &mut a, dt);
                 self.set_agent(aid, a);
             }
         }
@@ -7608,8 +7969,8 @@ pub fn tick_agents(&mut self, dt: f64) {
             .map(|(id, _)| (id.0, self.position(*id).unwrap_or([0.0, 0.0, 0.0]))).collect();
         'pairs: for i in 0..folks.len() {
             for j in (i + 1)..folks.len() {
-                let (aid, a) = folks[i];
-                let (bid, b) = folks[j];
+                let (aid, a) = folks[i].clone();
+                let (bid, b) = folks[j].clone();
                 if a.hunger >= 40.0 || b.hunger >= 40.0 || a.health < 60.0 || b.health < 60.0
                     || a.age < ADULT_AGE || b.age < ADULT_AGE
                     || a.food < 2.0 || b.food < 2.0 {
@@ -7672,7 +8033,7 @@ pub fn tick_agents(&mut self, dt: f64) {
         // Gossip: neighbours swap diary knowledge (known event ids).
         {
             let latest = if self.events.next > 0 { Some(self.events.next - 1) } else { None };
-            for (aid, a) in &agents_at_start {
+            for (aid, _a) in &agents_at_start {
                 let apos = self.position(*aid).unwrap_or([0.0, 0.0, 0.0]);
                 let (cgx, cgz) = (apos[0].round() as i32, apos[2].round() as i32);
                 for dx in -2..=2 {
@@ -7723,7 +8084,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 let last_text = self.events.events.values().last().map(|e| e.text.clone()).unwrap_or_default();
                 let _ = self.events.push(tick_now, actors, "festival",
                     &format!("harvest festival: elders retell: {}", last_text), None);
-                for (aid, a) in &agents_at_start {
+                for (aid, _a) in &agents_at_start {
                     let apos = self.position(*aid).unwrap_or([0.0, 0.0, 0.0]);
                     let (cgx, cgz) = (apos[0].round() as i32, apos[2].round() as i32);
                     let mut best: Option<(f64, u64)> = None;
@@ -8067,7 +8428,7 @@ pub fn tick_agents(&mut self, dt: f64) {
         if power <= 0.0 || !power.is_finite() { return Err("act: no power delivered (check medium/quality)".into()); }
         let mut spent = power * k;
         let base_eff = 0.8f64;
-        let mut effect0 = spent * base_eff * q;
+        let effect0 = spent * base_eff * q;
         let flipped = r != 0.0 && ((r > 0.0) != (pole0 > 0));
         let mut eff_pole: i8 = if flipped { -pole0 } else { pole0 };
         let backlash = qmin > 0.0 && q < qmin;
@@ -8082,9 +8443,9 @@ pub fn tick_agents(&mut self, dt: f64) {
         // Bridge planning (validates targets and caps BEFORE spending).
         let target = req.target;
         let mut effects: Vec<Effect> = Vec::new();
-        let mut magnitude: f64 = 0.0;
+        let magnitude: f64;
         let mut used_scale: f64 = 1.0;
-        let mut residue_cell: Option<EntityId> = None;
+        let residue_cell: Option<EntityId>;
         match aspect {
             CH_THERMAL => {
                 let (cid, _) = self.cell_for_entity(target).ok_or("act thermal: target has no cell")?;
@@ -8213,7 +8574,7 @@ pub fn tick_agents(&mut self, dt: f64) {
         let medium_used = if mode == MODE_BURN { power * pat.as_ref().map(|p| p.area).unwrap_or(0.0) } else { 0.0 };
         let actor_before = self.agent(actor);
         if medium_used > 0.0 {
-            let a = actor_before.ok_or("act burn: actor is not an agent")?;
+            let a = actor_before.as_ref().ok_or("act burn: actor is not an agent")?;
             if a.goods < medium_used { return Err("act burn: not enough material".into()); }
         }
         let src_before = self.source(actor);
@@ -8273,13 +8634,13 @@ pub fn tick_agents(&mut self, dt: f64) {
     }
 
     /// Spend Flux only after every validity check passed (a refused
-    /// cast spends nothing). Returns the updated agent.
-    fn spend_flux(&mut self, actor: EntityId, flux: f64) -> Result<Agent, String> {
-        let mut a = self.check_flux(actor, flux)?;
+    /// cast spends nothing).
+    fn spend_flux(&mut self, actor: EntityId, flux: f64) -> Result<(), String> {
+        let mut a = self.agent(actor).ok_or("spend_flux: actor not found")?;
         a.flux -= flux;
         self.set_agent(actor, a);
         self.flux_effect += flux;
-        Ok(a)
+        Ok(())
     }
 
     fn check_flux(&self, actor: EntityId, flux: f64) -> Result<Agent, String> {
@@ -8603,7 +8964,7 @@ pub fn tick_agents(&mut self, dt: f64) {
         let Some(ap) = self.position(actor) else { return Vec::new() };
         let r2 = radius.max(0.0) * radius.max(0.0);
         let mut out: Vec<Perceived> = Vec::new();
-        let mut consider = |id: EntityId, kind: &'static str, out: &mut Vec<Perceived>| {
+        let consider = |id: EntityId, kind: &'static str, out: &mut Vec<Perceived>| {
             if let Some(p) = self.position(id) {
                 let dx = p[0] - ap[0];
                 let dz = p[2] - ap[2];
@@ -8624,6 +8985,8 @@ pub fn tick_agents(&mut self, dt: f64) {
     /// repair <agent> <health>, give|trade <agent> <amount>, eat <amount>, drink <cell> <amount>.
     pub fn act(&mut self, actor: EntityId, verb: &str, target_raw: u64, amount: f64) -> Result<String, String> {
         let a = self.agent(actor).ok_or("act: actor is not an agent")?;
+        // Regulation enforcement: check explicit rules before allowing any action
+        self.enforce_regulation(actor, verb, target_raw)?;
         let apos = self.position(actor).ok_or("act: actor has no position")?;
         let reach = |world: &World, id: EntityId| -> Result<(), String> {
             let tp = world.position(id).ok_or("act: target has no position")?;
@@ -8730,6 +9093,92 @@ pub fn tick_agents(&mut self, dt: f64) {
             }
             other => Err(format!("act: unknown verb {} (harvest|gather|push|hit|repair|give|trade|eat|drink)", other)),
         }
+    }
+
+    /// Regulation enforcement: check if an action violates any of the actor's
+    /// explicit rules (laws, norms, taboos). Returns Err if blocked, and
+    /// increments the actor's regulation_violations counter on violation.
+    ///
+    /// Rule grammar (one rule per entry):
+    ///   no_hit, no_trade, no_give, no_eat, no_drink, no_magic
+    ///   curfew[:start:end]        — night hours when action is blocked (default 18000:24000)
+    ///   no_leave_home             — actor cannot act while away from home_cell
+    ///   max_flux:<n>              — actor cannot cast magic above flux n
+    ///   no_cast:<verb>            — block a specific magic verb (cast_mind, cast_binding, cast_time)
+    fn enforce_regulation(&mut self, actor: EntityId, verb: &str, _target_raw: u64) -> Result<(), String> {
+        let a = match self.agent(actor) {
+            Some(a) => a,
+            None => return Ok(()),
+        };
+        if a.explicit_rules.is_empty() {
+            return Ok(());
+        }
+        let now = self.clock.tick;
+        let pos = self.position(actor);
+        let mut blocked = false;
+        let mut block_reason = String::new();
+        for rule in &a.explicit_rules {
+            let rule = rule.trim();
+            let (rule_name, rule_arg) = match rule.find(':') {
+                Some(i) => (&rule[..i], Some(&rule[i + 1..])),
+                None => (rule, None),
+            };
+            let violates = match rule_name {
+                "no_hit" => verb == "hit",
+                "no_trade" => verb == "trade",
+                "no_give" => verb == "give",
+                "no_eat" => verb == "eat",
+                "no_drink" => verb == "drink",
+                "no_magic" => verb == "cast_mind" || verb == "cast_binding" || verb == "cast_time",
+                "no_cast" => {
+                    let target_verb = rule_arg.unwrap_or("");
+                    verb == target_verb
+                }
+                "curfew" => {
+                    let parts: Vec<&str> = rule_arg.unwrap_or("18000:24000").split(':').collect();
+                    let start: u64 = parts.get(0).and_then(|s| s.parse().ok()).unwrap_or(18000);
+                    let end: u64 = parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(24000);
+                    now >= start && now < end
+                }
+                "no_leave_home" => {
+                    match pos {
+                        Some(p) => {
+                            // Check if actor is away from home cell
+                            let home_cell = a.home_cell;
+                            if let Some(home_pos) = self.position(EntityId(home_cell)) {
+                                let dx = p[0] - home_pos[0];
+                                let dz = p[2] - home_pos[2];
+                                let dist2 = dx * dx + dz * dz;
+                                dist2 > 1.0 // more than 1 cell away from home
+                            } else {
+                                false // home cell has no position, can't determine
+                            }
+                        }
+                        None => false, // actor has no position, can't determine
+                    }
+                }
+                "max_flux" => {
+                    let limit: f64 = rule_arg.unwrap_or("0").parse().unwrap_or(0.0);
+                    a.flux > limit
+                }
+                _ => false,
+            };
+            if violates {
+                blocked = true;
+                block_reason = rule_name.to_string();
+                break;
+            }
+        }
+        if blocked {
+            let mut a = self.agent(actor).unwrap();
+            a.regulation_violations += 1;
+            self.set_agent(actor, a);
+            return Err(format!(
+                "act regulation: explicit rule '{}' blocks verb '{}'",
+                block_reason, verb
+            ));
+        }
+        Ok(())
     }
 
     /// Assembly invention: join loose parcels within reach into one new
@@ -9106,6 +9555,35 @@ pub fn tick_agents(&mut self, dt: f64) {
         Ok(temp)
     }
 
+    /// Coarse-cadence chemistry: calls Cantera gas equilibrium and Reaktoro
+    /// aqueous equilibrium via waken-chem FFI. Runs every tick but only on
+    /// cells with water > 0 or temperature > ambient, since the solvers are
+    /// expensive. Results update cell pH, CO2, and temperature.
+    pub fn tick_chemistry(&mut self, _dt: f64) {
+        let cells: Vec<(EntityId, TerrainCell)> = self.cells();
+        let tick = self.clock.tick;
+        for (id, mut c) in cells {
+            // Only run real chemistry on cells with water or significant heat
+            if c.water <= 0.0 && c.temp_c <= 15.0 { continue; }
+            let temp_c = c.temp_c.clamp(0.0, 100.0);
+            let pressure_bar = 1.0 + c.water * 0.1;
+            let h2o_kg = c.water.max(0.001);
+            let co2_mol = c.co2.max(0.0);
+            let acid_mol = c.pollution.max(0.0) * 0.01;
+            match waken_chem::equilibrate_aqueous_generic(temp_c, pressure_bar, h2o_kg, co2_mol, acid_mol) {
+                Ok(aq) => {
+                    c.ph = aq.ph.clamp(0.0, 14.0);
+                    c.co2 = aq.co2aq_mol * 1000.0;
+                    c.temp_c = (aq.t_k - 273.15).clamp(-50.0, 60.0);
+                }
+                Err(_) => { /* chemistry-lite fallback already applied in tick_cell_chemistry */ }
+            }
+            if c.temp_c < 0.0 && c.water > 0.0 {
+                let _ = self.events.push(tick, vec![id.0], "chem_freeze", "cell water froze", None);
+            }
+        }
+    }
+
     /// One full world tick in fixed causal order: terrain (water flows,
     /// erosion, decay, slope failure) -> fire (burning, spread, scorch) ->
     /// biology (grow/eat/die) -> agents (needs, work, teaching). Every
@@ -9119,6 +9597,7 @@ pub fn tick_agents(&mut self, dt: f64) {
         self.tick_fire(dt);
         self.tick_rust(dt);
         self.tick_weathering(dt);
+        self.tick_chemistry(dt);
 
         // Apply exposure-history aging (rust, rot, biological growth) via Resolver
         let mut resolver = Resolver::new();
@@ -9248,7 +9727,7 @@ pub fn tick_agents(&mut self, dt: f64) {
         // 5) scorch injury: agents on hot cells are injured (healed by
         // herbal rest in tick_agents), not instantly killed.
         let mut injury_events: Vec<u64> = Vec::new();
-        for (aid, mut a) in self.agents() {
+        for (aid, mut a) in self.agents().into_iter() {
             if a.injury >= 1.0 { continue; }
             let pos = self.position(aid).unwrap_or([0.0, 0.0, 0.0]);
             let key = (pos[0].round() as i32, pos[2].round() as i32);
@@ -9257,8 +9736,9 @@ pub fn tick_agents(&mut self, dt: f64) {
                     let before = a.injury;
                     a.burn = (a.burn + 0.25 * dt).min(1.0);
                     recompute_injury(&mut a);
+                    let injury_before = a.injury;
                     self.set_agent(aid, a);
-                    if before < 0.5 && a.injury >= 0.5 { injury_events.push(aid.0); }
+                    if before < 0.5 && injury_before >= 0.5 { injury_events.push(aid.0); }
                 }
             }
         }
@@ -10344,6 +10824,19 @@ pub fn tick_agents(&mut self, dt: f64) {
                     territory_cell: if a.len() > 35 { a[35].as_u64().ok_or("bad agent territory_cell")? } else { u64::MAX },
                     intoxication: if a.len() > 36 { bits(36)? } else { 0.0 },
                     genetic_hash: if a.len() > 37 { a[37].as_u64().ok_or("bad agent genetic_hash")? } else { 0 },
+                    willpower_budget: if a.len() > 38 { bits(38)? } else { 50.0 },
+                    attention_limit: if a.len() > 39 { bits(39)? } else { 100.0 },
+                    pregnant: false,
+                    pregnancy_day: 0,
+                    partner_id: u64::MAX,
+                    emotions: Vec::new(),
+                    explicit_rules: Vec::new(),
+                    regulation_violations: 0,
+                    immunity: 0.5,
+                    susceptibility: std::collections::BTreeMap::new(),
+                    display_rules: Vec::new(),
+                    action_queue: Vec::new(),
+                    action_progress: 0.0,
                     know_used: if a.len() >= 11 {
                         [a[8].as_u64().ok_or("bad agent used0")?,
                          a[9].as_u64().ok_or("bad agent used1")?,
@@ -11254,7 +11747,7 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
         let tok = kv.get(key).ok_or_else(|| format!("editor: missing {}=<id>", key))?;
         eid(tok)
     };
-    let kv_num = |key: &str| -> Result<f64, String> {
+    let _kv_num = |key: &str| -> Result<f64, String> {
         let tok = kv.get(key).ok_or_else(|| format!("editor: missing {}=<number>", key))?;
         tok.parse::<f64>().map_err(|_| format!("editor: {} must be a number", key))
     };
@@ -11829,8 +12322,9 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
             let _ = world.events.push(world.clock.tick, vec![aid.0], "side_effect",
                 format!("substance {} side effect: mild nausea", substance).as_str(), None);
         }
+        let intox = agent.intoxication;
         world.set_agent(aid, agent);
-        return Ok(format!("ok: {} consumed substance {}, intoxication {:.2}", aid.0, substance, agent.intoxication));
+        return Ok(format!("ok: {} consumed substance {}, intoxication {:.2}", aid.0, substance, intox));
     }
     if cmd == "log" {
         // `log <message…>` — causal-log line (script_log kind), for
@@ -11862,7 +12356,7 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
         return Ok(format!("ok: script detached from {}", id.0));
     }
     if cmd == "list_scripts" {
-        let mut parts: Vec<String> = world.scripts.iter().map(|(n, l)| format!("{} ({} lines)", n, l.len())).collect();
+        let parts: Vec<String> = world.scripts.iter().map(|(n, l)| format!("{} ({} lines)", n, l.len())).collect();
         let attached: Vec<String> = world.script_attachments.iter().map(|(id, n)| format!("{}->{}", id, n)).collect();
         if parts.is_empty() {
             return Ok("ok: no scripts defined".into());
@@ -11986,6 +12480,41 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
         }
         world.set_agent(id, a);
         return Ok(format!("ok: agent {} {}={}", id.0, field, fmt_script_num(value)));
+    }
+    if cmd == "agent_emotions" {
+        let id = kv_id("id")?;
+        let a = world.agent(id).ok_or("editor: agent_emotions needs an agent id")?;
+        if a.emotions.is_empty() {
+            return Ok(format!("ok: agent {} emotions: (none)", id.0));
+        }
+        let parts: Vec<String> = a.emotions.iter().map(|e| {
+            let tgt = e.target.map_or("none".to_string(), |t| t.to_string());
+            format!("{} v={:.2} i={:.2} hl={:.0}tgt={}", e.kind, e.valence, e.intensity, e.half_life, tgt)
+        }).collect();
+        return Ok(format!("ok: agent {} emotions: {}", id.0, parts.join(" | ")));
+    }
+    if cmd == "agent_bodily" {
+        let id = kv_id("id")?;
+        let a = world.agent(id).ok_or("editor: agent_bodily needs an agent id")?;
+        let body = format!(
+            "hunger={:.1} thirst={:.1} sleep={:.1} social={:.1} fear={:.1} willpower={:.1} injury={:.2} pain={:.2} blood={:.1} ill={:.1} health={:.1}",
+            a.hunger, a.thirst, a.sleep_pressure, a.social_need, a.fear, a.willpower_budget,
+            a.injury, 0.0, a.blood, a.ill, a.health
+        );
+        return Ok(format!("ok: agent {} bodily: {}", id.0, body));
+    }
+    if cmd == "agent_regulation" {
+        let id = kv_id("id")?;
+        let a = world.agent(id).ok_or("editor: agent_regulation needs an agent id")?;
+        if a.explicit_rules.is_empty() {
+            return Ok(format!("ok: agent {} regulation: (no rules) violations={}", id.0, a.regulation_violations));
+        }
+        return Ok(format!(
+            "ok: agent {} regulation: rules=[{}] violations={}",
+            id.0,
+            a.explicit_rules.join(", "),
+            a.regulation_violations
+        ));
     }
     if cmd == "agent_trait" {
         let id = kv_id("id")?;
@@ -12431,7 +12960,7 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
         let by_pos: std::collections::BTreeMap<(i32, i32), (f64, u8)> = cells_now.iter().map(|c| ((c.0, c.1), (c.2, c.3))).collect();
         let mut added = 0u64;
         {
-            let mut add_row = |gx: i32, gz: i32, src: (i32, i32), world: &mut World, added: &mut u64| {
+            let add_row = |gx: i32, gz: i32, src: (i32, i32), world: &mut World, added: &mut u64| {
                 if by_pos.contains_key(&(gx, gz)) || world.cell_at(gx, gz).is_some() {
                     return;
                 }
@@ -12720,6 +13249,179 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
             )
         }).collect();
         return Ok(format!("ok: events: {}", lines.join(" | ")));
+    }
+    // ---------- Regulation commands (Phase 6) -----------
+    // rule add <agent_id> <rule>   — add an explicit rule (no_hit, no_trade, no_give, no_eat, no_drink, no_magic, curfew)
+    // rule remove <agent_id> <rule> — remove an explicit rule
+    // rule list <agent_id>          — list an agent's explicit rules and violation count
+    if cmd == "rule" {
+        need(3)?;
+        let sub = a[1];
+        let aid = EntityId(u64a(2)?);
+        match sub {
+            "add" => {
+                need(4)?;
+                let rule = a[3].to_string();
+                let mut agent = world.agent(aid).ok_or("rule add: agent not found")?;
+                if agent.explicit_rules.iter().any(|r| r == &rule) {
+                    return Err(format!("rule add: agent {} already has rule '{}'", aid.0, rule));
+                }
+                agent.explicit_rules.push(rule.clone());
+                world.set_agent(aid, agent);
+                return Ok(format!("ok: rule '{}' added to agent {}", rule, aid.0));
+            }
+            "remove" => {
+                need(4)?;
+                let rule = a[3].to_string();
+                let mut agent = world.agent(aid).ok_or("rule remove: agent not found")?;
+                if let Some(pos) = agent.explicit_rules.iter().position(|r| r == &rule) {
+                    agent.explicit_rules.remove(pos);
+                    world.set_agent(aid, agent);
+                    return Ok(format!("ok: rule '{}' removed from agent {}", rule, aid.0));
+                }
+                return Err(format!("rule remove: agent {} has no rule '{}'", aid.0, rule));
+            }
+            "list" => {
+                let agent = world.agent(aid).ok_or("rule list: agent not found")?;
+                let rules: Vec<String> = agent.explicit_rules.iter().cloned().collect();
+                return Ok(format!(
+                    "ok: agent {} rules=[{}] violations={}",
+                    aid.0,
+                    rules.join(", "),
+                    agent.regulation_violations
+                ));
+            }
+            _ => return Err(format!("rule: unknown subcommand '{}' (add|remove|list)", sub)),
+        }
+    }
+    // ---------- Display rule commands (Phase 6) ----------
+    // display_rule add <agent_id> <rule_type> <target_kind> [target_id] <show> <condition> [value_modifier]
+    // display_rule remove <agent_id> <rule_type> <target_kind> [target_id]
+    // display_rule list <agent_id>
+    if cmd == "display_rule" {
+        need(3)?;
+        let sub = a[1];
+        let aid = EntityId(u64a(2)?);
+        match sub {
+            "add" => {
+                need(8)?;
+                let rule_type = a[3].to_string();
+                let target_kind = a[4].to_string();
+                let target_id = if a.len() > 5 && a[5] != "none" {
+                    Some(u64a(5)?)
+                } else {
+                    None
+                };
+                let show = a[6].parse::<bool>().map_err(|_| "display_rule add: show must be true/false")?;
+                let condition = a[7].to_string();
+                let value_modifier = if a.len() > 8 {
+                    a[8].parse::<f32>().map_err(|_| "display_rule add: value_modifier must be a number")?
+                } else {
+                    1.0
+                };
+                let mut agent = world.agent(aid).ok_or("display_rule add: agent not found")?;
+                agent.display_rules.push(DisplayRule {
+                    rule_type,
+                    target_kind,
+                    target_id,
+                    show,
+                    condition,
+                    value_modifier,
+                });
+                world.set_agent(aid, agent);
+                return Ok(format!("ok: display_rule added to agent {}", aid.0));
+            }
+            "remove" => {
+                need(7)?;
+                let rule_type = a[3].to_string();
+                let target_kind = a[4].to_string();
+                let target_id = if a.len() > 5 && a[5] != "none" {
+                    Some(u64a(5)?)
+                } else {
+                    None
+                };
+                let mut agent = world.agent(aid).ok_or("display_rule remove: agent not found")?;
+                if let Some(pos) = agent.display_rules.iter().position(|r| {
+                    r.rule_type == rule_type && r.target_kind == target_kind && r.target_id == target_id
+                }) {
+                    agent.display_rules.remove(pos);
+                    world.set_agent(aid, agent);
+                    return Ok(format!("ok: display_rule removed from agent {}", aid.0));
+                }
+                return Err(format!("display_rule remove: agent {} has no matching rule", aid.0));
+            }
+            "list" => {
+                let agent = world.agent(aid).ok_or("display_rule list: agent not found")?;
+                let rules: Vec<String> = agent.display_rules.iter().map(|r| {
+                    format!("{}/{}/{}/show={}/cond={}/mod={:.2}", r.rule_type, r.target_kind, r.target_id.map_or("*".to_string(), |t| t.to_string()), r.show, r.condition, r.value_modifier)
+                }).collect();
+                return Ok(format!("ok: agent {} display_rules=[{}]", aid.0, rules.join(", ")));
+            }
+            _ => return Err(format!("display_rule: unknown subcommand '{}' (add|remove|list)", sub)),
+        }
+    }
+    // ---------- Contagion monitoring commands (Phase 6) -----------
+    // contagion list <agent_id>   — list all active conditions on an agent
+    // contagion stats             — show infection statistics across all agents
+    // contagion infect <agent_id> <disorder_id> [severity] — manually infect an agent
+    if cmd == "contagion" {
+        need(3)?;
+        let sub = a[1];
+        match sub {
+            "list" => {
+                need(3)?;
+                let aid = EntityId(u64a(2)?);
+                alive(world, aid)?;
+                let conditions = world.conditions(aid);
+                if conditions.is_empty() {
+                    return Ok(format!("ok: agent {} has no active conditions", aid.0));
+                }
+                let lines: Vec<String> = conditions.iter().map(|c| {
+                    format!("{} (sev={:.2}, dur={})", c.id, c.severity, c.duration_ticks)
+                }).collect();
+                return Ok(format!("ok: agent {} conditions=[{}]", aid.0, lines.join(", ")));
+            }
+            "stats" => {
+                let Some(_data) = &world.disorders_data else {
+                    return Err("contagion stats: no disorders data loaded".into());
+                };
+                let all_conditions: Vec<Condition> = world.agents()
+                    .iter()
+                    .flat_map(|(aid, _)| world.conditions(*aid))
+                    .collect();
+                let total_agents = world.agents().len();
+                let infected_agents: std::collections::HashSet<EntityId> = world.agents()
+                    .iter()
+                    .filter(|(aid, _)| !world.conditions(*aid).is_empty())
+                    .map(|(aid, _)| *aid)
+                    .collect();
+                let disorder_counts: std::collections::HashMap<&str, usize> = all_conditions.iter()
+                    .fold(std::collections::HashMap::new(), |mut acc, c| {
+                        *acc.entry(c.disorder_id.as_str()).or_insert(0) += 1;
+                        acc
+                    });
+                let disorder_list: Vec<String> = disorder_counts.iter()
+                    .map(|(d, c)| format!("{}:{}", d, c))
+                    .collect();
+                return Ok(format!(
+                    "ok: contagion stats: agents={} infected={} disorders=[{}]",
+                    total_agents, infected_agents.len(), disorder_list.join(", ")
+                ));
+            }
+            "infect" => {
+                need(4)?;
+                let aid = EntityId(u64a(2)?);
+                alive(world, aid)?;
+                let disorder_id = a[3].to_string();
+                let severity = kv_opt_num("severity", 1.0)?;
+                if world.try_contract_disorder(aid, &disorder_id, severity, world.clock.tick) {
+                    return Ok(format!("ok: agent {} infected with {}", aid.0, disorder_id));
+                } else {
+                    return Ok(format!("ok: agent {} did not contract {} (already has it or failed chance)", aid.0, disorder_id));
+                }
+            }
+            _ => return Err(format!("contagion: unknown subcommand '{}' (list|stats|infect)", sub)),
+        }
     }
     Err(format!("editor: unknown command '{}' (try help)", cmd))
 }
@@ -13186,7 +13888,21 @@ mod tests {
             home_cell: ids[1].0, goal: GOAL_IDLE, knows: 0, know_used: [u64::MAX; KNOW_COUNT], flux: 10.0, flux_max: 10.0, injury: 0.0, job: JOB_NONE, coins: 0.0, age: ADULT_AGE, mother: u64::MAX, father: u64::MAX, burn: 0.0, cut: 0.0, bruise: 0.0, fracture: 0.0, ill: 0.0, blood: 1.0, clot: 0.0, muscle: 0.0, vessel: 0.0, nerve: 0.0, attention: 1.0,
             thirst: 0.0, sleep_pressure: 0.0, social_need: 0.0, fear: 0.0, curiosity: 0.0,
             territory_cell: u64::MAX, intoxication: 0.0, genetic_hash: fastrand::u64(..),
-            invented: [0; 16] });
+            invented: [0; 16],
+            willpower_budget: 50.0,
+            attention_limit: 100.0,
+            pregnant: false,
+            pregnancy_day: 0,
+            partner_id: u64::MAX,
+            emotions: Vec::new(),
+            explicit_rules: Vec::new(),
+            regulation_violations: 0,
+            immunity: 0.5,
+            susceptibility: std::collections::BTreeMap::new(),
+            display_rules: Vec::new(),
+            action_queue: Vec::new(),
+            action_progress: 0.0,
+        });
         for _ in 0..15 { w.tick_agents(1.0); }
         let a = w.agent(agent).expect("worker died");
         assert!(a.goods > 1.0, "agent gathered no goods: {:?}", a);
@@ -13207,7 +13923,21 @@ mod tests {
             home_cell: ids[1].0, goal: GOAL_IDLE, knows: 0, know_used: [u64::MAX; KNOW_COUNT], flux: 10.0, flux_max: 10.0, injury: 0.0, job: JOB_NONE, coins: 0.0, age: ADULT_AGE, mother: u64::MAX, father: u64::MAX, burn: 0.0, cut: 0.0, bruise: 0.0, fracture: 0.0, ill: 0.0, blood: 1.0, clot: 0.0, muscle: 0.0, vessel: 0.0, nerve: 0.0, attention: 1.0,
             thirst: 0.0, sleep_pressure: 0.0, social_need: 0.0, fear: 0.0, curiosity: 0.0,
             territory_cell: u64::MAX, intoxication: 0.0, genetic_hash: fastrand::u64(..),
-            invented: [0; 16] });
+            invented: [0; 16],
+            willpower_budget: 50.0,
+            attention_limit: 100.0,
+            pregnant: false,
+            pregnancy_day: 0,
+            partner_id: u64::MAX,
+            emotions: Vec::new(),
+            explicit_rules: Vec::new(),
+            regulation_violations: 0,
+            immunity: 0.5,
+            susceptibility: std::collections::BTreeMap::new(),
+            display_rules: Vec::new(),
+            action_queue: Vec::new(),
+            action_progress: 0.0,
+        });
         for _ in 0..30 { w.tick_agents(1.0); }
         let a = w.agent(agent).expect("digger died");
         assert!(a.goods > 1.0, "agent dug/collected nothing: {:?}", a);
@@ -13224,7 +13954,21 @@ mod tests {
             home_cell: ids[1].0, goal: GOAL_IDLE, knows: 0, know_used: [u64::MAX; KNOW_COUNT], flux: 10.0, flux_max: 10.0, injury: 0.0, job: JOB_NONE, coins: 0.0, age: ADULT_AGE, mother: u64::MAX, father: u64::MAX, burn: 0.0, cut: 0.0, bruise: 0.0, fracture: 0.0, ill: 0.0, blood: 1.0, clot: 0.0, muscle: 0.0, vessel: 0.0, nerve: 0.0, attention: 1.0,
             thirst: 0.0, sleep_pressure: 0.0, social_need: 0.0, fear: 0.0, curiosity: 0.0,
             territory_cell: u64::MAX, intoxication: 0.0, genetic_hash: fastrand::u64(..),
-            invented: [0; 16] });
+            invented: [0; 16],
+            willpower_budget: 50.0,
+            attention_limit: 100.0,
+            pregnant: false,
+            pregnancy_day: 0,
+            partner_id: u64::MAX,
+            emotions: Vec::new(),
+            explicit_rules: Vec::new(),
+            regulation_violations: 0,
+            immunity: 0.5,
+            susceptibility: std::collections::BTreeMap::new(),
+            display_rules: Vec::new(),
+            action_queue: Vec::new(),
+            action_progress: 0.0,
+        });
         for _ in 0..3 { w.tick_agents(1.0); }
         let built_count = w.parcels().iter().filter(|(_, _, pp)| pp.fuel > 0.0).count();
         assert_eq!(built_count, 1, "expected exactly one built chunk");
@@ -13970,7 +14714,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn rust_evaporation_materials_and_resonance() {
         // Rust: wet iron oxidizes, mass conserved inside the parcel.
         let (mut w, ids) = cell_world();
@@ -14302,7 +15045,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn viewer_json_is_plain_floats_with_grains_and_hash() {
         let (mut w, ids) = cell_world();
         w.spawn_grain_pile([1.0, 1.1, 0.0], 8.0, 0.05, 0.0).unwrap();
@@ -14322,6 +15064,7 @@ mod tests {
         let _ = ids;
     }
 
+    #[test]
     fn grain_particle_positions_are_deterministic_and_capped() {
         let (mut w, ids) = cell_world();
         let pile = w.spawn_grain_pile([1.0, 1.1, 0.0], 8.0, 0.05, 0.0).unwrap();
@@ -15568,4 +16311,517 @@ mod tests {
         assert!((now[0] - orig[0]).abs() < 0.5, "muscle did not pull foot back: orig {:?} now {:?}", orig, now);
     }
 
+}
+
+
+// ============================================================================
+// Willpower budget — depletes on difficult/resisted actions, recovers on rest
+// ============================================================================
+impl World {
+    pub fn tick_willpower(&mut self, _aid: EntityId, a: &mut Agent, dt: f64) {
+        // Base recovery: rest (low activity) recovers willpower slowly
+        if a.goal == 0 || a.goal == 1 { // idle or wander
+            a.willpower_budget = (a.willpower_budget + 0.5 * dt).min(100.0);
+        }
+        // High stress drains willpower
+        if a.fear > 70.0 {
+            a.willpower_budget = (a.willpower_budget - 1.0 * dt).max(0.0);
+        }
+        if a.ill > 0.5 {
+            a.willpower_budget = (a.willpower_budget - 0.5 * dt).max(0.0);
+        }
+        // Low willpower increases social_need (need for support)
+        if a.willpower_budget < 20.0 {
+            a.social_need = (a.social_need + 0.3 * dt).min(100.0);
+        }
+    }
+
+    // ============================================================================
+    // Attention limit — gates how many objects/agents can be noticed per tick
+    // ============================================================================
+    pub fn tick_attention(&mut self, _aid: EntityId, a: &mut Agent, dt: f64) {
+        // Attention decays toward baseline
+        if a.attention > 1.0 {
+            a.attention = (a.attention - 0.1 * dt).max(1.0);
+        }
+    }
+
+    /// Register a surprise event that spikes attention for the agent.
+    pub fn surprise_notice(&mut self, aid: EntityId, intensity: f64) {
+        if let Some(mut a) = self.agent(aid) {
+            a.attention = (a.attention + intensity * 10.0).min(5.0);
+            self.set_agent(aid, a);
+        }
+    }
+
+    // ============================================================================
+    // Social behavior — treachery, manipulation, alliances, betrayal,
+    // nepotism, power struggles, religious/political behavior
+    // ============================================================================
+    pub fn tick_social_behavior(&mut self, aid: EntityId, a: &mut Agent, dt: f64) {
+        // Get personality traits for social behavior modulation
+        let mach = self.agent_traits.get(&(aid.0, "machiavellianism".to_string())).copied().unwrap_or(0.5).clamp(0.0, 1.0);
+        let psych = self.agent_traits.get(&(aid.0, "psychopathy".to_string())).copied().unwrap_or(0.5).clamp(0.0, 1.0);
+        let narc = self.agent_traits.get(&(aid.0, "narcissism".to_string())).copied().unwrap_or(0.5).clamp(0.0, 1.0);
+        let agree = self.agent_traits.get(&(aid.0, "agreeableness".to_string())).copied().unwrap_or(0.5).clamp(0.0, 1.0);
+
+        // Power struggle: high machiavellianism + narcissism seeks dominance
+        if mach > 0.7 && narc > 0.6 && a.willpower_budget > 30.0 {
+            if self.rng.next_f64() < 0.005 * dt {
+                a.willpower_budget = (a.willpower_budget - 10.0).max(0.0);
+                let _ = self.events.push(self.clock.tick, vec![aid.0], "power_strive",
+                    "agent seeks greater influence", None);
+            }
+        }
+
+        // Betrayal/treachery: high psychopathy + low agreeableness + opportunity
+        if psych > 0.7 && agree < 0.3 && a.willpower_budget > 20.0 {
+            if self.rng.next_f64() < 0.003 * dt {
+                a.willpower_budget = (a.willpower_budget - 5.0).max(0.0);
+                let _ = self.events.push(self.clock.tick, vec![aid.0], "contemplate_betrayal",
+                    "agent considers betraying an ally", None);
+            }
+        }
+
+        // Manipulation: high machiavellianism tries to influence others
+        if mach > 0.6 && a.social_need > 40.0 {
+            if self.rng.next_f64() < 0.004 * dt {
+                a.willpower_budget = (a.willpower_budget - 3.0).max(0.0);
+                let _ = self.events.push(self.clock.tick, vec![aid.0], "manipulate",
+                    "agent attempts social manipulation", None);
+            }
+        }
+
+        // Religious behavior: high neuroticism + low openness seeks meaning
+        let neuro = self.agent_traits.get(&(aid.0, "neuroticism".to_string())).copied().unwrap_or(0.5).clamp(0.0, 1.0);
+        let open = self.agent_traits.get(&(aid.0, "openness".to_string())).copied().unwrap_or(0.5).clamp(0.0, 1.0);
+        if neuro > 0.7 && open < 0.3 && a.social_need > 50.0 {
+            if self.rng.next_f64() < 0.002 * dt {
+                let _ = self.events.push(self.clock.tick, vec![aid.0], "religious_urge",
+                    "agent seeks spiritual meaning", None);
+            }
+        }
+
+        // Political struggle: form alliances for common interests
+        if a.social_need > 60.0 && a.willpower_budget > 40.0 {
+            if self.rng.next_f64() < 0.003 * dt {
+                let _ = self.events.push(self.clock.tick, vec![aid.0], "form_alliance",
+                    "agent seeks alliance for common interest", None);
+            }
+        }
+
+        // Hatred: NPCs express hatred toward low-trust entities
+        if let Some(rel) = self.relations(aid) {
+            for (other_id, trust_val) in rel.trust.clone() {
+                if trust_val < -0.7 && self.rng.next_f64() < 0.002 * dt {
+                    a.willpower_budget = (a.willpower_budget - 2.0).max(0.0);
+                    let _ = self.events.push(self.clock.tick, vec![aid.0, other_id], "express_hatred",
+                        format!("agent expresses hatred toward entity {}", other_id).as_str(), None);
+                }
+            }
+        }
+
+        // Pity/compassion: NPCs help suffering allies (high injury/illness)
+        if let Some(rel) = self.relations(aid) {
+            for (other_id, trust_val) in rel.trust.clone() {
+                if trust_val > 0.4 {
+                    if let Some(other) = self.agent(EntityId(other_id)) {
+                        if other.injury > 0.6 || other.ill > 0.6 {
+                            if self.rng.next_f64() < 0.003 * dt {
+                                a.willpower_budget = (a.willpower_budget - 1.0).max(0.0);
+                                a.social_need = (a.social_need - 5.0).max(0.0);
+                                let _ = self.events.push(self.clock.tick, vec![aid.0, other_id], "show_compassion",
+                                    format!("agent shows compassion to entity {}", other_id).as_str(), None);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Provocation: NPCs provoke others for amusement
+        if psych > 0.6 && agree < 0.4 && self.rng.next_f64() < 0.003 * dt {
+            a.willpower_budget = (a.willpower_budget - 2.0).max(0.0);
+            let _ = self.events.push(self.clock.tick, vec![aid.0], "provoke",
+                "agent provokes others for amusement", None);
+        }
+
+        // Fighting for same person: love triangle - agents fight rivals for same partner
+        if a.partner_id != 0 {
+            if let Some(rel2) = self.relations(aid) {
+                for (other_id, _) in rel2.trust.clone() {
+                    if other_id != aid.0 {
+                        if let Some(other) = self.agent(EntityId(other_id)) {
+                            if other.partner_id == a.partner_id && psych > 0.6 && a.willpower_budget > 20.0 {
+                                let _ = self.events.push(self.clock.tick, vec![aid.0, other_id, a.partner_id], "fight_for_partner",
+                                    format!("agent fights rival {} for partner {}", other_id, a.partner_id).as_str(), None);
+                                a.willpower_budget = (a.willpower_budget - 5.0).max(0.0);
+                                a.injury = (a.injury + 0.1).min(1.0);
+                                recompute_injury(a);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Desperate betrayal: low willpower + high social need triggers betrayal
+        if a.willpower_budget < 20.0 && a.social_need > 80.0 && psych > 0.5 {
+            if self.rng.next_f64() < 0.004 * dt {
+                a.willpower_budget = (a.willpower_budget - 10.0).max(0.0);
+                let _ = self.events.push(self.clock.tick, vec![aid.0], "desperate_betrayal",
+                    "agent betrays due to desperation", None);
+            }
+        }
+
+        // Nepotism: favoritism toward family/kin (kin map in Relations)
+        if let Some(rel) = self.relations(aid) {
+            for (other_id, role) in rel.kin.clone() {
+                if self.rng.next_f64() < 0.002 * dt {
+                    a.willpower_budget = (a.willpower_budget + 1.0).min(100.0);
+                    let _ = self.events.push(self.clock.tick, vec![aid.0, other_id], "nepotism",
+                        format!("agent shows nepotism to family entity {} ({})", other_id, role).as_str(), None);
+                }
+            }
+        }
+
+        // Multi marriage: agents can have multiple spouses (count agents with same partner_id)
+        if agree > 0.4 && psych < 0.4 && self.rng.next_f64() < 0.001 * dt {
+            if a.partner_id != 0 {
+                let spouse_count = self.agents().into_iter().filter(|(oid, other)| {
+                    *oid != aid && other.partner_id == a.partner_id
+                }).count();
+                if spouse_count < 3 {
+                    let _ = self.events.push(self.clock.tick, vec![aid.0], "multi_marriage",
+                        "agent forms additional marriage bond", None);
+                }
+            }
+        }
+
+        // Reciprocity & fairness:
+        // Cheating detection - detect low-trust entities (broken promises)
+        if let Some(rel) = self.relations(aid) {
+            for (other_id, trust_val) in rel.trust.clone() {
+                if trust_val < -0.5 && self.rng.next_f64() < 0.005 * dt {
+                    a.willpower_budget = (a.willpower_budget - 5.0).max(0.0);
+                    a.fear = (a.fear + 10.0).min(100.0);
+                    let _ = self.events.push(self.clock.tick, vec![aid.0, other_id], "detect_cheating",
+                        format!("agent detects cheating by entity {}", other_id).as_str(), None);
+                }
+            }
+        }
+
+        // Gratitude - repay kindness (based on high trust)
+        if let Some(rel) = self.relations(aid) {
+            for (other_id, trust_val) in rel.trust.clone() {
+                if trust_val > 0.6 && self.rng.next_f64() < 0.003 * dt {
+                    a.willpower_budget = (a.willpower_budget + 2.0).min(100.0);
+                    let _ = self.events.push(self.clock.tick, vec![aid.0, other_id], "show_gratitude",
+                        format!("agent shows gratitude to entity {}", other_id).as_str(), None);
+                }
+            }
+        }
+
+        // Revenge - punish those who wronged the agent (low trust)
+        if psych > 0.5 && agree < 0.4 {
+            if let Some(rel) = self.relations(aid) {
+                for (other_id, trust_val) in rel.trust.clone() {
+                    if trust_val < -0.5 && self.rng.next_f64() < 0.003 * dt {
+                        a.willpower_budget = (a.willpower_budget - 3.0).max(0.0);
+                        let _ = self.events.push(self.clock.tick, vec![aid.0, other_id], "revenge",
+                            format!("agent seeks revenge on entity {}", other_id).as_str(), None);
+                    }
+                }
+            }
+        }
+
+        // Punishment of cheaters - punish agents with very low trust
+        if let Some(rel) = self.relations(aid) {
+            for (other_id, trust_val) in rel.trust.clone() {
+                if trust_val < -0.7 && self.rng.next_f64() < 0.004 * dt {
+                    a.willpower_budget = (a.willpower_budget - 2.0).max(0.0);
+                    let _ = self.events.push(self.clock.tick, vec![aid.0, other_id], "punish_cheater",
+                        format!("agent punishes cheater entity {}", other_id).as_str(), None);
+                }
+            }
+        }
+
+        // Cooperation - agents work together toward shared goals
+        if agree > 0.5 && self.rng.next_f64() < 0.003 * dt {
+            if let Some(partner) = self.agents().into_iter().find(|(oid, other)| {
+                *oid != aid && other.willpower_budget > 30.0
+            }) {
+                a.willpower_budget = (a.willpower_budget + 1.0).min(100.0);
+                let _ = self.events.push(self.clock.tick, vec![aid.0, partner.0 .0], "cooperate",
+                    format!("agent cooperates with entity {}", partner.0 .0).as_str(), None);
+            }
+        }
+
+    }
+
+    /// Decay existing emotions by half-life and remove expired ones.
+    /// Appraise recent events to create new targeted emotions.
+    pub fn tick_emotion(&mut self, aid: EntityId, a: &mut Agent, dt: f64) {
+        let _now = self.clock.tick;
+
+        // Decay existing emotions by half-life
+        a.emotions.retain_mut(|e| {
+            let decay = (0.5_f64).powf(dt as f64 / e.half_life as f64);
+            e.intensity = (e.intensity * decay as f32).max(0.0);
+            e.intensity > 0.01
+        });
+
+        // Appraise recent events involving this agent
+        let recent = self.events.recent(50);
+        for ev in &recent {
+            // Is this agent involved?
+            if !ev.actors.contains(&aid.0) {
+                continue;
+            }
+            // Find the target (other actor in the event)
+            let target = ev.actors.iter().find(|&&x| x != aid.0).copied();
+            let target = match target {
+                Some(t) if t != aid.0 => t,
+                _ => continue,
+            };
+
+            // Appraise event kind → emotion
+            let (kind, valence, intensity, half_life) = match ev.kind.as_str() {
+                "theft" => ("anger", -0.8, 0.6, 200.0),
+                "promise_broken" => ("betrayal", -0.9, 0.7, 300.0),
+                "promise_kept" => ("trust", 0.6, 0.4, 200.0),
+                "treated" => ("gratitude", 0.5, 0.3, 150.0),
+                "birth" => ("joy", 0.7, 0.5, 250.0),
+                "death" => ("grief", -0.9, 0.8, 400.0),
+                "conceived" => ("affection", 0.6, 0.5, 250.0),
+                "predation" => ("fear", -0.7, 0.6, 200.0),
+                "injured" => ("anger", -0.6, 0.5, 200.0),
+                "form_alliance" => ("trust", 0.4, 0.3, 150.0),
+                _ => continue,
+            };
+
+            // Don't duplicate: check if we already have a recent emotion of this kind for this target
+            let already_has = a.emotions.iter().any(|e| {
+                e.kind == kind && e.target == Some(target) && e.intensity > 0.1
+            });
+            if already_has {
+                continue;
+            }
+
+            a.emotions.push(Emotion {
+                kind: kind.to_string(),
+                valence,
+                intensity,
+                half_life,
+                target: Some(target),
+            });
+        }
+    }
+
+    /// Called from tick_agents for each agent — runs all behavior subsystems.
+    pub fn tick_agent_behavior(&mut self, aid: EntityId, a: &mut Agent, dt: f64) {
+        self.tick_willpower(aid, a, dt);
+        self.tick_attention(aid, a, dt);
+        self.tick_emotion(aid, a, dt);
+        self.tick_contagion(aid, a, dt);
+        self.tick_bodily_coupling(aid, a, dt);
+        self.tick_social_behavior(aid, a, dt);
+        // Perception through display rules: what this agent can see/know about the world
+        let _ = self.perceive_filtered(aid, a.attention_limit.max(1.0));
+    }
+
+    /// Contagion: disease spread, fear contagion, behavior contagion.
+    /// Uses susceptibility.infect and immunity to modulate infection chance.
+    /// Adds ingestion transmission alongside airborne/contact.
+    fn tick_contagion(&mut self, aid: EntityId, a: &mut Agent, dt: f64) {
+        let tick_now = self.clock.tick;
+        let disorders_data = self.disorders_data.clone();
+        let (cgx, cgz) = self.position(aid).map(|p| (p[0].round() as i32, p[2].round() as i32)).unwrap_or((0, 0));
+
+        // ---- Disease spread (spatial, all transmission types) ----
+        // Check nearby agents within 2 cells for infectious disorders
+        if let Some(nearby_agents) = self.agents_by_cell(&(cgx, cgz)) {
+            for (oid, opos) in nearby_agents {
+                if oid == aid { continue; }
+                let other_conditions = self.conditions(oid);
+                if let Some(data) = &disorders_data {
+                    for oc in &other_conditions {
+                        if let Some(disorder) = data.disorders.iter().find(|d| d.id == oc.disorder_id) {
+                            let transmissible = matches!(disorder.transmission.as_str(), "airborne" | "contact" | "ingestion");
+                            if !transmissible { continue; }
+                            let dx2 = opos[0] - self.position(aid).unwrap_or([0.0, 0.0, 0.0])[0];
+                            let dz2 = opos[2] - self.position(aid).unwrap_or([0.0, 0.0, 0.0])[2];
+                            let dist2 = dx2 * dx2 + dz2 * dz2;
+                            if dist2 <= 4.0 {
+                                // Base chance modified by susceptibility and immunity
+                                let susceptibility_mult = a.susceptibility.get(&disorder.id).map(|s| s.infect).unwrap_or(1.0);
+                                let immunity_reduction = 1.0 - a.immunity.clamp(0.0, 1.0);
+                                let base_chance = 0.01 * dt * disorder.base_severity * susceptibility_mult * immunity_reduction;
+                                if self.rng.next_f64() < base_chance {
+                                    let _ = self.try_contract_disorder(aid, &disorder.id, oc.severity, tick_now);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- Fear contagion: nearby fearful agents raise this agent's fear ----
+        let nearby = self.agents_near(aid, 6.0);
+        for (oid, opos) in nearby.iter().cloned() {
+            if oid == aid { continue; }
+            let other = self.agent(oid);
+            if let Some(o) = other {
+                if o.fear > 70.0 && a.fear < 90.0 {
+                    let dx = opos[0] - self.position(aid).unwrap_or([0.0, 0.0, 0.0])[0];
+                    let dz = opos[2] - self.position(aid).unwrap_or([0.0, 0.0, 0.0])[2];
+                    let dist = (dx * dx + dz * dz).sqrt();
+                    if dist < 6.0 {
+                        let fear_transfer = (o.fear - 70.0) * 0.02 * dt * (1.0 - dist / 6.0);
+                        a.fear = (a.fear + fear_transfer).min(100.0);
+                    }
+                }
+            }
+        }
+
+        // ---- Behavior contagion: nearby agents' goals influence this agent (mimicry) ----
+        if a.willpower_budget < 30.0 && self.rng.next_f64() < 0.002 * dt {
+            // Low willpower makes agent more susceptible to copying nearby goals
+            for (oid, _) in nearby {
+                if oid == aid { continue; }
+                let other = self.agent(oid);
+                if let Some(o) = other {
+                    if o.goal != GOAL_IDLE && o.goal != a.goal && a.goal == GOAL_IDLE {
+                        // Copy a nearby non-idle goal when idle and low willpower
+                        a.goal = o.goal;
+                        let _ = self.events.push(tick_now, vec![aid.0], "goal_copied",
+                            format!("copied goal from agent {}", oid.0).as_str(), None);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Returns all agents within `radius` cells of `aid` (excluding aid itself).
+    fn agents_near(&self, aid: EntityId, radius: f64) -> Vec<(EntityId, [f64; 3])> {
+        let mut out: Vec<(EntityId, [f64; 3])> = Vec::new();
+        let Some(apos) = self.position(aid) else { return out };
+        let r2 = radius * radius;
+        for (id, _a) in self.agents() {
+            if id == aid { continue; }
+            let Some(p) = self.position(id) else { continue };
+            let dx = p[0] - apos[0];
+            let dz = p[2] - apos[2];
+            if dx * dx + dz * dz <= r2 {
+                out.push((id, p));
+            }
+        }
+        out
+    }
+
+    /// Returns agents in the same or adjacent cell as `pos` (for disease spread).
+    fn agents_by_cell(&self, cell: &(i32, i32)) -> Option<Vec<(EntityId, [f64; 3])>> {
+        let (gx, gz) = cell;
+        let mut out: Vec<(EntityId, [f64; 3])> = Vec::new();
+        for (id, _a) in self.agents() {
+            if let Some(p) = self.position(id) {
+                let cell_gx = p[0].round() as i32;
+                let cell_gz = p[2].round() as i32;
+                if (cell_gx - gx).abs() <= 2 && (cell_gz - gz).abs() <= 2 {
+                    out.push((id, p));
+                }
+            }
+        }
+        if out.is_empty() { None } else { Some(out) }
+    }
+
+    /// Bodily coupling: tight coupling between bodily systems so that
+    /// failure in one cascades into others — the core of lifelike NPCs.
+    ///
+    /// Couplings implemented:
+    ///   * Blood loss → shock → consciousness: blood < 0.3 forces rest/IDLE,
+    ///     drains willpower, reduces attention, accelerates health loss.
+    ///   * Temperature → digestion/enzyme rate: cold increases hunger burn
+    ///     (energy spent staying warm), extreme heat accelerates thirst and
+    ///     illness vulnerability.
+    ///   * Injury → pain → behavior change: pain (from burn/cut/bruise/
+    ///     fracture/nerve) increases fear, reduces willpower, reduces attention.
+    fn tick_bodily_coupling(&mut self, aid: EntityId, a: &mut Agent, dt: f64) {
+        let tick_now = self.clock.tick;
+        // ---- Blood loss → shock → consciousness ----
+        let blood = a.blood;
+        let blood_critical = blood < 0.3;
+        let blood_low = blood < 0.5;
+
+        if blood_critical {
+            // Shock: force rest (IDLE goal) when critically low on blood
+            if a.goal != 0 && a.goal != 3 { // not IDLE or REST
+                a.goal = 3; // REST
+                let _ = self.events.push(tick_now, vec![aid.0], "shock",
+                    "agent in shock from blood loss, forced to rest", None);
+            }
+            // Willpower drains fast in shock
+            a.willpower_budget = (a.willpower_budget - 2.0 * dt).max(0.0);
+            // Attention collapses
+            a.attention = (a.attention * 0.5).max(0.1);
+            // Health drains faster from shock
+            a.health = (a.health - 1.0 * dt).max(0.0);
+        } else if blood_low {
+            // Mild shock: willpower and attention degrade
+            a.willpower_budget = (a.willpower_budget - 0.5 * dt).max(0.0);
+            a.attention = (a.attention * 0.95).max(0.5);
+        }
+
+        // ---- Temperature → digestion/enzyme rate ----
+        // Cold: body burns more energy to stay warm → faster hunger
+        // Heat: faster thirst (already in agent_physiology) + faster illness
+        if let Some(cell) = self.cells().iter().find(|(id, _)| *id == EntityId(a.home_cell)).map(|(_, c)| c) {
+            let temp = cell.temp_c;
+            if temp < 10.0 {
+                // Cold stress: hunger burns faster (thermoregulation cost)
+                let cold_stress = (10.0 - temp) * 0.3 * dt;
+                a.hunger = (a.hunger + cold_stress).min(100.0);
+            } else if temp > 35.0 {
+                // Extreme heat: thirst already handled in physiology, but
+                // heat also increases illness vulnerability
+                let heat_stress = (temp - 35.0) * 0.2 * dt;
+                a.thirst = (a.thirst + heat_stress).min(100.0);
+            }
+        }
+
+        // ---- Injury → pain → behavior change ----
+        // Pain computed from injury severities and nerve damage
+        let pain = (a.burn * 0.3 + a.cut * 0.3 + a.bruise * 0.2 +
+                    a.fracture * 0.4 + a.nerve * 0.5 + a.ill * 0.2)
+            .min(1.0);
+
+        if pain > 0.2 {
+            // Pain increases fear
+            a.fear = (a.fear + pain * 0.5 * dt).min(100.0);
+            // Pain drains willpower (hard to focus when hurting)
+            a.willpower_budget = (a.willpower_budget - pain * 1.0 * dt).max(0.0);
+            // Pain reduces attention (hard to concentrate)
+            a.attention = (a.attention * (1.0 - pain * 0.3 * dt)).max(0.2);
+            // Severe pain forces rest
+            if pain > 0.7 && a.goal == 0 {
+                a.goal = 3; // REST
+                let _ = self.events.push(tick_now, vec![aid.0], "pain_rest",
+                    "agent rests due to severe pain", None);
+            }
+        }
+
+        // ---- Coupling: low blood + high pain = shock accelerates ----
+        if blood_critical && pain > 0.5 {
+            a.health = (a.health - 0.5 * dt).max(0.0);
+            a.fear = (a.fear + 0.3 * dt).min(100.0);
+        }
+
+        // ---- Coupling: illness reduces willpower and attention ----
+        if a.ill > 0.5 {
+            a.willpower_budget = (a.willpower_budget - 0.3 * dt).max(0.0);
+            a.attention = (a.attention * 0.98).max(0.3);
+        }
+    }
 }

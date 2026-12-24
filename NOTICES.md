@@ -43,4 +43,4 @@ open-source libraries (three-gpu-pathtracer + three-mesh-bvh for the
 ray-tracing track). Rule: every adopted pack or library is listed in
 this file (or `docs/LICENSES.md` for code dependencies) with its source
 URL and licence before it is bundled. Nothing is bundled without a
-recorded licence. See `COMPLETION_PLAN_2026-12-16.md` steps 5 and 8.
+recorded licence.

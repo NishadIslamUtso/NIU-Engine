@@ -48,47 +48,96 @@ enum PluginCommand {
 /// manifest. Commands may be data macros, WASM-backed, or native-backed —
 /// a project can be extended from data/plugins without touching the core.
 struct Plugin {
+    #[allow(dead_code)]
     name: String,
+    #[allow(dead_code)]
     version: String,
+    #[allow(dead_code)]
     description: String,
     #[allow(dead_code)]
     dir: std::path::PathBuf,
+    #[allow(dead_code)]
     commands: std::collections::BTreeMap<String, PluginCommand>,
+    #[allow(dead_code)]
     wasm_module: Option<std::path::PathBuf>,
+    #[allow(dead_code)]
     wasm_entry: String,
-    wasm_fuel_limit: u64,          // P1: configurable fuel limit (default 100_000_000)
-    wasm_max_memory_mb: u64,       // P5: WASM memory cap (default 64 MiB)
+    #[allow(dead_code)]
+    wasm_fuel_limit: u64,
+    #[allow(dead_code)]
+    wasm_max_memory_mb: u64,
+    #[allow(dead_code)]
     wasm_compiled: Option<(wasmi::Engine, wasmi::Module)>,
     #[allow(dead_code)]
     native_module: Option<std::path::PathBuf>,
+    #[allow(dead_code)]
     native_entry: String,
-    native_abi_version: u32,       // P2: native ABI version for compatibility
+    #[allow(dead_code)]
+    native_abi_version: u32,
+    #[allow(dead_code)]
     native_lib: Option<std::sync::Arc<libloading::Library>>,
-    /// Runtime enable flag (plugin_toggle command); disabled plugins'
-    /// commands are neither advertised nor expanded.
+    #[allow(dead_code)]
     enabled: bool,
-    /// P3: plugin dependencies (names of other plugins that must load first)
+    #[allow(dead_code)]
     dependencies: Vec<String>,
-    /// P4: permissions granted to this plugin
+    #[allow(dead_code)]
     permissions: PluginPermissions,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Deserialize)]
 struct PluginPermissions {
     /// Allow reading/writing files in the project directory
-    filesystem: bool,
+    #[allow(dead_code)]
+    pub filesystem: bool,
     /// Allow network access
-    network: bool,
+    #[allow(dead_code)]
+    pub network: bool,
     /// Allow executing native code (for native plugins)
-    native_code: bool,
+    #[allow(dead_code)]
+    pub native_code: bool,
     /// Allow loading other plugins
-    plugin_management: bool,
+    #[allow(dead_code)]
+    pub plugin_management: bool,
     /// Allow accessing the core engine API
-    engine_api: bool,
+    #[allow(dead_code)]
+    pub engine_api: bool,
 }
 
 const DEFAULT_WASM_FUEL_LIMIT: u64 = 100_000_000;
 const CURRENT_NATIVE_ABI_VERSION: u32 = 1;
+
+/// Owner's code-signing cert thumbprint, read from certs/thumbprint.txt.
+/// Plugin manifests should carry `"signature": "<thumbprint>"` to be treated as signed.
+fn owner_thumbprint() -> Option<String> {
+    std::fs::read_to_string(std::path::Path::new("certs/thumbprint.txt"))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+fn verify_plugin_signature(manifest: &serde_json::Value, name: &str, expected: &Option<String>) {
+    match (manifest.get("signature"), expected) {
+        (Some(sig), Some(thumb)) => {
+            let sig_str = sig.as_str().unwrap_or("");
+            if sig_str == *thumb {
+                // signed and matches owner cert
+            } else if sig_str.is_empty() {
+                eprintln!("plugin '{}': empty signature - treat as unsigned", name);
+            } else {
+                eprintln!("plugin '{}': signature does not match owner cert thumbprint", name);
+            }
+        }
+        (None, Some(_thumb)) => {
+            eprintln!("plugin '{}': no signature - unsigned plugin, use with caution", name);
+        }
+        (None, None) => {
+            // no cert on disk, can't verify
+        }
+        (Some(_sig), None) => {
+            eprintln!("plugin '{}': signature present but no owner cert on disk to verify against", name);
+        }
+    }
+}
 
 fn compile_wasm(path: &std::path::Path, _fuel_limit: u64) -> Result<(wasmi::Engine, wasmi::Module), String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
@@ -119,10 +168,8 @@ fn load_plugins(root: &std::path::Path) -> Vec<Plugin> {
         let name = v.get("name").and_then(|x| x.as_str()).unwrap_or("unnamed").to_string();
         let version = v.get("version").and_then(|x| x.as_str()).unwrap_or("0").to_string();
         let description = v.get("description").and_then(|x| x.as_str()).unwrap_or("").to_string();
-        // P8: Warn if plugin manifest lacks signature (security risk)
-        if v.get("signature").is_none() {
-            eprintln!("plugin '{}': no signature in manifest - unsigned plugin, use with caution", name);
-        }
+        let expected_sig = owner_thumbprint();
+        verify_plugin_signature(&v, &name, &expected_sig);
         let mut commands: std::collections::BTreeMap<String, PluginCommand> = std::collections::BTreeMap::new();
         if let Some(arr) = v.get("commands").and_then(|x| x.as_array()) {
             for c in arr {
@@ -451,7 +498,227 @@ fn expand_plugin_command(plugins: &[Plugin], command: &str) -> String {
     command.to_string()
 }
 
+// ============================================================================
+// Plugin marketplace / auto-update
+// Local-only: no network. Plugin packages live in plugins/packages/<name>/
+// and the registry (plugins/registry.json) lists available versions.
+// Commands: plugin list | plugin update | plugin install <name> | plugin remove <name>
+// ============================================================================
+
+#[derive(serde::Deserialize, Clone)]
+#[allow(dead_code)]
+struct PluginRegistry {
+    registry_version: u32,
+    generated: String,
+    plugins: Vec<RegistryPluginEntry>,
+}
+
+#[derive(serde::Deserialize, Clone)]
+struct RegistryPluginEntry {
+    name: String,
+    version: String,
+    description: String,
+    package: String,
+    checksum: String,
+    signature: String,
+    permissions: PluginPermissions,
+}
+
+/// Handle marketplace commands: plugin list | update | install <name> | remove <name>
+/// Reads installed plugin info from the filesystem directly (no &[Plugin] needed).
+fn handle_marketplace_command(command: &str) -> Result<String, String> {
+    let parts: Vec<&str> = command.splitn(3, char::is_whitespace).collect();
+    if parts.is_empty() || parts[0] != "plugin" {
+        return Err("not a marketplace command".to_string());
+    }
+    let plugins_root = plugins_root();
+    match parts.get(1) {
+        Some(&"list") => {
+            let mut out = String::from("Installed plugins:\n");
+            // Scan plugins root for installed plugin dirs
+            if let Ok(entries) = std::fs::read_dir(&plugins_root) {
+                let mut dirs: Vec<_> = entries
+                    .filter_map(|e| e.ok())
+                    .filter(|e| e.path().is_dir())
+                    .filter(|e| e.path().join("plugin.json").exists())
+                    .collect();
+                dirs.sort_by_key(|e| e.file_name());
+                for e in dirs {
+                    let name = e.file_name().to_string_lossy().to_string();
+                    let manifest_path = e.path().join("plugin.json");
+                    let version = std::fs::read_to_string(&manifest_path)
+                        .ok()
+                        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                        .and_then(|v| v.get("version").and_then(|x| x.as_str()).map(|s| s.to_string()))
+                        .unwrap_or_else(|| "?".to_string());
+                    let desc = std::fs::read_to_string(&manifest_path)
+                        .ok()
+                        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                        .and_then(|v| v.get("description").and_then(|x| x.as_str()).map(|s| s.to_string()))
+                        .unwrap_or_default();
+                    out.push_str(&format!("  {} v{} - {}\n", name, version, desc));
+                }
+            }
+            // Check registry for updates
+            match load_plugin_registry() {
+                Ok(registry) => {
+                    out.push_str("\nRegistry status:\n");
+                    let mut found = false;
+                    for entry in &registry.plugins {
+                        let installed_dir = plugins_root.join(&entry.name);
+                        let installed_version = std::fs::read_to_string(installed_dir.join("plugin.json"))
+                            .ok()
+                            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                            .and_then(|v| v.get("version").and_then(|x| x.as_str()).map(|s| s.to_string()));
+                        match installed_version {
+                            Some(v) if v != entry.version => {
+                                out.push_str(&format!("  {} {} -> {} (update available)\n", entry.name, v, entry.version));
+                                found = true;
+                            }
+                            None => {
+                                out.push_str(&format!("  {} {} (not installed)\n", entry.name, entry.version));
+                                found = true;
+                            }
+                            Some(_) => {}
+                        }
+                    }
+                    if !found {
+                        out.push_str("  (all plugins up to date)\n");
+                    }
+                }
+                Err(e) => {
+                    out.push_str(&format!("\n(plugin registry not found: {})\n", e));
+                }
+            }
+            Ok(out)
+        }
+        Some(&"update") => {
+            let registry = load_plugin_registry().map_err(|e| format!("registry error: {}", e))?;
+            let mut updated = Vec::new();
+            for entry in &registry.plugins {
+                let installed_dir = plugins_root.join(&entry.name);
+                let installed_version = std::fs::read_to_string(installed_dir.join("plugin.json"))
+                    .ok()
+                    .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                    .and_then(|v| v.get("version").and_then(|x| x.as_str()).map(|s| s.to_string()));
+                if installed_version.map_or(true, |v| v != entry.version) {
+                    install_plugin_from_registry(entry, &plugins_root)?;
+                    updated.push(format!("{} -> {}", entry.name, entry.version));
+                }
+            }
+            if updated.is_empty() {
+                Ok("All plugins are up to date.".to_string())
+            } else {
+                Ok(format!("Updated: {}", updated.join(", ")))
+            }
+        }
+        Some(&"install") => {
+            let name = parts.get(2).ok_or("usage: plugin install <name>")?;
+            let registry = load_plugin_registry().map_err(|e| format!("registry error: {}", e))?;
+            let entry = registry.plugins.iter().find(|e| e.name == *name)
+                .ok_or_else(|| format!("plugin '{}' not in registry", name))?;
+            install_plugin_from_registry(entry, &plugins_root)?;
+            Ok(format!("Installed plugin '{}' v{}", entry.name, entry.version))
+        }
+        Some(&"remove") => {
+            let name = parts.get(2).ok_or("usage: plugin remove <name>")?;
+            remove_plugin(name, &plugins_root)?;
+            Ok(format!("Removed plugin '{}'", name))
+        }
+        _ => Err("unknown plugin subcommand: use list | update | install <name> | remove <name>".to_string()),
+    }
+}
+
+fn load_plugin_registry() -> Result<PluginRegistry, String> {
+    let path = plugins_root().join("registry.json");
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| format!("cannot read registry.json: {}", e))?;
+    serde_json::from_str(&text).map_err(|e| format!("bad registry.json: {}", e))
+}
+
+fn install_plugin_from_registry(entry: &RegistryPluginEntry, plugins_root: &std::path::Path) -> Result<(), String> {
+    let packages_dir = plugins_root.join("packages");
+    let package_dir = packages_dir.join(&entry.name);
+
+    if !package_dir.exists() {
+        return Err(format!("plugin package '{}' not found in packages/ (place plugin files there first)", entry.name));
+    }
+
+    // Verify signature against owner cert thumbprint
+    let expected_sig = owner_thumbprint();
+    let manifest_path = package_dir.join("plugin.json");
+    let manifest_text = std::fs::read_to_string(&manifest_path)
+        .map_err(|e| format!("cannot read package manifest: {}", e))?;
+    let manifest: serde_json::Value = serde_json::from_str(&manifest_text)
+        .map_err(|e| format!("bad package manifest: {}", e))?;
+    verify_plugin_signature(&manifest, &entry.name, &expected_sig);
+
+    // Install: copy package dir to plugins root (overwrite existing)
+    let target_dir = plugins_root.join(&entry.name);
+    if target_dir.exists() {
+        std::fs::remove_dir_all(&target_dir)
+            .map_err(|e| format!("cannot remove existing plugin: {}", e))?;
+    }
+    copy_dir_recursive(&package_dir, &target_dir)
+        .map_err(|e| format!("cannot install plugin: {}", e))?;
+
+    Ok(())
+}
+
+fn remove_plugin(name: &str, plugins_root: &std::path::Path) -> Result<(), String> {
+    let target_dir = plugins_root.join(name);
+    if !target_dir.exists() {
+        return Err(format!("plugin '{}' not installed", name));
+    }
+    // Protect example plugins from accidental removal
+    if name.starts_with("example-") {
+        return Err(format!("cannot remove example plugin '{}'", name));
+    }
+    std::fs::remove_dir_all(&target_dir)
+        .map_err(|e| format!("cannot remove plugin: {}", e))?;
+    Ok(())
+}
+
+fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> Result<(), String> {
+    if !dst.exists() {
+        std::fs::create_dir_all(dst).map_err(|e| format!("cannot create dir: {}", e))?;
+    }
+    for entry in std::fs::read_dir(src).map_err(|e| format!("cannot read src: {}", e))? {
+        let entry = entry.map_err(|e| format!("cannot read entry: {}", e))?;
+        let src_path = entry.path();
+        let dst_path = dst.join(entry.file_name());
+        if src_path.is_dir() {
+            copy_dir_recursive(&src_path, &dst_path)?;
+        } else {
+            std::fs::copy(&src_path, &dst_path).map_err(|e| format!("cannot copy file {}: {}", src_path.display(), e))?;
+        }
+    }
+    Ok(())
+}
+
+/// Auto-update check at startup: compares installed plugins against registry,
+/// prints a notice for each available update (does not auto-install without
+/// explicit `plugin update` command).
+fn check_plugin_updates(plugins: &[Plugin]) {
+    match load_plugin_registry() {
+        Ok(registry) => {
+            let mut updates: Vec<&str> = Vec::new();
+            for entry in &registry.plugins {
+                let installed = plugins.iter().find(|p| p.name == entry.name);
+                if installed.map_or(true, |p| p.version != entry.version) {
+                    updates.push(entry.name.as_str());
+                }
+            }
+            if !updates.is_empty() {
+                eprintln!("Plugin updates available: {} (run 'plugin update' to install)", updates.join(", "));
+            }
+        }
+        Err(_) => { /* no registry: silent */ }
+    }
+}
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[allow(dead_code)]
 struct Metrics {
     frame_time_ms: f64,
     tick_time_ms: f64,
@@ -508,6 +775,7 @@ enum Request {
 
 #[derive(serde::Serialize)]
 #[serde(tag = "type")]
+#[allow(dead_code)]
 enum Response {
     #[serde(rename = "hello")]
     Hello { protocol: u32, engine: &'static str, save_version: u64, scene_version: u32, capabilities: Vec<String> },
@@ -557,6 +825,7 @@ enum Response {
     MpServerShutdown { message: String },
 }
 
+#[allow(dead_code)]
 enum SimCommand {
     Tick { dt: f64, steps: u32, respond: oneshot::Sender<Response> },
     Play { respond: oneshot::Sender<Response> },
@@ -582,6 +851,7 @@ enum SimCommand {
 /// (MSVC-target release build; Chrono libs are MSVC-built). Without the
 /// feature the solver commands answer with an explicit error.
 #[derive(Default)]
+#[allow(dead_code)]
 struct SolverState {
     #[cfg(feature = "chrono")]
     chrono: Option<waken_chrono::ChronoSession>,
@@ -603,6 +873,7 @@ struct SolverState {
 
 /// Host-only: track connected multiplayer clients.
 #[derive(Debug)]
+#[allow(dead_code)]
 struct MpClient {
     id: u64,
     reply_tx: mpsc::Sender<String>,
@@ -703,6 +974,7 @@ impl MpState {
 }
 
 impl SolverState {
+    #[allow(dead_code)]
     fn terrain_bounds(world: &World) -> (f64, f64, f64, f64, f64) {
         // (centre_x, centre_z, span_x, span_z, min_ground)
         let snap = world.terrain_snapshot();
@@ -1125,6 +1397,27 @@ fn handle_command(world: &mut World, cmd: SimCommand, running: &mut bool, tick_c
             });
         },
         SimCommand::Command { command, respond } => {
+            // Marketplace commands: plugin list | update | install <name> | remove <name>
+            if command.starts_with("plugin ") {
+                match handle_marketplace_command(&command) {
+                    Ok(text) => {
+                        let _ = respond.send(Response::Command {
+                            success: true,
+                            result: Some(serde_json::json!(text)),
+                            error: None,
+                        });
+                        return;
+                    }
+                    Err(e) => {
+                        let _ = respond.send(Response::Command {
+                            success: false,
+                            result: None,
+                            error: Some(e),
+                        });
+                        return;
+                    }
+                }
+            }
             if let Some(result) = solvers.on_command(world, &command) {
                 match result {
                     Ok(text) => {
@@ -1237,6 +1530,7 @@ enum Inbound {
 
 /// Multiplayer events from net-host thread to main loop.
 #[derive(Debug)]
+#[allow(dead_code)]
 enum MpEvent {
     ClientConnected { client_id: u64, reply_tx: mpsc::Sender<String> },
     ClientDisconnected { client_id: u64 },
@@ -1376,9 +1670,10 @@ fn main() {
         names.sort();
         names
     };
-    let plugin_command_names = enabled_command_names(&plugins);
+    let _plugin_command_names = enabled_command_names(&plugins);
     let plugin_command_count: usize = plugins.iter().filter(|p| p.enabled).map(|p| p.commands.len()).sum();
     eprintln!("{} plugin(s) loaded, {} plugin command(s) registered", plugins.len(), plugin_command_count);
+    check_plugin_updates(&plugins);
 
     let (sim_tx, sim_rx) = mpsc::channel::<SimCommand>();
     let net_host_for_thread = net_host.clone();
@@ -1392,7 +1687,7 @@ fn main() {
         let mut solvers = SolverState::default();
         if net_host_for_udp.is_some() {
             match udp_transport::UdpTransport::new(udp_transport::UdpConfig::default()) {
-                Ok(mut udp) => {
+                Ok(udp) => {
                     udp.start();
                     solvers.udp_transport = Some(udp);
                     eprintln!("niu-core --net-host: UDP transport started on 0.0.0.0:8790");

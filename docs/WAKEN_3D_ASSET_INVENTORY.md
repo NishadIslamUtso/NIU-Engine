@@ -1,8 +1,7 @@
 # Waken World — Complete 3D Asset Inventory (AI-ready)
 
 > Status 2026-12-16: design inventory (what could be built), not a list of
-> shipped assets. Implementation status is tracked in `PLAN.md` and
-> `COMPLETION_PLAN_2026-12-16.md` at the engine root.
+> shipped assets. Implementation status is tracked in `PLAN.md`.
 
 Every named master asset from the merged master document, with **scale, origin, material, poly budget, interactivity/physics and animation** so an AI (or a modeler) can build it. NPC character/people models (`CHAR_*`) are excluded per request; creatures (`CREA_*`) are included. Section 8 is non-3D, listed for completeness. Machine-readable copy: `assets/3d/asset_register.csv`.
 

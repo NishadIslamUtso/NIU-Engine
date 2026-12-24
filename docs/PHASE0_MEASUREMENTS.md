@@ -10,8 +10,7 @@ during measurement). Release budget benchmark that day: village tick
 0.95 ms/op (target 16 ms), tick_agents x256 2.62 ms, tick_biology
 x1024 plants 3.93 ms, flow_water 120x120 cells 12.7 ms,
 village save+load round trip 10.2 ms. Editor FPS/memory measurement and
-tier tuning from these numbers are tracked in
-`COMPLETION_PLAN_2026-12-16.md` step 1.
+tier tuning from these numbers are tracked in `PLAN.md` §8.
 
 | Item | Value |
 |---|---|

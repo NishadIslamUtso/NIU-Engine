@@ -196,7 +196,7 @@ can run over TCP. `--net-host=<port|host:port>` on niu-core makes it serve
 clients; `--net-connect=<host:port>` makes an instance forward to a host.
 The shell passes `NIU_NET_HOST` / `NIU_NET_CLIENT` env vars through to its
 embedded core. Host world is authoritative, trusted LAN only, no auth yet
-(join password is planned in `COMPLETION_PLAN_2026-12-16.md` step 6).
+(join password is planned — see `PLAN.md` §8 open risks).
 
 ## Tests
 

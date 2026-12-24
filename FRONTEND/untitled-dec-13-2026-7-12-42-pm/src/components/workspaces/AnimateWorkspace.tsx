@@ -1,0 +1,3084 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useNiuEngine } from '../../state/useNiuEngine';
+import { AnimTransition, RigBone, RigState, RigTrack, AnimLayer, BlendTreeNode } from '../../types/niu';
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { unzipSync } from 'fflate';
+import { evaluateBlendTree, composeLayers, BUILTIN_PARAMS } from '../../utils/blendTree';
+import { solveFABRIK, createIKTargetsFromGoals } from '../../utils/fabrikIK';
+import { parseBVH, loadBVHClip } from '../../utils/bvhImporter';
+import { retargetClip, createRetargetProfile, getDefaultHumanoidRetargetProfile, validateRetargetProfile } from '../../utils/retargeting';
+import { createTimelineState, addAnimationClip, getActiveClips, getBlendedTracks, TimelineState, TimelineClip } from '../../utils/timeline';
+
+const TISSUE_OPTIONS: Array<{
+  id: RigState['softTissuePreset'];
+  label: string;
+  rigidity: number;
+  damping: number;
+  mass: number;
+  squash: number;
+}> = [
+  { id: 'adipose', label: 'Adipose / Fat (Soft)', rigidity: 0.22, damping: 0.25, mass: 2.1, squash: 0.8 },
+  { id: 'muscle', label: 'Muscle Belly (Medium)', rigidity: 0.55, damping: 0.35, mass: 3.4, squash: 0.45 },
+  { id: 'tendon', label: 'Tendon / Cartilage (Firm)', rigidity: 0.85, damping: 0.65, mass: 1.1, squash: 0.15 },
+  { id: 'pouch', label: 'Leather Pouch (Pendulum)', rigidity: 0.12, damping: 0.15, mass: 1.8, squash: 0.65 },
+  { id: 'cloth', label: 'Woven Cloak / Cloth', rigidity: 0.3, damping: 0.4, mass: 0.6, squash: 0.72 },
+  { id: 'rigid', label: 'Disabled (Rigid)', rigidity: 1.0, damping: 1.0, mass: 0.2, squash: 0.0 },
+];
+
+/** Kimodo SOMA77 skeleton order (kimodo.skeleton.definitions.SOMASkeleton77, via AF kimodo_retarget.py). */
+const SOMA77 = [
+  'Hips', 'Spine1', 'Spine2', 'Chest', 'Neck1', 'Neck2', 'Head', 'HeadEnd', 'Jaw',
+  'LeftEye', 'RightEye', 'LeftShoulder', 'LeftArm', 'LeftForeArm', 'LeftHand',
+  'LeftHandThumb1', 'LeftHandThumb2', 'LeftHandThumb3', 'LeftHandThumbEnd',
+  'LeftHandIndex1', 'LeftHandIndex2', 'LeftHandIndex3', 'LeftHandIndex4', 'LeftHandIndexEnd',
+  'LeftHandMiddle1', 'LeftHandMiddle2', 'LeftHandMiddle3', 'LeftHandMiddle4', 'LeftHandMiddleEnd',
+  'LeftHandRing1', 'LeftHandRing2', 'LeftHandRing3', 'LeftHandRing4', 'LeftHandRingEnd',
+  'LeftHandPinky1', 'LeftHandPinky2', 'LeftHandPinky3', 'LeftHandPinky4', 'LeftHandPinkyEnd',
+  'RightShoulder', 'RightArm', 'RightForeArm', 'RightHand',
+  'RightHandThumb1', 'RightHandThumb2', 'RightHandThumb3', 'RightHandThumbEnd',
+  'RightHandIndex1', 'RightHandIndex2', 'RightHandIndex3', 'RightHandIndex4', 'RightHandIndexEnd',
+  'RightHandMiddle1', 'RightHandMiddle2', 'RightHandMiddle3', 'RightHandMiddle4', 'RightHandMiddleEnd',
+  'RightHandRing1', 'RightHandRing2', 'RightHandRing3', 'RightHandRing4', 'RightHandRingEnd',
+  'RightHandPinky1', 'RightHandPinky2', 'RightHandPinky3', 'RightHandPinky4', 'RightHandPinkyEnd',
+  'LeftLeg', 'LeftShin', 'LeftFoot', 'LeftToeBase', 'LeftToeEnd',
+  'RightLeg', 'RightShin', 'RightFoot', 'RightToeBase', 'RightToeEnd',
+];
+const SOMA_PARENTS = [
+  -1, 0, 1, 2, 3, 4, 5, 6, 6, 6, 6, 3, 11, 12, 13, 14, 15, 16, 17, 14, 19, 20, 21, 22, 14, 24, 25, 26,
+  27, 14, 29, 30, 31, 32, 14, 34, 35, 36, 37, 3, 39, 40, 41, 42, 43, 44, 45, 42, 47, 48, 49, 50, 42,
+  52, 53, 54, 55, 42, 57, 58, 59, 60, 42, 62, 63, 64, 65, 0, 67, 68, 69, 70, 0, 72, 73, 74, 75,
+];
+/** SOMA joint name -> NIU rig bone name (body chain; fingers collapse to one chain). */
+const SOMA_TO_OURS: Record<string, string> = {
+  Hips: 'Pelvis', Spine1: 'Spine_01', Spine2: 'Spine_02', Chest: 'Chest', Neck1: 'Neck', Head: 'Head',
+  LeftShoulder: 'Clavicle_L', LeftArm: 'UpperArm_L', LeftForeArm: 'ForeArm_L', LeftHand: 'Hand_L',
+  LeftHandIndex2: 'Finger_L', LeftHandIndex3: 'FingerMid_L', LeftHandIndex4: 'FingerTip_L',
+  RightShoulder: 'Clavicle_R', RightArm: 'UpperArm_R', RightForeArm: 'ForeArm_R', RightHand: 'Hand_R',
+  RightHandIndex2: 'Finger_R', RightHandIndex3: 'FingerMid_R', RightHandIndex4: 'FingerTip_R',
+  LeftLeg: 'Thigh_L', LeftShin: 'Knee_L', LeftFoot: 'Foot_L', LeftToeBase: 'Toe_L',
+  RightLeg: 'Thigh_R', RightShin: 'Knee_R', RightFoot: 'Foot_R', RightToeBase: 'Toe_R',
+};
+
+interface NpzMotion {
+  fps: number;
+  frames: number;
+  /** All SOMA local quats xyzw: frames * 77 * 4. */
+  allQuats: Float32Array;
+  /** Our bone name -> SOMA index. */
+  byBone: Map<string, number>;
+  /** Lazily computed SOMA world quats (77*4) at frame 0 — the turn reference. */
+  refWorld: Float32Array | null;
+  /** Hips trajectory (frames*3, meters) + scale mapping SOMA meters to rig meters. */
+  hips?: Float32Array;
+  hipsScale?: number;
+}
+
+function halfToFloat(h: number): number {
+  const sign = (h >> 15) & 1;
+  const exp = (h >> 10) & 0x1f;
+  const frac = h & 0x3ff;
+  let val: number;
+  if (exp === 0) val = (frac / 1024) * Math.pow(2, -14);
+  else if (exp === 31) val = frac ? NaN : Infinity;
+  else val = (1 + frac / 1024) * Math.pow(2, exp - 15);
+  return sign ? -val : val;
+}
+
+function parseNpy(buf: Uint8Array): { descr: string; shape: number[]; data: Uint8Array } {
+  const major = buf[6];
+  let headerLen: number;
+  let dataStart: number;
+  if (major === 1) {
+    headerLen = buf[8] | (buf[9] << 8);
+    dataStart = 10 + headerLen;
+  } else {
+    headerLen = buf[8] | (buf[9] << 8) | (buf[10] << 16) | (buf[11] << 24);
+    dataStart = 12 + headerLen;
+  }
+  const header = new TextDecoder().decode(buf.subarray(major === 1 ? 10 : 12, dataStart));
+  const descr = /descr':\s*'([^']+)'/.exec(header)?.[1] ?? '';
+  const shapeStr = /shape':\s*\(([^)]*)\)/.exec(header)?.[1] ?? '';
+  const shape = shapeStr.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => Number.isFinite(n));
+  return { descr, shape, data: buf.subarray(dataStart) };
+}
+
+function npyToFloat32(buf: Uint8Array, descr: string, count: number): Float32Array {
+  const out = new Float32Array(count);
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  if (descr.includes('f2')) {
+    for (let i = 0; i < count; i++) out[i] = halfToFloat(dv.getUint16(i * 2, true));
+  } else if (descr.includes('f4')) {
+    for (let i = 0; i < count; i++) out[i] = dv.getFloat32(i * 4, true);
+  } else if (descr.includes('f8')) {
+    for (let i = 0; i < count; i++) out[i] = dv.getFloat64(i * 8, true);
+  } else {
+    throw new Error(`Unsupported npy dtype ${descr}`);
+  }
+  return out;
+}
+
+/** Number field with local text state: typing (incl. "-" and clearing) never commits NaN,
+ *  and the skeleton only moves for finite values. Commits live while typing digits. */
+function RotNumberInput({ value, onCommit, className }: { value: number; onCommit: (v: number) => void; className?: string }) {
+  const [txt, setTxt] = useState(String(value));
+  useEffect(() => { setTxt(String(value)); }, [value]);
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      value={txt}
+      onChange={(e) => {
+        setTxt(e.target.value);
+        const v = Number(e.target.value);
+        if (Number.isFinite(v)) onCommit(v);
+      }}
+      onBlur={() => setTxt(String(value))}
+      className={className}
+    />
+  );
+}
+
+export const AnimateWorkspace: React.FC = () => {
+  const {
+    rigState,
+    setRigState,
+    addRigBone,
+    removeRigBone,
+    updateRigBone,
+    addRigClip,
+    notify,
+    world,
+  } = useNiuEngine();
+
+  const [boneFilter, setBoneFilter] = useState('');
+  // Resizable/collapsible rig panels (drag the edge tabs; chevrons reopen).
+  const [rigLeftW, setRigLeftW] = useState(248);
+  const [rigRightW, setRigRightW] = useState(288);
+  const [rigLeftOpen, setRigLeftOpen] = useState(true);
+  const [rigRightOpen, setRigRightOpen] = useState(true);
+  const startDragRigSide = (side: 'left' | 'right') => (e: React.PointerEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = side === 'left' ? rigLeftW : rigRightW;
+    const move = (ev: PointerEvent) => {
+      const d = ev.clientX - startX;
+      const next = Math.max(160, Math.min(440, side === 'left' ? startW + d : startW - d));
+      if (side === 'left') setRigLeftW(next); else setRigRightW(next);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  const [trackTarget, setTrackTarget] = useState('agents');
+  const [trackChannel, setTrackChannel] = useState<string>('pos_y');
+  const [trackValue, setTrackValue] = useState('0');
+  const [rigTool, setRigTool] = useState<'Select' | 'RotateFK' | 'IKTarget' | 'PDTorque'>('RotateFK');
+  const [showMuscles, setShowMuscles] = useState(true);
+  const [showSoftTissue, setShowSoftTissue] = useState(true);
+  const [showCom, setShowCom] = useState(true);
+
+  // Retargeting state (Step 13d)
+  const [retargetProfile, setRetargetProfile] = useState<import('../../utils/retargeting').RetargetProfile | null>(null);
+  const [showRetargetPanel, setShowRetargetPanel] = useState(false);
+  const [retargetSourceRig, setRetargetSourceRig] = useState<import('../../types/niu').RigState | null>(null);
+
+  // Timeline/Sequencer state (Step 13f)
+  const [timeline, setTimeline] = useState<import('../../utils/timeline').TimelineState>(() => import('../../utils/timeline').createTimelineState());
+  const [showTimeline, setShowTimeline] = useState(false);
+
+  // BVH Import state
+  const [showBVHImport, setShowBVHImport] = useState(false);
+  const bvhFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Rig retargeting
+  const [showRetargetResult, setShowRetargetResult] = useState<import('../../types/niu').RigState | null>(null);
+
+  const rigRef = useRef(rigState);
+  rigRef.current = rigState;
+  const overlaysRef = useRef({ showMuscles, showSoftTissue, showCom });
+  overlaysRef.current = { showMuscles, showSoftTissue, showCom };
+  const rigToolRef = useRef(rigTool);
+  rigToolRef.current = rigTool;
+  const [rigScale, setRigScale] = useState(1);
+  const rigScaleRef = useRef(1);
+  rigScaleRef.current = rigScale;
+  const [showAddBoneMenu, setShowAddBoneMenu] = useState(false);
+  const rigFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const addBoneKind = (kind: 'pd' | 'soft' | 'rigid') => {
+    const selId = rigRef.current.selectedBone;
+    const baseName = kind === 'pd' ? 'PD_Bone' : kind === 'soft' ? 'Jiggle_Bone' : 'Rigid_Bone';
+    const created = addRigBone(selId, baseName);
+    if (!created) return;
+    if (kind === 'pd') {
+      updateRigBone(created.id, { kp: 140, kd: 18.5, muscleGroup: 'Custom PD Actuator', shapeKind: 'capsule', jiggle: false });
+    } else if (kind === 'soft') {
+      updateRigBone(created.id, { kp: 60, kd: 8, muscleGroup: 'Soft Jiggle Actuator', shapeKind: 'sphere', jiggle: true, jiggleAmp: 0.6 });
+    } else {
+      updateRigBone(created.id, { kp: 400, kd: 60, muscleGroup: 'Rigid Connector', shapeKind: 'box', jiggle: false });
+    }
+  };
+
+  const insertBoneAboveSelected = () => {
+    const target = rigRef.current.bones.find((b) => b.id === rigRef.current.selectedBone);
+    if (!target || target.parentId === null) {
+      notify('Select a child bone first — the root cannot have a bone inserted above it', 'warn');
+      return;
+    }
+    const created = addRigBone(target.parentId, 'Bone_Inserted');
+    if (!created) return;
+    const half: [number, number, number] = [target.offset[0] * 0.5, target.offset[1] * 0.5, target.offset[2] * 0.5];
+    setRigState((prev) => ({
+      ...prev,
+      selectedBone: target.id,
+      kp: target.kp,
+      kd: target.kd,
+      bones: prev.bones.map((b) => {
+        if (b.id === created.id) return { ...b, offset: [...half] as [number, number, number], rot: [0, 0, 0] as [number, number, number] };
+        if (b.id === target.id) return { ...b, parentId: created.id, offset: [...half] as [number, number, number] };
+        return b;
+      }),
+    }));
+    notify(`Inserted "${created.name}" above ${target.name} — rotate it to move only the upper subtree`, 'success');
+  };
+
+  const normalizeBoneName = (raw: string, index?: number, total?: number): string => {
+    const n = raw.replace(/mixamorig:/i, '').replace(/.*\|/, '').trim();
+    // AssetFurnace auto-rigs ship generic bone_N names on a fixed 28-bone structure:
+    // map by index to semantic names (Pelvis, Spine_01, Chest, ..., Toe_R).
+    if (total === 28 && /^bone_\d+$/i.test(n) && index !== undefined) {
+      const AF_SEMANTIC = [
+        'Pelvis', 'Spine_01', 'Spine_02', 'Chest', 'Neck', 'Head',
+        'Clavicle_L', 'UpperArm_L', 'ForeArm_L', 'Hand_L', 'Finger_L', 'FingerMid_L', 'FingerTip_L',
+        'Clavicle_R', 'UpperArm_R', 'ForeArm_R', 'Hand_R', 'Finger_R', 'FingerMid_R', 'FingerTip_R',
+        'Thigh_L', 'Knee_L', 'Foot_L', 'Toe_L', 'Thigh_R', 'Knee_R', 'Foot_R', 'Toe_R',
+      ];
+      const num = Number(n.replace(/\D/g, ''));
+      if (AF_SEMANTIC[num]) return AF_SEMANTIC[num];
+    }
+    const l = n.toLowerCase().replace(/[^a-z]/g, '');
+    const map: Array<[string, string]> = [
+      ['hips', 'Pelvis'], ['pelvis', 'Pelvis'],
+      ['spine2', 'Spine_02'], ['spine02', 'Spine_02'], ['spine1', 'Spine_01'], ['spine01', 'Spine_01'], ['spine', 'Spine_01'], ['chest', 'Spine_02'],
+      ['neck', 'Neck'], ['head', 'Head'],
+      ['leftupleg', 'Thigh_L'], ['leftleg', 'Knee_L'], ['leftfoot', 'Foot_L'], ['lefttoe', 'Foot_L'],
+      ['rightupleg', 'Thigh_R'], ['rightleg', 'Knee_R'], ['rightfoot', 'Foot_R'], ['righttoe', 'Foot_R'],
+      ['leftarm', 'UpperArm_L'], ['leftforearm', 'ForeArm_L'], ['lefthand', 'Hand_L'],
+      ['rightarm', 'UpperArm_R'], ['rightforearm', 'ForeArm_R'], ['righthand', 'Hand_R'],
+      ['leftshoulder', 'Clavicle_L'], ['rightshoulder', 'Clavicle_R'],
+    ];
+    for (const [key, val] of map) if (l.includes(key)) return val;
+    return n;
+  };
+
+  const onRigFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    void (async () => {
+      try {
+        const buffer = await file.arrayBuffer();
+        const loader = new GLTFLoader();
+        const gltf = await new Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>((resolve, reject) =>
+          loader.parse(
+            buffer,
+            '',
+            (res) => resolve({ scene: res.scene, animations: res.animations ?? [] }),
+            (err) => reject(err)
+          )
+        );
+        gltf.scene.updateMatrixWorld(true);
+        const boneObjs: THREE.Bone[] = [];
+        gltf.scene.traverse((o) => {
+          if ((o as THREE.Bone).isBone) boneObjs.push(o as THREE.Bone);
+        });
+        if (boneObjs.length === 0) {
+          notify(`No bones found in ${file.name} — import an AssetFurnace glTF rig with a skeleton`, 'warn');
+          return;
+        }
+        const prevByName = new Map(rigRef.current.bones.map((b) => [b.name, b]));
+        const idByObj = new Map<THREE.Object3D, string>();
+        boneObjs.forEach((obj, i) => idByObj.set(obj, `bone_${String(i).padStart(2, '0')}`));
+        const worldPos = (o: THREE.Object3D) => {
+          const v = new THREE.Vector3();
+          o.getWorldPosition(v);
+          return v;
+        };
+        const out: RigBone[] = boneObjs.map((obj, i) => {
+          const name = normalizeBoneName(obj.name || `Bone_${i}`, i, boneObjs.length);
+          const parentBone = obj.parent && (obj.parent as THREE.Bone).isBone ? obj.parent : null;
+          const parentId = parentBone ? idByObj.get(parentBone) ?? null : null;
+          const p = worldPos(obj);
+          const pp = parentBone ? worldPos(parentBone) : new THREE.Vector3(0, 0, 0);
+          const delta = p.clone().sub(pp);
+          if (parentBone) {
+            // Store the offset in parent-local space so FK at rest reproduces the imported rig exactly.
+            const pq = new THREE.Quaternion();
+            parentBone.getWorldQuaternion(pq);
+            pq.invert();
+            delta.applyQuaternion(pq);
+          }
+          const off: [number, number, number] = [delta.x, delta.y, delta.z];
+          const eul = new THREE.Euler().setFromQuaternion(obj.quaternion, 'XYZ');
+          const prev = prevByName.get(name);
+          return {
+            id: idByObj.get(obj)!,
+            name,
+            parentId,
+            muscleGroup: prev?.muscleGroup ?? 'Imported PD Actuator',
+            kp: prev?.kp ?? 120,
+            kd: prev?.kd ?? 15,
+            maxTorque: prev?.maxTorque ?? 150,
+            rot: [THREE.MathUtils.radToDeg(eul.x), THREE.MathUtils.radToDeg(eul.y), THREE.MathUtils.radToDeg(eul.z)],
+            limitLabel: prev?.limitLabel ?? 'Ball (-45° .. 45°)',
+            segmentMassKg: prev?.segmentMassKg ?? 1.8,
+            capsuleRadiusM: prev?.capsuleRadiusM ?? 0.055,
+            lengthM: Math.hypot(off[0], off[1], off[2]) || 0.26,
+            offset: off,
+            shapeKind: prev?.shapeKind ?? 'capsule',
+          };
+        });
+        const root = out.find((b) => b.parentId === null) ?? out[0];
+        const fileBase = file.name.replace(/\.[^.]+$/, '');
+        const objByName = new Map<string, THREE.Object3D>();
+        gltf.scene.traverse((o) => { if (o.name) objByName.set(o.name, o); });
+        const clips =
+          gltf.animations.length > 0
+            ? gltf.animations.map((c, i) => {
+                const tracks: Record<string, { times: number[]; quats: number[] }> = {};
+                const posTracks: Record<string, { times: number[]; values: number[] }> = {};
+                for (const track of c.tracks) {
+                  const nodeName = track.name.split('.')[0];
+                  const obj = objByName.get(nodeName);
+                  const bid = obj ? idByObj.get(obj) : undefined;
+                  if (!bid) continue;
+                  if (track.name.endsWith('.quaternion')) {
+                    tracks[bid] = { times: Array.from(track.times), quats: Array.from(track.values) };
+                  } else if (track.name.endsWith('.position')) {
+                    posTracks[bid] = { times: Array.from(track.times), values: Array.from(track.values) };
+                  }
+                }
+                return {
+                  id: `imp_${i}`,
+                  name: c.name || `${fileBase} Clip ${i + 1}`,
+                  tag: 'FK' as const,
+                  durationSec: Math.max(0.5, c.duration || 4),
+                  tracks: Object.keys(tracks).length ? tracks : undefined,
+                  posTracks: Object.keys(posTracks).length ? posTracks : undefined,
+                };
+              })
+            : rigRef.current.clips;
+        setRigState((prev) => ({
+          ...prev,
+          bones: out,
+          clips,
+          selectedBone: root.id,
+          activeClip: clips[0]?.id ?? prev.activeClip,
+          time: 0,
+          playing: true,
+          kp: root.kp,
+          kd: root.kd,
+        }));
+        setRigLabel(file.name);
+        notify(
+          `Imported rig from ${file.name}: ${out.length} bones${gltf.animations.length ? ` · ${gltf.animations.length} animation clip(s)` : ' (no clips in file)'}`,
+          'success'
+        );
+      } catch (err) {
+        notify(
+          `Rig import failed: ${err instanceof Error ? err.message : 'glTF parse error (external .bin/texture resources are not loaded in preview)'}`,
+          'warn'
+        );
+      }
+    })();
+  };
+
+  const setLimbWeight = (limb: string, w: 0 | 1) => {
+    ikWeightsRef.current.set(limb, w);
+    setLimbWeights((prev) => ({ ...prev, [limb]: w }));
+  };
+  const snapLimb = (endName: string, dir: 'fk2ik' | 'ik2fk') => {
+    const limb = endName === 'Foot_L' ? 'legL' : endName === 'Foot_R' ? 'legR' : endName === 'Hand_L' ? 'armL' : 'armR';
+    const pose = poseRef.current;
+    const b = rigRef.current.bones.find((x) => x.name === endName);
+    const p = pose && b ? pose.get(b.id)?.pos : undefined;
+    if (!p) { notify('No pose yet — press Play first', 'warn'); return; }
+    ikTargetsRef.current.set(endName, [p[0], p[1], p[2]]);
+    if (dir === 'fk2ik') {
+      setLimbWeight(limb, 1);
+      notify(`${endName}: FK pose snapped into IK target (IKsol=1)`, 'success');
+    } else {
+      setLimbWeight(limb, 0);
+      notify(`${endName}: IK pose baked to FK (IKsol=0)`, 'success');
+    }
+  };
+
+  const mirrorPose = () => {
+    const cur = rigRef.current.bones;
+    const byNameNow = new Map(cur.map((b) => [b.name, b]));
+    const swapped = new Map<string, [number, number, number]>();
+    for (const b of cur) {
+      const m = /^(.*)_([LR])$/.exec(b.name);
+      if (!m) continue;
+      const other = byNameNow.get(`${m[1]}_${m[2] === 'L' ? 'R' : 'L'}`);
+      if (other) swapped.set(b.id, [other.rot[0], -other.rot[1], -other.rot[2]]);
+    }
+    if (!swapped.size) { notify('No mirrored bone pairs found', 'warn'); return; }
+    setRigState((prev) => ({ ...prev, bones: prev.bones.map((b) => (swapped.has(b.id) ? { ...b, rot: swapped.get(b.id)! } : b)) }));
+    notify(`Pose mirrored L↔R (${swapped.size} bones)`, 'success');
+  };
+
+  // Average every mirrored _L/_R pair (length + capsule radius) so the
+  // skeleton is exactly symmetric — imported rigs and muscle offsets
+  // otherwise drift one side longer/heavier than the other.
+  const equalizeBoneLengths = () => {
+    const cur = rigRef.current.bones;
+    const byNameNow = new Map(cur.map((b) => [b.name, b]));
+    const avg = new Map<string, { lengthM: number; capsuleRadiusM: number }>();
+    for (const b of cur) {
+      const m = /^(.*)_([LR])$/.exec(b.name);
+      if (!m || m[2] !== 'L') continue;
+      const other = byNameNow.get(`${m[1]}_R`);
+      if (!other) continue;
+      const vals = {
+        lengthM: (b.lengthM + other.lengthM) / 2,
+        capsuleRadiusM: (b.capsuleRadiusM + other.capsuleRadiusM) / 2,
+      };
+      avg.set(b.id, vals);
+      avg.set(other.id, vals);
+    }
+    if (!avg.size) { notify('No mirrored bone pairs found', 'warn'); return; }
+    setRigState((prev) => ({
+      ...prev,
+      bones: prev.bones.map((b) => (avg.has(b.id) ? { ...b, ...avg.get(b.id)! } : b)),
+    }));
+    notify(`Equalized ${avg.size} mirrored bones (identical L/R lengths)`, 'success');
+  };
+
+  const mkBone = (
+    id: string,
+    name: string,
+    parentId: string | null,
+    lengthM: number,
+    offset: [number, number, number],
+    muscleGroup = 'Locomotion'
+  ): RigBone => ({
+    id, name, parentId, muscleGroup, kp: 120, kd: 12, maxTorque: 40, rot: [0, 0, 0],
+    limitLabel: '±85°', segmentMassKg: 1.2, capsuleRadiusM: 0.05, lengthM, offset,
+  });
+
+  // Skeleton presets for non-humanoid creatures. Every bone stays
+  // editable (length/offset/rotation) exactly like the humanoid rig.
+  const CREATURE_PRESETS: Record<string, { label: string; bones: RigBone[] }> = {
+    quadruped: {
+      label: 'Quadruped (grazer / predator)',
+      bones: [
+        mkBone('q_hips', 'Hips', null, 0.4, [0, 0.95, 0]),
+        mkBone('q_spine', 'Spine', 'q_hips', 0.45, [0, 0.12, -0.4]),
+        mkBone('q_neck', 'Neck', 'q_spine', 0.3, [0, 0.14, -0.42]),
+        mkBone('q_head', 'Head', 'q_neck', 0.3, [0, 0.16, -0.3]),
+        mkBone('q_legfl', 'LegFL_upper', 'q_hips', 0.45, [0.2, -0.05, 0.28]),
+        mkBone('q_legfl2', 'LegFL_lower', 'q_legfl', 0.45, [0, -0.45, 0]),
+        mkBone('q_legfr', 'LegFR_upper', 'q_hips', 0.45, [-0.2, -0.05, 0.28]),
+        mkBone('q_legfr2', 'LegFR_lower', 'q_legfr', 0.45, [0, -0.45, 0]),
+        mkBone('q_legbl', 'LegBL_upper', 'q_hips', 0.45, [0.2, -0.05, -0.3]),
+        mkBone('q_legbl2', 'LegBL_lower', 'q_legbl', 0.45, [0, -0.45, 0]),
+        mkBone('q_legbr', 'LegBR_upper', 'q_hips', 0.45, [-0.2, -0.05, -0.3]),
+        mkBone('q_legbr2', 'LegBR_lower', 'q_legbr', 0.45, [0, -0.45, 0]),
+        mkBone('q_tail1', 'Tail_01', 'q_hips', 0.3, [0, 0.1, 0.35]),
+        mkBone('q_tail2', 'Tail_02', 'q_tail1', 0.3, [0, -0.05, 0.3]),
+      ],
+    },
+    serpent: {
+      label: 'Serpent (snake)',
+      bones: [
+        mkBone('s_00', 'Spine_00', null, 0.28, [0, 0.3, 0.9]),
+        ...Array.from({ length: 7 }, (_, i) =>
+          mkBone(`s_0${i + 1}`, `Spine_0${i + 1}`, `s_0${i}`, 0.28, [0, 0, -0.28], 'Axial')
+        ),
+        mkBone('s_head', 'Head', 's_07', 0.22, [0, 0.02, -0.28], 'Cranial'),
+      ],
+    },
+    bird: {
+      label: 'Bird',
+      bones: [
+        mkBone('b_hips', 'Hips', null, 0.3, [0, 0.45, 0]),
+        mkBone('b_spine', 'Spine', 'b_hips', 0.25, [0, 0.18, 0.12]),
+        mkBone('b_neck', 'Neck', 'b_spine', 0.16, [0, 0.18, 0.1]),
+        mkBone('b_head', 'Head', 'b_neck', 0.18, [0, 0.1, 0.12], 'Cranial'),
+        mkBone('b_wingl', 'Wing_L', 'b_spine', 0.55, [-0.1, 0.08, 0]),
+        mkBone('b_wingtip_l', 'WingTip_L', 'b_wingl', 0.45, [-0.5, 0, 0]),
+        mkBone('b_wingr', 'Wing_R', 'b_spine', 0.55, [0.1, 0.08, 0]),
+        mkBone('b_wingtip_r', 'WingTip_R', 'b_wingr', 0.45, [0.5, 0, 0]),
+        mkBone('b_legl', 'Leg_L', 'b_hips', 0.3, [-0.08, -0.2, 0]),
+        mkBone('b_legr', 'Leg_R', 'b_hips', 0.3, [0.08, -0.2, 0]),
+        mkBone('b_tail', 'Tail', 'b_hips', 0.3, [0, 0.05, -0.28]),
+      ],
+    },
+    insect: {
+      label: 'Insect (6 legs)',
+      bones: [
+        mkBone('i_thorax', 'Thorax', null, 0.3, [0, 0.35, 0]),
+        mkBone('i_abdomen', 'Abdomen', 'i_thorax', 0.4, [0, -0.02, -0.35], 'Axial'),
+        mkBone('i_head', 'Head', 'i_thorax', 0.2, [0, 0.03, 0.3], 'Cranial'),
+        mkBone('i_ant_l', 'Antenna_L', 'i_head', 0.25, [-0.08, 0.08, 0.15]),
+        mkBone('i_ant_r', 'Antenna_R', 'i_head', 0.25, [0.08, 0.08, 0.15]),
+        ...([1, 2, 3] as const).flatMap((n) => [
+          mkBone(`i_leg${n}l`, `Leg${n}_L`, 'i_thorax', 0.35, [-0.12, -0.1, 0.25 - (n - 1) * 0.25]),
+          mkBone(`i_leg${n}r`, `Leg${n}_R`, 'i_thorax', 0.35, [0.12, -0.1, 0.25 - (n - 1) * 0.25]),
+        ]),
+      ],
+    },
+    fish: {
+      label: 'Fish',
+      bones: [
+        mkBone('f_00', 'Spine_00', null, 0.35, [0, 0.4, 0.5]),
+        mkBone('f_01', 'Spine_01', 'f_00', 0.35, [0, 0, -0.35], 'Axial'),
+        mkBone('f_02', 'Spine_02', 'f_01', 0.3, [0, 0, -0.32], 'Axial'),
+        mkBone('f_tail', 'TailFin', 'f_02', 0.3, [0, 0, -0.3]),
+        mkBone('f_dorsal', 'DorsalFin', 'f_01', 0.2, [0, 0.15, 0]),
+      ],
+    },
+    plant: {
+      label: 'Plant / Tree',
+      bones: [
+        mkBone('p_trunk', 'Trunk', null, 1.2, [0, 0, 0], 'Support'),
+        mkBone('p_br1', 'Branch_01', 'p_trunk', 0.8, [0.25, 1.0, 0], 'Support'),
+        mkBone('p_br2', 'Branch_02', 'p_trunk', 0.8, [-0.25, 1.1, 0.1], 'Support'),
+        mkBone('p_br3', 'Branch_03', 'p_trunk', 0.7, [0.1, 1.2, -0.2], 'Support'),
+        mkBone('p_br4', 'Branch_04', 'p_trunk', 0.7, [-0.1, 1.25, 0.2], 'Support'),
+        mkBone('p_crown', 'Crown', 'p_trunk', 0.9, [0, 1.35, 0], 'Canopy'),
+      ],
+    },
+  };
+
+  const applyCreaturePreset = (key: string) => {
+    const preset = CREATURE_PRESETS[key];
+    if (!preset) return;
+    setRigState((prev) => ({ ...prev, bones: preset.bones, selectedBone: preset.bones[0].id }));
+    notify(`Skeleton preset applied: ${preset.label} (${preset.bones.length} editable bones)`, 'success');
+  };
+
+  const onNpzFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    void (async () => {
+      try {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        const files = unzipSync(buf);
+        const qn = files['quats.npy'] ? parseNpy(files['quats.npy']) : null;
+        if (!qn) throw new Error('quats.npy missing in NPZ');
+        const frames = qn.shape[0] ?? 0;
+        const joints = qn.shape[1] ?? 0;
+        if (joints !== 77) throw new Error(`Expected 77 SOMA joints, got ${joints}`);
+        const allQuats = npyToFloat32(qn.data, qn.descr, frames * 77 * 4);
+        let fps = 30;
+        if (files['fps.npy']) {
+          const fn = parseNpy(files['fps.npy']);
+          fps = npyToFloat32(fn.data, fn.descr, 1)[0] || 30;
+        }
+        let hips: Float32Array | undefined;
+        let hipsScale: number | undefined;
+        if (files['hips.npy'] && files['joints0.npy']) {
+          const hn = parseNpy(files['hips.npy']);
+          hips = npyToFloat32(hn.data, hn.descr, frames * 3);
+          const jn = parseNpy(files['joints0.npy']);
+          const joints0 = npyToFloat32(jn.data, jn.descr, 77 * 3);
+          const pelvisBone = rigRef.current.bones.find((b) => b.name === 'Pelvis');
+          const ourHipsY = pelvisBone ? pelvisBone.offset[1] : 0.92;
+          const somaHipsY = joints0[1] || 1;
+          hipsScale = ourHipsY / somaHipsY;
+        }
+        const byBone = new Map<string, number>();
+        for (const [somaName, ourName] of Object.entries(SOMA_TO_OURS)) {
+          const idx = SOMA77.indexOf(somaName);
+          if (idx >= 0) byBone.set(ourName, idx);
+        }
+        const base = file.name.replace(/\.npz$/i, '');
+        const id = `npz_${base}`;
+        npzMotionsRef.current.set(id, { fps, frames, allQuats, byBone, refWorld: null, hips, hipsScale });
+        setRigState((prev) => ({
+          ...prev,
+          clips: [...prev.clips.filter((c) => c.id !== id), { id, name: `${base} (NPZ)`, tag: 'FK' as const, durationSec: Math.max(0.5, frames / fps), npzId: id }],
+          activeClip: id,
+          time: 0,
+          playing: true,
+        }));
+        notify(`Imported Kimodo NPZ "${file.name}": ${frames} frames @ ${fps}fps — world-turn retarget preview (in-place loop)`, 'success');
+      } catch (err) {
+        notify(`NPZ import failed: ${err instanceof Error ? err.message : 'parse error'}`, 'warn');
+      }
+    })();
+  };
+
+  const selectedBone = useMemo(
+    () => rigState.bones.find((b) => b.id === rigState.selectedBone) ?? rigState.bones[0],
+    [rigState.bones, rigState.selectedBone]
+  );
+
+  const activeClip = useMemo(
+    () => rigState.clips.find((c) => c.id === rigState.activeClip) ?? rigState.clips[0],
+    [rigState.clips, rigState.activeClip]
+  );
+
+  const parentBone = useMemo(
+    () =>
+      selectedBone?.parentId
+        ? rigState.bones.find((b) => b.id === selectedBone.parentId) ?? null
+        : null,
+    [rigState.bones, selectedBone]
+  );
+
+  // Build ordered tree list with depth for Skeleton Hierarchy
+  const orderedTreeBones = useMemo(() => {
+    const byParent = new Map<string | null, RigBone[]>();
+    for (const b of rigState.bones) {
+      const list = byParent.get(b.parentId) ?? [];
+      list.push(b);
+      byParent.set(b.parentId, list);
+    }
+    const out: Array<{ bone: RigBone; depth: number }> = [];
+    const walk = (pid: string | null, depth: number) => {
+      const kids = byParent.get(pid) ?? [];
+      for (const k of kids) {
+        out.push({ bone: k, depth });
+        walk(k.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    const q = boneFilter.trim().toLowerCase();
+    if (!q) return out;
+    return out.filter(
+      ({ bone }) => bone.name.toLowerCase().includes(q) || bone.id.toLowerCase().includes(q)
+    );
+  }, [rigState.bones, boneFilter]);
+
+
+  // Possible parents for reparenting (exclude self & descendants)
+  const validParentOptions = useMemo(() => {
+    if (!selectedBone || selectedBone.parentId === null) return [];
+    const blocked = new Set<string>([selectedBone.id]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const b of rigState.bones) {
+        if (b.parentId && blocked.has(b.parentId) && !blocked.has(b.id)) {
+          blocked.add(b.id);
+          added = true;
+        }
+      }
+    }
+    return rigState.bones.filter((b) => !blocked.has(b.id));
+  }, [rigState.bones, selectedBone]);
+
+  // 2D skeleton viewport — EXACT COPY of AssetFurnace bones.js rendering logic:
+  // - Double-pyramid bone geometry (waist at 0.12, tip at 1.0) scaled by bone length
+  // - Steel-blue #7FB2E5 bones, pale blue #CFE5FF joints
+  // - Joint size = average bone length * 0.12 (AF line 59)
+  // - Bone mesh positioned at parent, oriented along bone, scaled by length
+  // Preview only: PD solving runs in Rust (Chrono muscle link), never in the renderer.
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const camRef = useRef({ yaw: 0.32, pitch: 0.18, dist: 3.1 });
+  const blendRef = useRef({ clip: '', prev: null as string | null, start: 0 });
+  const poseRef = useRef<Map<string, { pos: [number, number, number]; rot: number[][] }> | null>(null);
+  const ikTargetsRef = useRef(new Map<string, [number, number, number]>());
+  const ikPolesRef = useRef(new Map<string, [number, number, number]>());
+  const npzMotionsRef = useRef(new Map<string, NpzMotion>());
+  const npzFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [blendClipId, setBlendClipId] = useState('');
+  const [blendWeight, setBlendWeight] = useState(0);
+  const [xfadeMs, setXfadeMs] = useState(250);
+  const xfadeRef = useRef(250);
+  xfadeRef.current = xfadeMs;
+  const blend2Ref = useRef({ id: '', w: 0 });
+  blend2Ref.current = { id: blendClipId, w: blendWeight };
+  const [speedBlendOn, setSpeedBlendOn] = useState(false);
+  const [speedBlendVal, setSpeedBlendVal] = useState(0.5);
+  const speedRef = useRef({ on: false, v: 0.5 });
+  speedRef.current = { on: speedBlendOn, v: speedBlendVal };
+  const [rootTravel, setRootTravel] = useState(false);
+  const rootTravelRef = useRef(false);
+  rootTravelRef.current = rootTravel;
+  const [rigLabel, setRigLabel] = useState('agent_rig_01.glb');
+  const [limbWeights, setLimbWeights] = useState<Record<string, 0 | 1>>({ legL: 1, legR: 1, armL: 1, armR: 1 });
+  const ikWeightsRef = useRef(new Map<string, 0 | 1>([['legL', 1], ['legR', 1], ['armL', 1], ['armR', 1]]));
+  const [showAnimGraph, setShowAnimGraph] = useState(false);
+  const [graphPos, setGraphPos] = useState<Record<string, { x: number; y: number }>>({});
+  const graphDragRef = useRef<{ id: string; dx: number; dy: number } | null>(null);
+  const [graphEdges, setGraphEdges] = useState<Array<[string, string]> | null>(null);
+  void graphEdges;
+  void setGraphEdges;
+  const [clipName, setClipName] = useState('');
+  const [newParamName, setNewParamName] = useState('');
+  const [linkFrom, setLinkFrom] = useState<string | null>(null);
+  const [graphMouse, setGraphMouse] = useState({ x: 0, y: 0 });
+  const graphNodePos = (id: string, i: number) => graphPos[id] ?? { x: 30 + (i % 4) * 200, y: 24 + Math.floor(i / 4) * 64 };
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    type V3 = [number, number, number];
+    const D2R = Math.PI / 180;
+    const mul = (a: number[][], b: number[][]) =>
+      a.map((r) => [0, 1, 2].map((j) => r[0] * b[0][j] + r[1] * b[1][j] + r[2] * b[2][j]));
+    const rotXYZ = (rx: number, ry: number, rz: number) => {
+      const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz);
+      const X = [[1, 0, 0], [0, cx, -sx], [0, sx, cx]];
+      const Y = [[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]];
+      const Z = [[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]];
+      return mul(X, mul(Y, Z));
+    };
+    const applyMat = (m: number[][], v: V3): V3 => [
+      m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2],
+      m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2],
+      m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2],
+    ];
+
+    const localRot = (b: RigBone, phase: number, clipName: string, impulse: number): V3 => {
+      let rx = b.rot[0] * D2R, ry = b.rot[1] * D2R, rz = b.rot[2] * D2R;
+      const cid = clipName.toLowerCase();
+      const s = Math.sin(phase);
+      const c = Math.cos(phase);
+      const kpFactor = Math.min(1.25, Math.max(0.65, b.kp / 140));
+      const legSwing = cid.includes('sprint') ? 1.0 : cid.includes('run') ? 0.8 : cid.includes('idle') ? 0.06 : cid.includes('walk') || cid.includes('zombie') ? 0.5 : cid.includes('sneak') || cid.includes('crouch') ? 0.35 : 0.48;
+      const armSwing = cid.includes('wave') || cid.includes('cheer') ? 0.12 : cid.includes('zombie') ? 0.3 : legSwing * 0.8;
+      const punch = cid.includes('punch') || cid.includes('hook') || cid.includes('jab') || cid.includes('one_two') || cid.includes('fight');
+      if (!b.parentId) {
+        rx += impulse * 0.28 + s * 0.04;
+        if (cid.includes('roll')) rx += s * 1.15;
+        else if (cid.includes('death')) rx += Math.sin(Math.min(phase * 0.3, Math.PI / 2)) * 1.3;
+        else if (cid.includes('hit')) rx -= Math.max(0, s) * 0.35;
+        else if (cid.includes('sit')) rx += 0.22;
+        else if (cid.includes('sneak') || cid.includes('crouch')) rx += 0.4;
+        else if (cid.includes('jump')) rx += 0.18 + s * 0.08;
+        return [rx, ry, rz];
+      }
+      const n = b.name;
+      if (n.includes('Thigh_L')) {
+        rx += s * legSwing * kpFactor;
+        if (cid.includes('kick')) rx += Math.max(0, s) * 1.15;
+        if (cid.includes('jump')) rx += 0.3 + s * 0.15;
+        if (cid.includes('sit')) rx -= 1.25;
+      } else if (n.includes('Thigh_R')) {
+        rx += -s * legSwing * kpFactor;
+        if (cid.includes('jump')) rx += 0.3 - s * 0.15;
+        if (cid.includes('sit')) rx -= 1.25;
+      } else if (n.includes('Knee_L')) {
+        rx += Math.max(0, -c) * legSwing * 0.9;
+        if (cid.includes('sit')) rx += 1.35;
+        if (cid.includes('sneak') || cid.includes('crouch')) rx += 0.5;
+      } else if (n.includes('Knee_R')) {
+        rx += Math.max(0, c) * legSwing * 0.9;
+        if (cid.includes('sit')) rx += 1.35;
+        if (cid.includes('sneak') || cid.includes('crouch')) rx += 0.5;
+      } else if (n.includes('UpperArm_L')) {
+        rx += -s * armSwing;
+        if (cid.includes('wave')) { rz -= 2.35; rx += Math.sin(phase * 3) * 0.35; }
+        else if (cid.includes('cheer') || cid.includes('dance') || cid.includes('robot')) { rz -= 2.15; rx += c * 0.3; }
+        else if (cid.includes('zombie')) rx -= 1.35;
+        else if (punch) rx += Math.max(0, s) * 1.25 - 0.45;
+      } else if (n.includes('UpperArm_R')) {
+        rx += s * armSwing;
+        if (cid.includes('cheer') || cid.includes('dance') || cid.includes('robot')) { rz += 2.15; rx += -c * 0.3; }
+        else if (cid.includes('zombie')) rx -= 1.35;
+        else if (cid.includes('one_two')) rx += Math.max(0, -s) * 1.25 - 0.45;
+        else if (punch) rx -= 0.55;
+      } else if (n.includes('ForeArm_L')) {
+        if (cid.includes('wave')) rx += Math.sin(phase * 3 + 0.6) * 0.4;
+        else if (punch) rx -= 0.85;
+        else if (cid.includes('zombie')) rx -= 0.25;
+      } else if (n.includes('ForeArm_R')) {
+        if (punch) rx -= 0.85;
+        else if (cid.includes('zombie')) rx -= 0.25;
+      } else if (n.includes('Hand_L') || n.includes('Hand_R')) {
+        if (cid.includes('wave')) rx += Math.sin(phase * 3 + 1.2) * 0.5;
+      } else if (n.includes('Spine') || n.includes('Chest')) {
+        rx += s * 0.08 + impulse * 0.14;
+        if (cid.includes('sneak') || cid.includes('crouch') || cid.includes('sit')) rx += 0.28;
+        if (cid.includes('dance') || cid.includes('robot')) rz += s * 0.18;
+        if (cid.includes('strafe_left')) rz += 0.18;
+        else if (cid.includes('strafe_right')) rz -= 0.18;
+        if (cid.includes('hit')) rx -= Math.max(0, s) * 0.25;
+      } else if (n.includes('Head') || n.includes('Neck')) {
+        rx += s * 0.04;
+        if (cid.includes('dance') || cid.includes('robot')) ry += s * 0.5;
+      }
+      return [rx, ry, rz];
+    };
+
+    const sampleQuatTrack = (track: { times: number[]; quats: number[] }, t: number): THREE.Quaternion => {
+      const { times, quats } = track;
+      if (!times.length) return new THREE.Quaternion();
+      let i = 0;
+      while (i < times.length - 1 && times[i + 1] < t) i++;
+      const t0 = times[i];
+      const t1 = times[Math.min(i + 1, times.length - 1)];
+      const f = t1 > t0 ? Math.min(1, Math.max(0, (t - t0) / (t1 - t0))) : 0;
+      const at = (k: number) => new THREE.Quaternion(quats[k * 4], quats[k * 4 + 1], quats[k * 4 + 2], quats[k * 4 + 3]);
+      const qa = at(i);
+      const qb = at(Math.min(i + 1, times.length - 1));
+      if (qa.dot(qb) < 0) qb.set(-qb.x, -qb.y, -qb.z, -qb.w);
+      qa.x += (qb.x - qa.x) * f;
+      qa.y += (qb.y - qa.y) * f;
+      qa.z += (qb.z - qa.z) * f;
+      qa.w += (qb.w - qa.w) * f;
+      return qa.normalize();
+    };
+
+    const somaWorldQuats = (motion: NpzMotion, frameFloat: number): THREE.Quaternion[] => {
+      const ff = ((frameFloat % motion.frames) + motion.frames) % motion.frames;
+      const f0 = Math.floor(ff);
+      const f1 = (f0 + 1) % motion.frames;
+      const fr = ff - f0;
+      const local: THREE.Quaternion[] = [];
+      for (let j = 0; j < 77; j++) {
+        const o0 = (f0 * 77 + j) * 4;
+        const o1 = (f1 * 77 + j) * 4;
+        let x = motion.allQuats[o0], y = motion.allQuats[o0 + 1], z = motion.allQuats[o0 + 2], w = motion.allQuats[o0 + 3];
+        let x1 = motion.allQuats[o1], y1 = motion.allQuats[o1 + 1], z1 = motion.allQuats[o1 + 2], w1 = motion.allQuats[o1 + 3];
+        if (x * x1 + y * y1 + z * z1 + w * w1 < 0) { x1 = -x1; y1 = -y1; z1 = -z1; w1 = -w1; }
+        x += (x1 - x) * fr; y += (y1 - y) * fr; z += (z1 - z) * fr; w += (w1 - w) * fr;
+        const l = Math.hypot(x, y, z, w) || 1;
+        local.push(new THREE.Quaternion(x / l, y / l, z / l, w / l));
+      }
+      const world: THREE.Quaternion[] = [];
+      for (let j = 0; j < 77; j++) {
+        const p = SOMA_PARENTS[j];
+        world.push(p < 0 ? local[j] : world[p].clone().multiply(local[j]));
+      }
+      return world;
+    };
+
+    const npzPose = (bones: RigBone[], time: number, motion: NpzMotion): Map<string, { pos: V3; rot: number[][] }> => {
+      const S = rigScaleRef.current;
+      const byIdP = new Map(bones.map((b) => [b.id, b]));
+      const worldT = somaWorldQuats(motion, time * motion.fps);
+      if (!motion.refWorld) {
+        const w0 = somaWorldQuats(motion, 0);
+        motion.refWorld = new Float32Array(77 * 4);
+        w0.forEach((q, j) => {
+          motion.refWorld![j * 4] = q.x;
+          motion.refWorld![j * 4 + 1] = q.y;
+          motion.refWorld![j * 4 + 2] = q.z;
+          motion.refWorld![j * 4 + 3] = q.w;
+        });
+      }
+      const refWorld = motion.refWorld;
+      const restWorldCache = new Map<string, number[][]>();
+      const restWorldOf = (b: RigBone, seen: Set<string>): number[][] => {
+        const hit = restWorldCache.get(b.id);
+        if (hit) return hit;
+        const local = rotXYZ(b.rot[0] * D2R, b.rot[1] * D2R, b.rot[2] * D2R);
+        const parent = b.parentId ? byIdP.get(b.parentId) : undefined;
+        const out = parent && !seen.has(b.id) ? mul(restWorldOf(parent, new Set([...seen, b.id])), local) : local;
+        restWorldCache.set(b.id, out);
+        return out;
+      };
+      const world = new Map<string, { pos: V3; rot: number[][] }>();
+      const resolve = (b: RigBone, seen: Set<string>): { pos: V3; rot: number[][] } => {
+        const hit = world.get(b.id);
+        if (hit) return hit;
+        const parent = b.parentId ? byIdP.get(b.parentId) : undefined;
+        const parentRes = parent && !seen.has(b.id) ? resolve(parent, new Set([...seen, b.id])) : null;
+        const somaIdx = motion.byBone.get(b.name);
+        let Rworld: number[][];
+        if (somaIdx !== undefined) {
+          const refQ = new THREE.Quaternion(refWorld[somaIdx * 4], refWorld[somaIdx * 4 + 1], refWorld[somaIdx * 4 + 2], refWorld[somaIdx * 4 + 3]);
+          const turn = worldT[somaIdx].clone().multiply(refQ.invert());
+          const e = new THREE.Matrix4().makeRotationFromQuaternion(turn).elements;
+          const turnMat = [[e[0], e[4], e[8]], [e[1], e[5], e[9]], [e[2], e[6], e[10]]];
+          Rworld = mul(turnMat, restWorldOf(b, new Set()));
+        } else {
+          const local = rotXYZ(b.rot[0] * D2R, b.rot[1] * D2R, b.rot[2] * D2R);
+          Rworld = parentRes ? mul(parentRes.rot, local) : local;
+        }
+        let pos: V3;
+        if (parentRes) {
+          const off = applyMat(parentRes.rot, [b.offset[0] * S, b.offset[1] * S, b.offset[2] * S]);
+          pos = [parentRes.pos[0] + off[0], parentRes.pos[1] + off[1], parentRes.pos[2] + off[2]];
+        } else {
+          let hx = 0, hy = 0, hz = 0;
+          if (motion.hips && motion.hipsScale) {
+            const ff2 = ((time * motion.fps) % motion.frames + motion.frames) % motion.frames;
+            const hf0 = Math.floor(ff2);
+            const hf1 = (hf0 + 1) % motion.frames;
+            const hfr = ff2 - hf0;
+            const hipAt = (a: number) => motion.hips![hf0 * 3 + a] + (motion.hips![hf1 * 3 + a] - motion.hips![hf0 * 3 + a]) * hfr;
+            hx = (hipAt(0) - motion.hips[0]) * motion.hipsScale;
+            hy = (hipAt(1) - motion.hips[1]) * motion.hipsScale;
+            hz = (hipAt(2) - motion.hips[2]) * motion.hipsScale;
+          }
+          pos = [b.offset[0] * S + hx * S, b.offset[1] * S + hy * S, b.offset[2] * S + hz * S];
+        }
+        const out = { pos, rot: Rworld };
+        world.set(b.id, out);
+        return out;
+      };
+      for (const b of bones) resolve(b, new Set());
+      return world;
+    };
+
+    const sampleVec3Track = (track: { times: number[]; values: number[] }, t: number): V3 => {
+      const { times, values } = track;
+      if (!times.length) return [0, 0, 0];
+      let i = 0;
+      while (i < times.length - 1 && times[i + 1] < t) i++;
+      const t0 = times[i];
+      const t1 = times[Math.min(i + 1, times.length - 1)];
+      const f = t1 > t0 ? Math.min(1, Math.max(0, (t - t0) / (t1 - t0))) : 0;
+      const at = (k: number): V3 => [values[k * 3], values[k * 3 + 1], values[k * 3 + 2]];
+      const a = at(i);
+      const b = at(Math.min(i + 1, times.length - 1));
+      return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+    };
+
+    const computePose = (bones: RigBone[], time: number, clipName: string, impulse: number) => {
+      const phase = time * Math.PI * 1.5;
+      const S = rigScaleRef.current;
+      const cid = clipName.toLowerCase();
+      const amp = cid.includes('idle') ? 0.08 : cid.includes('sprint') ? 0.85 : cid.includes('run') ? 0.62 : 0.48;
+      const bounce = cid.includes('jump')
+        ? Math.abs(Math.sin(phase)) * 0.32
+        : cid.includes('death')
+          ? -Math.sin(Math.min(phase * 0.32, Math.PI / 2)) * 0.5
+          : Math.abs(Math.cos(phase)) * amp * 0.08;
+      const clipObj = rigRef.current.clips.find((c) => c.id === clipName);
+      const clipTracks = clipObj?.tracks;
+      const clipPosTracks = clipObj?.posTracks;
+      const npzMotion = npzMotionsRef.current.get(clipName);
+      if (npzMotion) return npzPose(bones, time, npzMotion);
+      const byId = new Map(bones.map((b) => [b.id, b]));
+      const world = new Map<string, { pos: V3; rot: number[][] }>();
+      const resolve = (b: RigBone, seen: Set<string>): { pos: V3; rot: number[][] } => {
+        const hit = world.get(b.id);
+        if (hit) return hit;
+        const track = clipTracks?.[b.id];
+        let lr: V3;
+        if (track) {
+          const eu = new THREE.Euler().setFromQuaternion(sampleQuatTrack(track, time), 'XYZ');
+          lr = [eu.x, eu.y, eu.z];
+        } else {
+          lr = localRot(b, phase, clipName, impulse);
+        }
+        let lr2 = lr;
+        for (const con of b.constraints ?? []) {
+          if (con.type === 'copy-rotation') {
+            const target = bones.find((x) => x.name === con.target);
+            if (target && target.id !== b.id) lr2 = localRot(target, phase, clipName, impulse);
+          } else if (con.type === 'limit-rotation') {
+            lr2 = [
+              Math.min(con.max[0] * D2R, Math.max(con.min[0] * D2R, lr2[0])),
+              Math.min(con.max[1] * D2R, Math.max(con.min[1] * D2R, lr2[1])),
+              Math.min(con.max[2] * D2R, Math.max(con.min[2] * D2R, lr2[2])),
+            ];
+          }
+        }
+        const local = rotXYZ(lr2[0], lr2[1], lr2[2]);
+        let out: { pos: V3; rot: number[][] };
+        if (b.parentId && byId.has(b.parentId) && !seen.has(b.id)) {
+          seen.add(b.id);
+          const parent = resolve(byId.get(b.parentId)!, seen);
+          const off = applyMat(parent.rot, [b.offset[0] * S, b.offset[1] * S, b.offset[2] * S]);
+          const pos: V3 = [parent.pos[0] + off[0], parent.pos[1] + off[1], parent.pos[2] + off[2]];
+          out = { pos, rot: mul(parent.rot, local) };
+        } else {
+          const posTrack = clipPosTracks?.[b.id];
+          const sampledPos = posTrack ? sampleVec3Track(posTrack, time) : null;
+          const pos: V3 = sampledPos
+            ? [sampledPos[0] * S, sampledPos[1] * S + bounce, sampledPos[2] * S]
+            : [b.offset[0] * S, b.offset[1] * S + bounce, b.offset[2] * S];
+          out = { pos, rot: local };
+        }
+        world.set(b.id, out);
+        return out;
+      };
+      for (const b of bones) resolve(b, new Set());
+      return world;
+    };
+
+    const project = (pt: V3, w: number, h: number) => {
+      const { yaw, pitch, dist } = camRef.current;
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const camPos: V3 = [dist * cp * sy, 0.95 + dist * sp, dist * cp * cy];
+      const fx = -camPos[0], fy = 0.95 - camPos[1], fz = -camPos[2];
+      const fl = Math.hypot(fx, fy, fz) || 1;
+      const fwd: V3 = [fx / fl, fy / fl, fz / fl];
+      const rxv = -fwd[2], rzv = fwd[0], rl = Math.hypot(rxv, rzv) || 1;
+      const right: V3 = [rxv / rl, 0, rzv / rl];
+      const up: V3 = [
+        right[1] * fwd[2] - right[2] * fwd[1],
+        right[2] * fwd[0] - right[0] * fwd[2],
+        right[0] * fwd[1] - right[1] * fwd[0],
+      ];
+      const dx = pt[0] - camPos[0], dy = pt[1] - camPos[1], dz = pt[2] - camPos[2];
+      const cz = dx * fwd[0] + dy * fwd[1] + dz * fwd[2];
+      if (cz <= 0.2) return null;
+      const cx = dx * right[0] + dy * right[1] + dz * right[2];
+      const cy2 = dx * up[0] + dy * up[1] + dz * up[2];
+      const fov = h * 1.15;
+      return { x: w * 0.5 + (cx / cz) * fov, y: h * 0.5 - (cy2 / cz) * fov, z: cz };
+    };
+
+    const thickFor = (name: string) => {
+      if (name.includes('Pelvis')) return 10;
+      if (name.includes('Spine_01')) return 10;
+      if (name.includes('Spine_02')) return 9;
+      if (name.includes('Chest')) return 10;
+      if (name.includes('Head') || name.includes('Neck')) return 7;
+      if (name.includes('Thigh')) return 7;
+      if (name.includes('Shin') || name.includes('Knee')) return 6;
+      if (name.includes('Foot')) return 5;
+      if (name.includes('Hand')) return 4;
+      return 5;
+    };
+
+    const TISSUES: Array<{ match: string; rx: number; ry: number; offY: number; col: string; stroke: string }> = [
+      { match: 'Pelvis', rx: 22, ry: 15, offY: 0.04, col: 'rgba(245, 158, 11, 0.24)', stroke: 'rgba(245, 158, 11, 0.72)' },
+      { match: 'Spine_02', rx: 20, ry: 18, offY: -0.02, col: 'rgba(158, 202, 255, 0.16)', stroke: 'rgba(158, 202, 255, 0.52)' },
+      { match: 'Thigh_L', rx: 13, ry: 22, offY: -0.18, col: 'rgba(245, 158, 11, 0.20)', stroke: 'rgba(245, 158, 11, 0.65)' },
+      { match: 'Thigh_R', rx: 13, ry: 22, offY: -0.18, col: 'rgba(245, 158, 11, 0.20)', stroke: 'rgba(245, 158, 11, 0.65)' },
+      { match: 'Pouch', rx: 11, ry: 13, offY: 0.0, col: 'rgba(255, 200, 117, 0.30)', stroke: '#FFC875' },
+    ];
+    const FIBERS: Array<[string, string, number, string]> = [
+      ['Pelvis', 'Knee_L', 0.06, '#E05A5A'],
+      ['Pelvis', 'Knee_R', -0.06, '#E05A5A'],
+      ['Spine_01', 'Spine_02', 0.04, '#F59E0B'],
+      ['Spine_02', 'UpperArm_L', 0.03, '#F59E0B'],
+      ['Spine_02', 'UpperArm_R', -0.03, '#F59E0B'],
+      ['Chest', 'Hand_L', 0.03, '#F59E0B'],
+      ['Chest', 'Hand_R', -0.03, '#F59E0B'],
+      ['Knee_L', 'Toe_L', 0.02, '#E05A5A'],
+      ['Knee_R', 'Toe_R', -0.02, '#E05A5A'],
+    ];
+
+    let jointCache: Array<{ id: string; x: number; y: number }> = [];
+    let raf = 0;
+    let orbiting = false;
+    let dragId: string | null = null;
+    let dragPole: string | null = null;
+    let lx = 0, ly = 0;
+
+    const drawSkeleton = (pose: Map<string, { pos: V3 }>, bones: RigBone[], w: number, h: number, alpha: number, ghost: boolean) => {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const links: Array<{ fromX: number; fromY: number; toX: number; toY: number; len: number; isSel: boolean }> = [];
+      for (const b of bones) {
+        if (!b.parentId) continue;
+        const a = pose.get(b.parentId)?.pos;
+        const c = pose.get(b.id)?.pos;
+        if (!a || !c) continue;
+        const sa = project(a, w, h);
+        const sb = project(c, w, h);
+        if (!sa || !sb) continue;
+        const selId = rigRef.current.selectedBone;
+        const isSel = !ghost && (b.id === selId || b.parentId === selId);
+        const dx = sb.x - sa.x, dy = sb.y - sa.y;
+        const len = Math.hypot(dx, dy) || 1;
+        links.push({ fromX: sa.x, fromY: sa.y, toX: sb.x, toY: sb.y, len, isSel });
+      }
+      // AF joint size: average bone length * 0.12
+      const totalLen = links.reduce((s, l) => s + l.len, 0);
+      const jointSize = Math.max(1.5, (totalLen / Math.max(links.length, 1)) * 0.12);
+      // Draw bones (double pyramid: wide at parent, tapering to point at child)
+      for (const l of links) {
+        const dx = l.toX - l.fromX, dy = l.toY - l.fromY;
+        const len = Math.hypot(dx, dy) || 1;
+        const ux = dx / len, uy = dy / len;
+        const px = -uy, py = ux;
+        const w0 = jointSize * 1.5;
+        const wx = l.fromX + ux * len * 0.12, wy = l.fromY + uy * len * 0.12;
+        ctx.fillStyle = ghost ? 'rgba(158, 202, 255, 0.6)' : l.isSel ? '#9ECAFF' : '#7FB2E5';
+        ctx.beginPath();
+        ctx.moveTo(l.fromX, l.fromY);
+        ctx.lineTo(wx + px * w0, wy + py * w0);
+        ctx.lineTo(l.toX, l.toY);
+        ctx.lineTo(wx - px * w0, wy - py * w0);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Joints are drawn once in the main render loop (single pass, AF sizing).
+      ctx.restore();
+    };
+
+    const render = () => {
+      const parent = canvas.parentElement;
+      if (!parent) return;
+      const rect = parent.getBoundingClientRect();
+      if (rect.width < 20 || rect.height < 20) return;
+      const W = Math.floor(rect.width), H = Math.floor(rect.height);
+      if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+      const st = rigRef.current;
+      const ov = overlaysRef.current;
+      ctx.clearRect(0, 0, W, H);
+      const bg = ctx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, '#1B2129');
+      bg.addColorStop(1, '#14181F');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(130, 152, 178, 0.16)';
+      ctx.lineWidth = 1;
+      for (let i = -4; i <= 4; i++) {
+        const a = project([i * 0.4, 0, -1.6], W, H);
+        const b = project([i * 0.4, 0, 1.6], W, H);
+        if (a && b) { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+        const c = project([-1.6, 0, i * 0.4], W, H);
+        const d = project([1.6, 0, i * 0.4], W, H);
+        if (c && d) { ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.stroke(); }
+      }
+      const byName = new Map(st.bones.map((b) => [b.name, b]));
+      const findBone = (n: string) => byName.get(n) ?? st.bones.find((x) => x.name.includes(n));
+      const poseAt = (t: number, clipId: string = st.activeClip) => computePose(st.bones, t, clipId, t === st.time ? st.impulseKick : 0);
+      if (st.onionSkin) drawSkeleton(poseAt(Math.max(0, st.time - 0.18)), st.bones, W, H, 0.55, true);
+      const mixPoseMaps = (a: Map<string, { pos: V3; rot: number[][] }>, b: Map<string, { pos: V3; rot: number[][] }>, k: number) => {
+        const out = new Map<string, { pos: V3; rot: number[][] }>();
+        const norm3 = (v: number[]) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+        for (const [id, bv] of b) {
+          const av = a.get(id);
+          if (!av) { out.set(id, bv); continue; }
+          const pos: V3 = [av.pos[0] + (bv.pos[0] - av.pos[0]) * k, av.pos[1] + (bv.pos[1] - av.pos[1]) * k, av.pos[2] + (bv.pos[2] - av.pos[2]) * k];
+          const m = bv.rot.map((row, i) => row.map((val, j) => av.rot[i][j] + (val - av.rot[i][j]) * k));
+          const c0 = norm3([m[0][0], m[1][0], m[2][0]]);
+          let c1 = norm3([m[0][1], m[1][1], m[2][1]]);
+          const dot = c0[0] * c1[0] + c0[1] * c1[1] + c0[2] * c1[2];
+          c1 = norm3([c1[0] - dot * c0[0], c1[1] - dot * c0[1], c1[2] - dot * c0[2]]);
+          const c2 = [c0[1] * c1[2] - c0[2] * c1[1], c0[2] * c1[0] - c0[0] * c1[2], c0[0] * c1[1] - c0[1] * c1[0]];
+          out.set(id, { pos, rot: [[c0[0], c1[0], c2[0]], [c0[1], c1[1], c2[1]], [c0[2], c1[2], c2[2]]] });
+        }
+        return out;
+      };
+      let pose = (() => {
+        // Godot AnimationPlayer-style clip crossfade: default blend time 0.25s on switch.
+        const curId = st.activeClip;
+        const b = blendRef.current;
+        if (b.clip !== curId) blendRef.current = { clip: curId, prev: b.clip || null, start: performance.now() };
+        const bb = blendRef.current;
+        const base = poseAt(st.time, curId);
+        if (!bb.prev || bb.prev === curId) return base;
+        const k = Math.min(1, (performance.now() - bb.start) / Math.max(1, xfadeRef.current));
+        if (k >= 1) return base;
+        const prevPose = poseAt(st.time, bb.prev);
+        const out = new Map<string, { pos: V3; rot: number[][] }>();
+        const norm3 = (a: number[]) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+        for (const [id, v] of base) {
+          const pv = prevPose.get(id);
+          if (!pv) { out.set(id, v); continue; }
+          const pos: V3 = [pv.pos[0] + (v.pos[0] - pv.pos[0]) * k, pv.pos[1] + (v.pos[1] - pv.pos[1]) * k, pv.pos[2] + (v.pos[2] - pv.pos[2]) * k];
+          const m = v.rot.map((row, i) => row.map((val, j) => pv.rot[i][j] + (val - pv.rot[i][j]) * k));
+          const c0 = norm3([m[0][0], m[1][0], m[2][0]]);
+          let c1 = norm3([m[0][1], m[1][1], m[2][1]]);
+          const dot = c0[0] * c1[0] + c0[1] * c1[1] + c0[2] * c1[2];
+          c1 = norm3([c1[0] - dot * c0[0], c1[1] - dot * c0[1], c1[2] - dot * c0[2]]);
+          const c2 = [c0[1] * c1[2] - c0[2] * c1[1], c0[2] * c1[0] - c0[0] * c1[2], c0[0] * c1[1] - c0[1] * c1[0]];
+          out.set(id, { pos, rot: [[c0[0], c1[0], c2[0]], [c0[1], c1[1], c2[1]], [c0[2], c1[2], c2[2]]] });
+        }
+        return out;
+      })();
+      const sp = speedRef.current;
+      if (sp.on) {
+        const v = Math.min(1, Math.max(0, sp.v));
+        const wWalk = v < 0.5 ? 1 - v * 2 : 0;
+        const wJog = v < 0.5 ? v * 2 : (1 - v) * 2;
+        const wSprint = v >= 0.5 ? (v - 0.5) * 2 : 0;
+        let acc = poseAt(st.time, 'walk');
+        if (wJog > 0) acc = mixPoseMaps(acc, poseAt(st.time, 'run'), Math.min(1, wJog / Math.max(0.001, wWalk + wJog)));
+        if (wSprint > 0) acc = mixPoseMaps(acc, poseAt(st.time, 'sprint'), wSprint);
+        pose = acc;
+      } else {
+        const b2 = blend2Ref.current;
+        if (b2.id && b2.w > 0 && b2.id !== st.activeClip) pose = mixPoseMaps(pose, poseAt(st.time, b2.id), b2.w);
+      }
+      poseRef.current = pose;
+      const pelvisBone = findBone('Pelvis') ?? st.bones.find((b) => b.id === 'bone_00');
+      const pelvis = pelvisBone ? pose.get(pelvisBone.id)?.pos : undefined;
+      if (ov.showCom && pelvis) {
+        const top = project(pelvis, W, H);
+        const bot = project([pelvis[0], 0, pelvis[2]], W, H);
+        if (top && bot) {
+          ctx.save();
+          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = '#63B85A';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(top.x, top.y); ctx.lineTo(bot.x, bot.y); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = '#63B85A';
+          ctx.beginPath(); ctx.arc(bot.x, bot.y, 5, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+        for (const b of st.bones) {
+          if (!b.name.includes('Foot')) continue;
+          const fp = pose.get(b.id)?.pos;
+          if (!fp || fp[1] >= 0.14) continue;
+          const sp = project([fp[0], 0.01, fp[2]], W, H);
+          if (sp) {
+            ctx.strokeStyle = 'rgba(99, 184, 90, 0.85)';
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.ellipse(sp.x, sp.y, 16, 7, 0, 0, Math.PI * 2); ctx.stroke();
+          }
+        }
+      }
+      drawSkeleton(pose, st.bones, W, H, 1.0, false);
+      const pouchBone = st.bones.find((b) => b.name.includes('Pouch')) ?? st.bones.find((b) => b.jiggle);
+      if (ov.showSoftTissue && pelvis && pouchBone) {
+        const pp = pose.get(pouchBone.id)?.pos;
+        const a = project(pelvis, W, H);
+        const b = pp ? project(pp, W, H) : null;
+        if (a && b) {
+          ctx.save();
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = '#A8D8A8';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+          ctx.restore();
+        }
+      }
+      if (ov.showSoftTissue) {
+        for (const t of TISSUES) {
+          const b = findBone(t.match);
+          if (!b) continue;
+          const wp = pose.get(b.id)?.pos;
+          if (!wp) continue;
+          const sp = project([wp[0], wp[1] + t.offY, wp[2]], W, H);
+          if (!sp) continue;
+          // Capsule-fitted envelope: sized/oriented from the bone's own capsule.
+          const parentBoneT = b.parentId ? st.bones.find((x) => x.id === b.parentId) : undefined;
+          const pp = parentBoneT ? pose.get(parentBoneT.id)?.pos : undefined;
+          const psp = pp ? project(pp, W, H) : null;
+          const segAng = psp ? Math.atan2(sp.y - psp.y, sp.x - psp.x) : 0;
+          const segLenPx = psp ? Math.hypot(sp.x - psp.x, sp.y - psp.y) : t.rx * 2;
+          const squash = 1 + (st.softSquash || 0.4) * Math.sin(st.time * 4.2) * 0.14;
+          const lagX = Math.sin(st.time * 6) * 2 * (1 - st.softRigidity);
+          const isSel = b.id === st.selectedBone;
+          const rxPx = Math.max(6, segLenPx * 0.62 * (1 + (b.capsuleRadiusM ?? 0.08) * 2) * squash);
+          const ryPx = Math.max(4, segLenPx * 0.3 * (1 + (b.capsuleRadiusM ?? 0.08) * 2) / squash);
+          ctx.fillStyle = t.col;
+          ctx.strokeStyle = isSel ? '#9ECAFF' : t.stroke;
+          ctx.lineWidth = isSel ? 2.0 : 1.2;
+          ctx.beginPath();
+          ctx.ellipse(sp.x + lagX, sp.y, rxPx, ryPx, segAng, 0, Math.PI * 2);
+          ctx.fill(); ctx.stroke();
+        }
+      }
+      if (ov.showMuscles) {
+        for (const [an, bn, off, col] of FIBERS) {
+          const ba = findBone(an);
+          const bb = findBone(bn);
+          if (!ba || !bb) continue;
+          const pa0 = pose.get(ba.id)?.pos;
+          const pb0 = pose.get(bb.id)?.pos;
+          if (!pa0 || !pb0) continue;
+          // Muscle belly preview: 3 strands fanning origin bone -> insertion bone.
+          for (const lat of [-0.055, 0, 0.055]) {
+            const pa = project([pa0[0] + off + lat, pa0[1], pa0[2] + 0.04], W, H);
+            const pb = project([pb0[0] + off * 0.5 + lat * 0.4, pb0[1], pb0[2] + 0.04], W, H);
+            if (!pa || !pb) continue;
+            const mx = (pa.x + pb.x) / 2 + off * 60;
+            const my = (pa.y + pb.y) / 2 + 3;
+            ctx.strokeStyle = col;
+            ctx.globalAlpha = lat === 0 ? 0.95 : 0.55;
+            ctx.lineWidth = (lat === 0 ? 3.2 : 1.8) + st.impulseKick * 1.8;
+            ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.quadraticCurveTo(mx, my, pb.x, pb.y); ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+        }
+      }
+      jointCache = [];
+      const avgSeg = (() => {
+        let tot = 0;
+        let n = 0;
+        for (const b of st.bones) {
+          if (!b.parentId) continue;
+          const pa = pose.get(b.parentId)?.pos;
+          const pb = pose.get(b.id)?.pos;
+          if (!pa || !pb) continue;
+          const sa = project(pa, W, H);
+          const sb = project(pb, W, H);
+          if (!sa || !sb) continue;
+          tot += Math.hypot(sb.x - sa.x, sb.y - sa.y);
+          n++;
+        }
+        return n ? tot / n : 24;
+      })();
+      const jointSizePx = Math.max(2, avgSeg * 0.12);
+      for (const b of st.bones) {
+        const wp = pose.get(b.id)?.pos;
+        if (!wp) continue;
+        const sp = project(wp, W, H);
+        if (!sp) continue;
+        jointCache.push({ id: b.id, x: sp.x, y: sp.y });
+        const isSel = b.id === st.selectedBone;
+        ctx.fillStyle = isSel ? '#9ECAFF' : b.name.includes('Pouch') ? '#A8D8A8' : '#CFE5FF';
+        const hasChild = st.bones.some((x) => x.parentId === b.id);
+        const jr = jointSizePx * (hasChild ? 1 : 0.65) + (isSel ? 1.5 : 0);
+        if (b.shapeKind === 'box') {
+          ctx.fillRect(sp.x - jr, sp.y - jr, jr * 2, jr * 2);
+        } else if (b.shapeKind === 'line') {
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, b.shapeKind === 'sphere' ? jr + 1.5 : jr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (b.jiggle && b.parentId) {
+          const pp = pose.get(b.parentId)?.pos;
+          const spp = pp ? project(pp, W, H) : null;
+          if (spp) {
+            const ampJ = Math.min(1, Math.max(0, b.jiggleAmp ?? 0.5));
+            const lag = Math.sin(st.time * 7 + sp.x * 0.01) * 5 * ampJ;
+            ctx.fillStyle = 'rgba(168, 216, 168, 0.30)';
+            ctx.strokeStyle = 'rgba(168, 216, 168, 0.85)';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.ellipse((spp.x + sp.x) / 2 + lag, (spp.y + sp.y) / 2, 13 * ampJ + 6, 9 * ampJ + 4, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+        if (isSel) {
+          ctx.strokeStyle = '#E05A5A'; ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.ellipse(sp.x, sp.y, 18, 12, 0.25, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = '#63B85A';
+          ctx.beginPath(); ctx.ellipse(sp.x, sp.y, 14, 20, -0.2, 0, Math.PI * 2); ctx.stroke();
+        }
+      }
+      if (rigToolRef.current === 'IKTarget') {
+        for (const [, tp] of ikTargetsRef.current) {
+          const sp = project(tp, W, H);
+          if (!sp) continue;
+          ctx.strokeStyle = '#9ECAFF'; ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.arc(sp.x, sp.y, 9, 0, Math.PI * 2); ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(sp.x - 13, sp.y); ctx.lineTo(sp.x - 5, sp.y);
+          ctx.moveTo(sp.x + 5, sp.y); ctx.lineTo(sp.x + 13, sp.y);
+          ctx.moveTo(sp.x, sp.y - 13); ctx.lineTo(sp.x, sp.y - 5);
+          ctx.moveTo(sp.x, sp.y + 5); ctx.lineTo(sp.x, sp.y + 13);
+          ctx.stroke();
+        }
+        for (const [, pp] of ikPolesRef.current) {
+          const sp2 = project(pp, W, H);
+          if (!sp2) continue;
+          ctx.strokeStyle = '#FF897D'; ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(sp2.x, sp2.y - 10);
+          ctx.lineTo(sp2.x + 10, sp2.y);
+          ctx.lineTo(sp2.x, sp2.y + 10);
+          ctx.lineTo(sp2.x - 10, sp2.y);
+          ctx.closePath();
+          ctx.stroke();
+        }
+      }
+    };
+
+    const loop = () => { raf = requestAnimationFrame(loop); render(); };
+    raf = requestAnimationFrame(loop);
+
+    const onPointerDown = (e: PointerEvent) => {
+      lx = e.clientX; ly = e.clientY;
+      if (e.button === 2 || e.button === 1 || e.altKey) { orbiting = true; return; }
+      if (rigToolRef.current === 'IKTarget') {
+        const rect0 = canvas.getBoundingClientRect();
+        const sx0 = e.clientX - rect0.left, sy0 = e.clientY - rect0.top;
+        for (const [endName, tp] of ikPolesRef.current) {
+          const sp = project(tp, canvas.width, canvas.height);
+          if (sp && Math.hypot(sp.x - sx0, sp.y - sy0) < 16) { dragPole = endName; return; }
+        }
+      }
+      const rect = canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+      let best: string | null = null, bestD = 22;
+      for (const j of jointCache) {
+        const d = Math.hypot(j.x - sx, j.y - sy);
+        if (d < bestD) { bestD = d; best = j.id; }
+      }
+      if (best) {
+        dragId = best;
+        const picked = rigRef.current.bones.find((b) => b.id === best);
+        setRigState((r) => ({ ...r, selectedBone: best!, kp: picked?.kp ?? r.kp, kd: picked?.kd ?? r.kd }));
+      }
+    };
+    const solveLimbToTarget = (endName: string, T: V3) => {
+      const stNow = rigRef.current;
+      const pairs: Record<string, [string, string]> = {
+        Foot_L: ['Thigh_L', 'Knee_L'], Foot_R: ['Thigh_R', 'Knee_R'],
+        Hand_L: ['UpperArm_L', 'ForeArm_L'], Hand_R: ['UpperArm_R', 'ForeArm_R'],
+      };
+      const pair = pairs[endName];
+      if (!pair) return;
+      const poseNow = computePose(stNow.bones, stNow.time, stNow.activeClip, stNow.impulseKick);
+      const byNameNow = new Map(stNow.bones.map((b) => [b.name, b]));
+      const rootB = byNameNow.get(pair[0]);
+      const midB = byNameNow.get(pair[1]);
+      const endB = byNameNow.get(endName);
+      if (!rootB || !midB || !endB) return;
+      const H = poseNow.get(rootB.id)?.pos;
+      const M = poseNow.get(midB.id)?.pos;
+      const E = poseNow.get(endB.id)?.pos;
+      if (!H || !M || !E) return;
+      const L1 = Math.hypot(M[0] - H[0], M[1] - H[1], M[2] - H[2]) || 0.01;
+      const L2 = Math.hypot(E[0] - M[0], E[1] - M[1], E[2] - M[2]) || 0.01;
+      const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+      const normV = (v: V3): V3 => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+      const addS = (a: V3, v: V3, s: number): V3 => [a[0] + v[0] * s, a[1] + v[1] * s, a[2] + v[2] * s];
+      let polePos = ikPolesRef.current.get(endName);
+      if (!polePos) {
+        polePos = [M[0], M[1] + 0.05, M[2] + (endName.startsWith('Hand') ? -0.35 : 0.35)];
+        ikPolesRef.current.set(endName, polePos);
+      }
+      const axis = normV(sub(T, H));
+      const dFull = Math.hypot(T[0] - H[0], T[1] - H[1], T[2] - H[2]) || 0.001;
+      const d = Math.min(Math.max(dFull, Math.abs(L1 - L2) + 0.001), L1 + L2 - 0.001);
+      const aDist = (L1 * L1 - L2 * L2 + d * d) / (2 * d);
+      const hgt = Math.sqrt(Math.max(0, L1 * L1 - aDist * aDist));
+      const poleVec = sub(polePos, H);
+      const along = poleVec[0] * axis[0] + poleVec[1] * axis[1] + poleVec[2] * axis[2];
+      let poleDir = normV([poleVec[0] - axis[0] * along, poleVec[1] - axis[1] * along, poleVec[2] - axis[2] * along]);
+      if (!Number.isFinite(poleDir[0]) || (poleDir[0] === 0 && poleDir[1] === 0 && poleDir[2] === 0)) poleDir = normV(sub(M, H));
+      const pM: V3 = addS(addS(H, axis, aDist), poleDir, hgt);
+      const pE: V3 = addS(H, axis, d);
+      const poseRootRot = poseNow.get(rootB.id)?.rot;
+      const poseMidRot = poseNow.get(midB.id)?.rot;
+      if (!poseRootRot || !poseMidRot) return;
+      const qOf = (m: number[][]) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().set(m[0][0], m[0][1], m[0][2], 0, m[1][0], m[1][1], m[1][2], 0, m[2][0], m[2][1], m[2][2], 0, 0, 0, 0, 1));
+      const deltaQuat = (from: V3, to: V3) => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(from[0], from[1], from[2]).normalize(), new THREE.Vector3(to[0], to[1], to[2]).normalize());
+      const qRootWorldNew = deltaQuat(sub(M, H), sub(pM, H)).multiply(qOf(poseRootRot));
+      const qMidWorldNew = deltaQuat(sub(E, M), sub(pE, pM)).multiply(qOf(poseMidRot));
+      const parentRotM = rootB.parentId ? poseNow.get(rootB.parentId)?.rot : undefined;
+      const parentQ = parentRotM ? qOf(parentRotM) : new THREE.Quaternion();
+      const toEulerDeg = (qLocal: THREE.Quaternion): [number, number, number] => {
+        const eu = new THREE.Euler().setFromQuaternion(qLocal, 'XYZ');
+        return [eu.x * 180 / Math.PI, eu.y * 180 / Math.PI, eu.z * 180 / Math.PI];
+      };
+      const rootEuler = toEulerDeg(parentQ.clone().invert().multiply(qRootWorldNew));
+      const midEuler = toEulerDeg(qRootWorldNew.clone().invert().multiply(qMidWorldNew));
+      setRigState((r) => ({
+        ...r,
+        bones: r.bones.map((b) => {
+          if (b.id === rootB.id) return { ...b, rot: rootEuler };
+          if (b.id === midB.id) return { ...b, rot: midEuler };
+          return b;
+        }),
+      }));
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      // Drag a joint to rotate it: vertical drag = Rot X (swing), horizontal = Rot Z (roll).
+      // IK Target tool: dragging a Foot/Hand end effector runs analytic two-bone IK
+      // (law of cosines, reach clamped, knee-forward / elbow-back pole) on its chain.
+      if (dragPole && !orbiting) {
+        const dx = e.clientX - lx, dy = e.clientY - ly;
+        lx = e.clientX; ly = e.clientY;
+        const cur = ikPolesRef.current.get(dragPole);
+        if (cur) {
+          ikPolesRef.current.set(dragPole, [cur[0] + dx * 0.004, cur[1] - dy * 0.004, cur[2] + dx * 0.002]);
+          const T = ikTargetsRef.current.get(dragPole);
+          if (T) solveLimbToTarget(dragPole, T);
+        }
+        return;
+      }
+      if (dragId && !orbiting) {
+        const dx = e.clientX - lx, dy = e.clientY - ly;
+        const id = dragId;
+        lx = e.clientX; ly = e.clientY;
+        const stNow = rigRef.current;
+        const dragged = stNow.bones.find((b) => b.id === id);
+        const ikHitRaw = rigToolRef.current === 'IKTarget' && dragged
+          ? ([
+              ['Thigh_L', 'Knee_L', 'Foot_L'], ['Thigh_R', 'Knee_R', 'Foot_R'],
+              ['UpperArm_L', 'ForeArm_L', 'Hand_L'], ['UpperArm_R', 'ForeArm_R', 'Hand_R'],
+            ] as const).find((p) => p[2] === dragged.name)
+          : undefined;
+        const limbKeyOf = (endName: string) => (endName === 'Foot_L' ? 'legL' : endName === 'Foot_R' ? 'legR' : endName === 'Hand_L' ? 'armL' : 'armR');
+        const ikHit = ikHitRaw && (ikWeightsRef.current.get(limbKeyOf(ikHitRaw[2])) ?? 1) === 1 ? ikHitRaw : undefined;
+        const fingerChain = rigToolRef.current === 'IKTarget' && dragged ? (({
+          FingerTip_L: ['Hand_L', 'Finger_L', 'FingerMid_L', 'FingerTip_L'],
+          FingerTip_R: ['Hand_R', 'Finger_R', 'FingerMid_R', 'FingerTip_R'],
+        } as Record<string, string[]>)[dragged.name] ?? null) : null;
+        if (fingerChain) {
+          // CCD solver for the 3-bone finger chain (iterative aim per joint).
+          const byNameNow = new Map(stNow.bones.map((b) => [b.name, b]));
+          const chain = fingerChain.map((n) => byNameNow.get(n)).filter((b): b is RigBone => !!b);
+          if (chain.length === 4) {
+            const tipId = chain[3].id;
+            const pose0 = computePose(stNow.bones, stNow.time, stNow.activeClip, stNow.impulseKick);
+            const tipPos = pose0.get(tipId)?.pos;
+            if (tipPos) {
+              const target: V3 = [tipPos[0] + dx * 0.003, tipPos[1] - dy * 0.003, tipPos[2] + dx * 0.0015];
+              const work = stNow.bones.map((b) => ({ ...b, rot: [...b.rot] as [number, number, number] }));
+              const qOf2 = (m: number[][]) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().set(m[0][0], m[0][1], m[0][2], 0, m[1][0], m[1][1], m[1][2], 0, m[2][0], m[2][1], m[2][2], 0, 0, 0, 0, 1));
+              for (let iter = 0; iter < 6; iter++) {
+                for (let ci = chain.length - 2; ci >= 0; ci--) {
+                  const joint = work.find((b) => b.id === chain[ci].id)!;
+                  const poseI = computePose(work, stNow.time, stNow.activeClip, stNow.impulseKick);
+                  const jp = poseI.get(joint.id)?.pos;
+                  const ep = poseI.get(tipId)?.pos;
+                  if (!jp || !ep) continue;
+                  const toEnd = new THREE.Vector3(ep[0] - jp[0], ep[1] - jp[1], ep[2] - jp[2]);
+                  const toTgt = new THREE.Vector3(target[0] - jp[0], target[1] - jp[1], target[2] - jp[2]);
+                  if (toEnd.lengthSq() < 1e-10 || toTgt.lengthSq() < 1e-10) continue;
+                  const dq = new THREE.Quaternion().setFromUnitVectors(toEnd.normalize(), toTgt.normalize());
+                  const wOld = qOf2(poseI.get(joint.id)!.rot);
+                  const wNew = dq.multiply(wOld);
+                  const parent = joint.parentId ? work.find((b) => b.id === joint.parentId) : undefined;
+                  const parentQ = parent ? qOf2(poseI.get(parent.id)!.rot) : new THREE.Quaternion();
+                  const eu = new THREE.Euler().setFromQuaternion(parentQ.invert().multiply(wNew), 'XYZ');
+                  joint.rot = [eu.x * 180 / Math.PI, eu.y * 180 / Math.PI, eu.z * 180 / Math.PI];
+                }
+              }
+              setRigState((r) => ({ ...r, bones: work }));
+            }
+          }
+          return;
+        }
+        if (ikHit) {
+          const endB2 = stNow.bones.find((b) => b.id === ikHit[2]);
+          const pose0 = computePose(stNow.bones, stNow.time, stNow.activeClip, stNow.impulseKick);
+          const E0 = endB2 ? pose0.get(endB2.id)?.pos : undefined;
+          if (endB2 && E0) {
+            const storedT = ikTargetsRef.current.get(endB2.name);
+            const baseT: V3 = storedT ?? E0;
+            const T: V3 = [baseT[0] + dx * 0.004, baseT[1] - dy * 0.004, baseT[2] + dx * 0.002];
+            ikTargetsRef.current.set(endB2.name, T);
+            solveLimbToTarget(endB2.name, T);
+          }
+          return;
+        }
+        setRigState((r) => ({
+          ...r,
+          bones: r.bones.map((b) =>
+            b.id === id ? { ...b, rot: [b.rot[0] + dy * 0.5, b.rot[1], b.rot[2] + dx * 0.5] as [number, number, number] } : b
+          ),
+        }));
+        return;
+      }
+      if (!orbiting) return;
+      camRef.current.yaw -= (e.clientX - lx) * 0.012;
+      camRef.current.pitch = Math.max(0.05, Math.min(1.2, camRef.current.pitch + (e.clientY - ly) * 0.01));
+      lx = e.clientX; ly = e.clientY;
+    };
+    const onPointerUp = () => { orbiting = false; dragId = null; dragPole = null; };
+    const onContextMenu = (e: Event) => e.preventDefault();
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      camRef.current.dist = Math.max(2.4, Math.min(8.5, camRef.current.dist + e.deltaY * 0.004));
+    };
+    canvas.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('contextmenu', onContextMenu);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      cancelAnimationFrame(raf);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('contextmenu', onContextMenu);
+      canvas.removeEventListener('wheel', onWheel);
+    };
+  }, [setRigState]);
+
+  // Advance playback clock & decay lateral impulse
+  useEffect(() => {
+    if (!rigState.playing && rigState.impulseKick <= 0) return;
+    const dur = activeClip?.durationSec ?? 4.0;
+    const t = window.setInterval(() => {
+      setRigState((r) => {
+        const next: RigState = {
+          ...r,
+          time: r.playing
+            ? rootTravelRef.current
+              ? Number(Math.min(dur, r.time + 0.03).toFixed(2))
+              : Number(((r.time + 0.03) % dur).toFixed(2))
+            : r.time,
+          playing: rootTravelRef.current && r.playing && r.time + 0.03 >= dur ? false : r.playing,
+          impulseKick: r.impulseKick < 0.02 ? 0 : Number((r.impulseKick * 0.88).toFixed(3)),
+        };
+        // Animation state machine: conditioned clip→clip transitions,
+        // evaluated every tick against animParams (+ builtins
+        // speed/time). Firing applies the target clip's scene tracks +
+        // keyframes and crossfades from the previous tracks.
+        const transitions = next.animTransitions ?? [];
+        if (transitions.length > 0) {
+          const params: Record<string, number> = {
+            speed: next.playing ? 1 : 0,
+            time: next.time,
+            ...(next.animParams ?? {}),
+          };
+          const tr = transitions.find((t) => {
+            if (t.from !== next.activeClip) return false;
+            const pv = params[t.param] ?? 0;
+            switch (t.op) {
+              case '>':
+                return pv > t.value;
+              case '<':
+                return pv < t.value;
+              case '>=':
+                return pv >= t.value;
+              case '<=':
+                return pv <= t.value;
+              case '==':
+                return Math.abs(pv - t.value) < 1e-6;
+              default:
+                return false;
+            }
+          });
+          if (tr && tr.to !== next.activeClip) {
+            const clip = next.clips.find((c) => c.id === tr.to);
+            if (clip) {
+              return {
+                ...next,
+                activeClip: tr.to,
+                time: 0,
+                playing: true,
+                xfadeFromTracks: next.tracks,
+                xfadeMs: next.xfadeMs ?? 250,
+                tracks: clip.sceneTracks ?? next.tracks,
+                keyframes: clip.keyframes ?? next.keyframes,
+              };
+            }
+          }
+        }
+
+        // Animation layers & blend tree evaluation (Step 13)
+        // If we have a root blend tree, evaluate it and compose layers
+        if (next.rootBlendTree) {
+          const params: Record<string, number> = {
+            speed: next.playing ? 1 : 0,
+            time: next.time,
+            direction: 0, // TODO: add direction from agent velocity
+            slope: 0,     // TODO: add ground slope
+            ...(next.animParams ?? {}),
+          };
+          
+          // Evaluate base blend tree
+          let baseTracks = evaluateBlendTree(next.rootBlendTree, params, next.clips, next.bones);
+          
+          // Apply layers on top
+          if (next.animLayers && next.animLayers.length > 0) {
+            const layerTracks = next.animLayers.map(layer => ({
+              type: layer.type,
+              weight: layer.weight ?? 1.0,
+              mask: layer.mask,
+              tracks: evaluateBlendTree(layer.blendTree, params, next.clips, next.bones)
+            }));
+            baseTracks = composeLayers(baseTracks, layerTracks);
+          }
+          
+          // Update tracks if different
+          if (baseTracks.length > 0) {
+            next.tracks = baseTracks;
+          }
+        }
+
+        return next;
+      });
+    }, 30);
+    return () => window.clearInterval(t);
+  }, [rigState.playing, rigState.impulseKick, activeClip?.durationSec, setRigState]);
+
+  const durationSec = activeClip?.durationSec ?? 4.0;
+  const simErrDeg = Number(
+    (1.1 + Math.abs(Math.sin(rigState.time * 3.1)) * 0.8 + rigState.impulseKick * 6.4).toFixed(1)
+  );
+  const liveTorque = Number(
+    (selectedBone ? (selectedBone.kp * simErrDeg * Math.PI) / 180 + 58.2 : 62.4).toFixed(1)
+  );
+  const jiggleDispMm = Number(
+    ((1 - rigState.softRigidity * 0.5) * (12.4 + Math.abs(Math.sin(rigState.time * 4)) * 4.5 + rigState.impulseKick * 18)).toFixed(1)
+  );
+  const rigidityNm = Math.round(rigState.softRigidity * 400);
+  const dampingNsm = Number((rigState.softDamping * 30).toFixed(1));
+
+  const tracks = [
+    { label: 'Pelvis.Position.Y', color: 'text-on-surface' },
+    { label: `${selectedBone?.name ?? 'Thigh_L'}.Rotation.X`, color: 'text-primary' },
+    { label: 'Knee_L.PD_Muscle.Torque', color: 'text-success' },
+    { label: 'Spine_02.PD_Muscle.Kp_Kd', color: 'text-tertiary' },
+    { label: 'SoftTissue.Jiggle.Disp', color: 'text-primary' },
+    { label: 'Foot_L.Contact.Force', color: 'text-on-surface-variant' },
+  ];
+
+  return (
+    <div
+      className="grid h-full w-full min-h-0 bg-surface-dim select-none"
+      style={{ gridTemplateColumns: `${rigLeftOpen ? rigLeftW : 16}px 16px minmax(0, 1fr) 16px ${rigRightOpen ? rigRightW : 16}px` }}
+    >
+      {/* LEFT DOCK: SKELETON HIERARCHY + ANIMATION CLIPS */}
+      <aside className={`flex min-h-0 min-w-0 flex-col overflow-hidden border-r border-outline-variant bg-surface-container-low ${rigLeftOpen ? '' : 'hidden'}`}>
+        <div className="bg-tertiary-container/40 border-b border-outline-variant px-gutter-sm py-1 font-mono text-mono-sm text-on-surface-variant">
+          Rig + clips persist locally. Playing a clip animates agent limbs in the 3D viewport (FK swing preview); clips are not saved into scenes yet.
+        </div>
+        {/* Skeleton Hierarchy */}
+        <section className="flex min-h-0 flex-col border-b border-outline-variant" style={{ flex: 1.25 }}>
+          <div className="relative flex shrink-0 flex-col gap-gutter-xs border-b border-outline-variant bg-surface-container-lowest px-gutter-sm py-gutter-xs">
+            <div className="flex min-w-0 items-baseline gap-gutter-sm">
+              <span className="font-title text-title-sm leading-none text-on-surface">Skeleton</span>
+              <span className="font-mono text-mono-sm leading-none text-primary">
+                {rigState.bones.length} Bones
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-gutter-xs">
+              <input ref={rigFileInputRef} type="file" accept=".glb,.gltf" className="hidden" onChange={onRigFilePicked} />
+              <button
+                type="button"
+                onClick={() => rigFileInputRef.current?.click()}
+                title="Import rig, bones and animation clips (.glb/.gltf — e.g. AssetFurnace exports)"
+                className="flex h-5 w-5 items-center justify-center rounded-xs border border-outline-variant bg-surface-container-high text-on-surface hover:border-primary hover:text-primary"
+              >
+                <span className="material-symbols-outlined text-[13px] leading-none" aria-hidden="true">
+                  upload
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAddBoneMenu((v) => !v)}
+                title="Add Bone to Selected (choose kind)"
+                className="flex h-5 w-5 items-center justify-center rounded-xs border border-outline-variant bg-surface-container-high text-on-surface hover:border-primary hover:text-primary"
+              >
+                <span className="material-symbols-outlined text-[13px] leading-none" aria-hidden="true">
+                  add
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={!selectedBone || selectedBone.parentId === null}
+                onClick={() => selectedBone && removeRigBone(selectedBone.id)}
+                title="Remove Selected Bone"
+                className="flex h-5 w-5 items-center justify-center rounded-xs border border-outline-variant bg-surface-container-high text-on-surface-variant hover:border-error hover:text-error disabled:opacity-35"
+              >
+                <span className="material-symbols-outlined text-[13px] leading-none" aria-hidden="true">
+                  remove
+                </span>
+              </button>
+            </div>
+            {showAddBoneMenu ? (
+              <div className="absolute right-gutter-sm top-full z-30 flex w-48 flex-col border border-outline-variant bg-surface-container-high py-1 shadow-lg">
+                <button
+                  type="button"
+                  onClick={() => {
+                    addBoneKind('pd');
+                    setShowAddBoneMenu(false);
+                  }}
+                  className="px-gutter-sm py-gutter-2xs text-left font-body text-body-sm text-on-surface hover:bg-surface-container"
+                >
+                  PD Muscle Bone
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    addBoneKind('soft');
+                    setShowAddBoneMenu(false);
+                  }}
+                  className="px-gutter-sm py-gutter-2xs text-left font-body text-body-sm text-on-surface hover:bg-surface-container"
+                >
+                  Soft Jiggle Bone
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    addBoneKind('rigid');
+                    setShowAddBoneMenu(false);
+                  }}
+                  className="px-gutter-sm py-gutter-2xs text-left font-body text-body-sm text-on-surface hover:bg-surface-container"
+                >
+                  Rigid Connector
+                </button>
+              </div>
+            ) : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-gutter-xs border-b border-outline-variant p-gutter-xs">
+            <input
+              type="text"
+              value={boneFilter}
+              onChange={(e) => setBoneFilter(e.target.value)}
+              placeholder="Filter Bones..."
+              className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-body text-body-sm text-on-surface placeholder:text-on-surface-variant"
+            />
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto py-gutter-2xs font-mono text-mono-sm">
+            {orderedTreeBones.map(({ bone, depth }) => {
+              const active = rigState.selectedBone === bone.id;
+              return (
+                <div
+                  key={bone.id}
+                  onClick={() =>
+                    setRigState((r) => ({
+                      ...r,
+                      selectedBone: bone.id,
+                      kp: bone.kp,
+                      kd: bone.kd,
+                    }))
+                  }
+                  style={{ paddingLeft: `${8 + depth * 10}px` }}
+                  className={`group flex cursor-pointer items-center justify-between pr-gutter-xs py-gutter-2xs ${
+                    active
+                      ? 'bg-secondary-container text-on-secondary-container'
+                      : 'text-on-surface hover:bg-surface-container-high'
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-gutter-2xs">
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                        active ? 'bg-tertiary' : bone.parentId === null ? 'bg-primary' : 'bg-outline'
+                      }`}
+                    />
+                    <span className="truncate">{bone.name}</span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-gutter-2xs">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        addRigBone(bone.id);
+                      }}
+                      title={`Add child bone under ${bone.name}`}
+                      className="hidden text-on-surface-variant hover:text-primary group-hover:inline-flex"
+                    >
+                      <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                        add
+                      </span>
+                    </button>
+                    {bone.parentId !== null && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeRigBone(bone.id);
+                        }}
+                        title={`Remove ${bone.name}`}
+                        className="hidden text-on-surface-variant hover:text-error group-hover:inline-flex"
+                      >
+                        <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                          close
+                        </span>
+                      </button>
+                    )}
+                    <span className="text-[10px] text-on-surface-variant">
+                      {bone.parentId ? bone.id : 'root'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Animation Clips */}
+        <section className="flex min-h-0 flex-col" style={{ flex: 0.85 }}>
+          <div className="flex shrink-0 items-center justify-between border-b border-outline-variant bg-surface-container-lowest px-gutter-sm py-gutter-xs">
+            <span className="font-title text-title-sm text-on-surface">Animation Clips</span>
+            <div className="flex items-center gap-gutter-xs">
+              <input ref={npzFileInputRef} type="file" accept=".npz" className="hidden" onChange={onNpzFilePicked} />
+              <button type="button" onClick={() => npzFileInputRef.current?.click()} title="Import Kimodo motion (.npz) — real quaternion playback (world-turn retarget preview)" className="rounded-xs border border-outline-variant bg-surface-container-high px-1.5 py-0.5 font-mono text-mono-sm text-on-surface hover:border-primary">NPZ</button>
+              <button
+                type="button"
+                onClick={() => addRigClip()}
+                className="rounded-xs border border-outline-variant bg-surface-container-high px-1.5 py-0.5 font-mono text-mono-sm text-on-surface hover:border-primary"
+              >
+                + Clip
+              </button>
+            </div>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col gap-gutter-2xs overflow-y-auto p-gutter-xs font-mono text-mono-sm">
+            {rigState.clips.map((clip) => {
+              const active = rigState.activeClip === clip.id;
+              return (
+                <button
+                  key={clip.id}
+                  type="button"
+                  onClick={() => setRigState((r) => ({ ...r, activeClip: clip.id, time: 0, playing: true }))}
+                  className={`flex items-center justify-between rounded-xs px-gutter-sm py-gutter-xs text-left ${
+                    active
+                      ? 'bg-secondary-container text-on-secondary-container'
+                      : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
+                  }`}
+                >
+                  <span className="truncate">{clip.name}</span>
+                  <span
+                    className={`shrink-0 text-[10px] ${
+                      clip.tag === 'IK+PD'
+                        ? 'text-success'
+                        : clip.name.includes('impulse')
+                          ? 'text-tertiary'
+                          : active
+                            ? 'text-primary'
+                            : ''
+                    }`}
+                  >
+                    {clip.tag}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex shrink-0 flex-col gap-gutter-xs border-t border-outline-variant p-gutter-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-title text-title-sm text-on-surface">Blend2</span>
+              <span className="font-mono text-mono-sm text-primary tabular-nums">{Math.round(blendWeight * 100)}%</span>
+            </div>
+            <select value={blendClipId} onChange={(e) => setBlendClipId(e.target.value)} className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-mono text-mono-sm text-on-surface">
+              <option value="">(off)</option>
+              {rigState.clips.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+            <input type="range" min={0} max={100} value={Math.round(blendWeight * 100)} onChange={(e) => setBlendWeight(Number(e.target.value) / 100)} className="w-full" />
+            <label className="flex items-center gap-gutter-xs font-body text-body-sm text-on-surface">
+              <input type="checkbox" checked={speedBlendOn} onChange={(e) => setSpeedBlendOn(e.target.checked)} className="accent-[#7DD87D]" />
+              Speed BlendSpace1D (Walk→Jog→Sprint)
+            </label>
+            {speedBlendOn && (
+              <input type="range" min={0} max={100} value={Math.round(speedBlendVal * 100)} onChange={(e) => setSpeedBlendVal(Number(e.target.value) / 100)} className="w-full" />
+            )}
+            <div className="flex items-center justify-between gap-gutter-xs">
+              <span className="font-mono text-mono-sm text-on-surface-variant">XFADE {xfadeMs}ms</span>
+              <input type="range" min={0} max={1000} step={10} value={xfadeMs} onChange={(e) => setXfadeMs(Number(e.target.value))} className="w-28" />
+            </div>
+            <div className="flex items-center justify-between gap-gutter-xs">
+              <span className="font-mono text-mono-sm text-on-surface-variant">ROOT MOTION</span>
+              <div className="flex overflow-hidden rounded-xs border border-outline-variant">
+                <button type="button" onClick={() => setRootTravel(false)} className={`px-gutter-xs py-0.5 font-label text-label-sm ${!rootTravel ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface-variant'}`}>Loop</button>
+                <button type="button" onClick={() => setRootTravel(true)} className={`px-gutter-xs py-0.5 font-label text-label-sm ${rootTravel ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface-variant'}`}>Travel</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      {/* CENTER: 3D RIGGING VIEWPORT + MULTI-TRACK DOPESHEET TIMELINE */}
+      <div
+        onPointerDown={startDragRigSide('left')}
+        title="Drag to resize the skeleton panel"
+        className="relative flex cursor-col-resize justify-center bg-surface-container-lowest hover:bg-primary/30"
+      >
+        <button
+          type="button"
+          aria-label={rigLeftOpen ? 'Collapse skeleton panel' : 'Expand skeleton panel'}
+          title={rigLeftOpen ? 'Collapse skeleton panel' : 'Expand skeleton panel'}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => setRigLeftOpen((v) => !v)}
+          className="absolute top-1/2 flex h-8 w-4 -translate-y-1/2 items-center justify-center rounded-xs border border-outline-variant bg-surface-container-high text-on-surface-variant hover:border-primary hover:text-on-surface"
+        >
+          <span className="material-symbols-outlined text-[13px]" aria-hidden="true">{rigLeftOpen ? 'chevron_left' : 'chevron_right'}</span>
+        </button>
+      </div>
+      <main className="flex min-h-0 min-w-0 flex-col overflow-hidden bg-surface-container-lowest">
+        {/* Rig Viewport Toolbar */}
+        <div className="flex h-8 shrink-0 items-center justify-between gap-gutter-sm border-b border-outline-variant bg-surface-container-low px-gutter-sm">
+          <div className="flex items-center gap-gutter-xs">
+            <div className="flex items-center overflow-hidden rounded-xs border border-outline-variant bg-surface-container font-label text-label-sm">
+              {(
+                [
+                  ['Select', 'Select'],
+                  ['RotateFK', 'Rotate FK'],
+                  ['IKTarget', 'IK Target'],
+                  ['PDTorque', 'PD Torque'],
+                ] as const
+              ).map(([id, lbl]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setRigTool(id)}
+                  className={`whitespace-nowrap px-gutter-xs py-0.5 ${
+                    rigTool === id
+                      ? 'bg-secondary-container text-on-secondary-container'
+                      : 'text-on-surface-variant hover:text-on-surface'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setRigState((r) => ({ ...r, impulseKick: 1.0 }));
+                notify(
+                  `Applied +${rigState.impulseForce} N·m lateral impulse (${selectedBone?.name})`,
+                  'info'
+                );
+              }}
+              title="Apply lateral impulse to test Chrono PD-Muscle balance recovery"
+              className="whitespace-nowrap rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-mono text-mono-sm text-tertiary hover:border-tertiary"
+            >
+              + Impulse ({rigState.impulseForce} N·m)
+            </button>
+          </div>
+
+          <div className="flex items-center gap-gutter-xs font-mono text-mono-sm">
+            <span className="flex shrink-0 items-center gap-1" title="Rig size scale (authoring preview)">
+              <span className="font-mono text-[10px] text-on-surface-variant">SIZE</span>
+              <input
+                type="range"
+                min={0.5}
+                max={2}
+                step={0.05}
+                value={rigScale}
+                onChange={(e) => setRigScale(Number(e.target.value))}
+                className="w-20 accent-[#7DD87D]"
+              />
+              <span className="w-9 font-mono text-[10px] text-on-surface">{rigScale.toFixed(2)}×</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowMuscles((v) => !v)}
+              className={`whitespace-nowrap rounded-xs border px-gutter-xs py-0.5 ${
+                showMuscles
+                  ? 'border-outline-variant bg-surface-container-highest text-on-surface'
+                  : 'border-outline-variant bg-surface-container text-on-surface-variant'
+              }`}
+            >
+              Muscle Fibers
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSoftTissue((v) => !v)}
+              className={`whitespace-nowrap rounded-xs border px-gutter-xs py-0.5 ${
+                showSoftTissue
+                  ? 'border-outline-variant bg-surface-container-highest text-on-surface'
+                  : 'border-outline-variant bg-surface-container text-on-surface-variant'
+              }`}
+            >
+              Soft Tissue
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCom((v) => !v)}
+              className={`whitespace-nowrap rounded-xs border px-gutter-xs py-0.5 ${
+                showCom
+                  ? 'border-outline-variant bg-surface-container-highest text-on-surface'
+                  : 'border-outline-variant bg-surface-container text-on-surface-variant'
+              }`}
+            >
+              COM &amp; Contact
+            </button>
+            <button
+              type="button"
+              onClick={() => setRigState((r) => ({ ...r, onionSkin: !r.onionSkin }))}
+              className={`whitespace-nowrap rounded-xs border px-gutter-xs py-0.5 ${
+                rigState.onionSkin
+                  ? 'border-primary/50 bg-surface-container-highest text-primary'
+                  : 'border-outline-variant bg-surface-container text-on-surface-variant'
+              }`}
+            >
+              Onion Skin
+            </button>
+          </div>
+        </div>
+
+        {/* 2D Skeletal Rig Canvas (Stitch prototype style) */}
+        <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-surface-container-lowest">
+          <canvas ref={canvasRef} className="h-full w-full block cursor-crosshair" />
+          <div className="pointer-events-none absolute left-gutter-sm top-gutter-sm flex items-center gap-gutter-xs font-mono text-mono-sm">
+            <span className="rounded-xs border border-outline-variant bg-surface-container-high/90 px-gutter-xs py-0.5 text-on-surface">
+              Rig: {rigLabel}
+            </span>
+            <span className="rounded-xs border border-outline-variant bg-surface-container-high/90 px-gutter-xs py-0.5 text-primary">
+              Bone: {selectedBone?.name ?? 'Thigh_L'} · Err est.: {simErrDeg}°
+            </span>
+          </div>
+          <div className="pointer-events-none absolute bottom-gutter-sm left-gutter-sm flex items-center gap-gutter-xs font-mono text-mono-sm">
+            <span className="rounded-xs border border-outline-variant bg-surface-container-high/90 px-gutter-xs py-0.5 text-success">
+              Rig preview (FK · editor estimate) · Στ ≈ {liveTorque} N·m (est.)
+            </span>
+            <span className="rounded-xs border border-outline-variant bg-surface-container-high/90 px-gutter-xs py-0.5 text-on-surface-variant">
+              COM: {rigState.impulseKick > 0.15 ? 'Recovering' : 'Balanced'} · Soft Jiggle:{' '}
+              {jiggleDispMm} mm (est.)
+            </span>
+          </div>
+          <div className="pointer-events-none absolute right-gutter-sm top-gutter-sm rounded-xs border border-outline-variant bg-surface-container-high/80 px-gutter-xs py-0.5 font-mono text-[11px] text-on-surface-variant">
+            LMB: Pick Bone · RMB: Orbit · Wheel: Zoom
+          </div>
+        </div>
+
+        {/* Multi-Track Dopesheet & PD-Muscle Timeline */}
+        <section className="flex h-48 shrink-0 flex-col border-t border-outline-variant bg-surface-container-low font-mono text-mono-sm">
+          {/* Timeline Transport Bar */}
+          <div className="flex min-h-9 flex-wrap items-center justify-between gap-gutter-xs border-b border-outline-variant bg-surface-container px-gutter-sm py-gutter-2xs">
+            <div className="flex min-w-0 flex-wrap items-center gap-gutter-xs">
+              <button
+                type="button"
+                onClick={() => setRigState((r) => ({ ...r, playing: !r.playing }))}
+                className="rounded-xs bg-primary-container px-gutter-sm py-0.5 font-label text-label-sm text-on-primary-container"
+              >
+                {rigState.playing ? 'Pause' : 'Play'}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setRigState((r) => ({
+                    ...r,
+                    playing: false,
+                    time: Number(Math.max(0, r.time - 1 / 60).toFixed(2)),
+                  }))
+                }
+                title="Step -1 frame"
+                className="rounded-xs border border-outline-variant bg-surface-container-high px-1.5 py-0.5 text-on-surface hover:border-primary"
+              >
+                -1f
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setRigState((r) => ({
+                    ...r,
+                    playing: false,
+                    time: Number(Math.min(durationSec, r.time + 1 / 60).toFixed(2)),
+                  }))
+                }
+                title="Step +1 frame"
+                className="rounded-xs border border-outline-variant bg-surface-container-high px-1.5 py-0.5 text-on-surface hover:border-primary"
+              >
+                +1f
+              </button>
+              <button
+                type="button"
+                onClick={() => setRigState((r) => ({ ...r, playing: false, time: 0 }))}
+                className="rounded-xs border border-outline-variant bg-surface-container-high px-1.5 py-0.5 text-on-surface-variant hover:text-error"
+              >
+                Stop
+              </button>
+              <span className="ml-gutter-xs min-w-0 max-w-[180px] truncate font-title text-title-sm text-on-surface" title={activeClip?.name ?? 'agent_walk_pd_muscle'}>
+                {activeClip?.name ?? 'agent_walk_pd_muscle'} · {durationSec.toFixed(1)}s clip
+              </span>
+              <span className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-0.5 text-primary tabular-nums max-w-[150px] truncate" title={`t = ${rigState.time.toFixed(2)}s`}>
+                t = {rigState.time.toFixed(2)}s (F {Math.round(rigState.time * 60)}/
+                {Math.round(durationSec * 60)})
+              </span>
+            </div>
+
+            <div className="flex items-center gap-gutter-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  const tKey = Number(rigState.time.toFixed(2));
+                  setRigState((r) => ({
+                    ...r,
+                    keyframes: Array.from(new Set([...r.keyframes, tKey])).sort((a, b) => a - b),
+                  }));
+                  notify(`Inserted keyframe at ${tKey.toFixed(2)}s`, 'success');
+                }}
+                className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-sm py-0.5 font-label text-label-sm text-on-surface hover:border-primary max-w-[120px] truncate"
+              >
+                + Keyframe
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  // Bake: sample the clip's FK rules into sequencer
+                  // tracks (swing + bob on agents) that persist in the
+                  // rig (localStorage + scene snapshots) and apply in
+                  // the 3D viewport during playback.
+                  const dur = Math.max(0.5, activeClip.durationSec);
+                  const steps = Math.max(2, Math.round(dur * 10));
+                  const swingKeys = Array.from({ length: steps + 1 }, (_, i) => {
+                    const t = (i / steps) * dur;
+                    return { t: Number(t.toFixed(2)), v: Number((Math.sin(t * 4.5) * 0.35).toFixed(3)) };
+                  });
+                  const bobKeys = Array.from({ length: steps + 1 }, (_, i) => {
+                    const t = (i / steps) * dur;
+                    return { t: Number(t.toFixed(2)), v: Number((Math.abs(Math.sin(t * 4.5)) * 0.08).toFixed(3)) };
+                  });
+                  const leanKeys = Array.from({ length: steps + 1 }, (_, i) => {
+                    const t = (i / steps) * dur;
+                    return { t: Number(t.toFixed(2)), v: Number((Math.sin(t * 4.5 - 0.6) * 0.1).toFixed(3)) };
+                  });
+                  const bakedTimes = swingKeys.map((k) => k.t);
+                  setRigState((r) => ({
+                    ...r,
+                    keyframes: bakedTimes,
+                    time: 0,
+                    playing: true,
+                    tracks: [
+                      ...(r.tracks ?? []).filter((tr) => !['track_swing_agents', 'track_bob_agents', 'track_lean_agents'].includes(tr.id)),
+                      { id: 'track_swing_agents', target: 'agents', channel: 'swing' as const, keys: swingKeys },
+                      { id: 'track_bob_agents', target: 'agents', channel: 'bob' as const, keys: bobKeys },
+                      { id: 'track_lean_agents', target: 'agents', channel: 'rot_x' as const, keys: leanKeys },
+                    ],
+                  }));
+                  notify(
+                    `Baked "${activeClip.name}" → swing+bob+lean tracks (${swingKeys.length} keys each, agents) — saved with rig/scenes`,
+                    'success'
+                  );
+                }}
+                className="rounded-xs bg-secondary-container px-gutter-sm py-0.5 font-label text-label-sm text-on-secondary-container"
+              >
+                Bake PD -&gt; Clip
+              </button>
+              {activeClip?.posTracks && (
+                <button
+                  type="button"
+                  title="Convert the active GLB clip's root motion into scene tracks (agents)"
+                  onClick={() => {
+                    const entries = Object.entries(activeClip.posTracks ?? {});
+                    if (!entries.length) return;
+                    const [, track] = entries[0];
+                    const x0 = track.values[0] ?? 0;
+                    const y0 = track.values[1] ?? 0;
+                    const z0 = track.values[2] ?? 0;
+                    const keys = (axis: number, base: number) =>
+                      track.times.map((t, i) => ({ t, v: (track.values[i * 3 + axis] ?? base) - base }));
+                    setRigState((r) => ({
+                      ...r,
+                      tracks: [
+                        ...(r.tracks ?? []).filter((tr) => !['track_glb_x', 'track_glb_z', 'track_glb_bob'].includes(tr.id)),
+                        { id: 'track_glb_x', target: 'agents', channel: 'pos_x' as const, keys: keys(0, x0) },
+                        { id: 'track_glb_z', target: 'agents', channel: 'pos_z' as const, keys: keys(2, z0) },
+                        { id: 'track_glb_bob', target: 'agents', channel: 'bob' as const, keys: keys(1, y0) },
+                      ],
+                    }));
+                    notify(`GLB root motion baked to scene tracks (agents) from clip "${activeClip.name}"`, 'success');
+                  }}
+                  className="rounded-xs border border-tertiary/60 bg-surface-container-high px-gutter-sm py-0.5 font-label text-label-sm text-on-surface hover:border-primary"
+                >
+                  Bake GLB → Scene
+                </button>
+              )}
+              <input
+                aria-label="New clip name"
+                value={clipName}
+                onChange={(e) => setClipName(e.target.value)}
+                placeholder="Clip name…"
+                className="w-36 bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-0.5 font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+              />
+              <button
+                type="button"
+                title="Snapshot current keyframes + scene tracks into the clip library (applies in Anim Graph / 3D viewport)"
+                onClick={() => {
+                  const name = clipName.trim() || `Clip ${rigState.clips.length + 1}`;
+                  const id = `clip_${Date.now()}`;
+                  const trackCount = (rigState.tracks ?? []).length;
+                  setRigState((r) => ({
+                    ...r,
+                    clips: [
+                      ...r.clips,
+                      {
+                        id,
+                        name,
+                        tag: 'PD',
+                        durationSec: activeClip?.durationSec ?? Math.max(0.5, r.time),
+                        sceneTracks: r.tracks,
+                        keyframes: r.keyframes,
+                      },
+                    ],
+                    activeClip: id,
+                  }));
+                  notify(`Clip "${name}" saved to library (${trackCount} scene tracks)`, 'success');
+                  setClipName('');
+                }}
+                className="rounded-xs bg-tertiary-container px-gutter-sm py-0.5 font-label text-label-sm text-on-tertiary-container hover:brightness-110"
+              >
+                Save Clip
+              </button>
+              <button type="button" onClick={() => setShowAnimGraph(true)} title="AnimationTree-style state graph (click a state to transition with crossfade)" className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-sm py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Anim Graph</button>
+              <button type="button" onClick={() => setShowRetargetPanel(true)} title="Retarget animations between different skeletons" className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-sm py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Retarget</button>
+              <button type="button" onClick={() => setShowTimeline(true)} title="Timeline / Sequencer for cutscenes" className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-sm py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Timeline</button>
+              <button type="button" onClick={() => setShowBVHImport(true)} title="Import BVH motion capture file" className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-sm py-0.5 font-label text-label-sm text-on-surface hover:border-primary">BVH Import</button>
+            </div>
+            {(rigState.tracks ?? []).length > 0 && (
+              <div className="flex flex-wrap items-center gap-gutter-2xs px-gutter-sm py-gutter-2xs font-mono text-mono-sm text-on-surface-variant">
+                <span>Tracks:</span>
+                {(rigState.tracks ?? []).map((tr) => (
+                  <span key={tr.id} className="flex items-center gap-1 border border-outline-variant rounded-xs px-gutter-xs py-0.5">
+                    {tr.channel}→{tr.target === 'agents' ? 'agents' : (world.entities.find((e) => e.id === tr.target)?.name ?? tr.target)} ({tr.keys.length} keys)
+                    <button
+                      type="button"
+                      title="Delete track"
+                      onClick={() => setRigState((r) => ({ ...r, tracks: (r.tracks ?? []).filter((x) => x.id !== tr.id) }))}
+                      className="text-on-surface hover:text-error"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-gutter-2xs px-gutter-sm py-gutter-2xs font-mono text-mono-sm text-on-surface-variant">
+              <span>Manual track key:</span>
+              <select
+                aria-label="Track target"
+                value={trackTarget}
+                onChange={(e) => setTrackTarget(e.target.value)}
+                className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-0.5 text-on-surface focus:border-primary focus:outline-none"
+              >
+                <option value="agents">Agents</option>
+                {world.entities
+                  .filter((e) => e.partKind !== 'root' && e.partKind !== 'env')
+                  .map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.name}
+                    </option>
+                  ))}
+              </select>
+              <select
+                aria-label="Track channel"
+                value={trackChannel}
+                onChange={(e) => setTrackChannel(e.target.value)}
+                className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-0.5 text-on-surface focus:border-primary focus:outline-none"
+              >
+                {['pos_x', 'pos_y', 'pos_z', 'rot_x', 'rot_y', 'rot_z', 'scale', 'swing', 'bob'].map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <input
+                aria-label="Track key value"
+                type="number"
+                step="0.05"
+                value={trackValue}
+                onChange={(e) => setTrackValue(e.target.value)}
+                className="w-20 bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-0.5 text-on-surface text-right focus:border-primary focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const v = Number(trackValue);
+                  if (!Number.isFinite(v)) {
+                    notify('Track key value must be numeric', 'warn');
+                    return;
+                  }
+                  const t = Number(rigState.time.toFixed(2));
+                  const id = `track_${trackChannel}_${trackTarget === 'agents' ? 'agents' : trackTarget}`;
+                  const targetName = trackTarget === 'agents' ? 'agents' : (world.entities.find((e) => e.id === trackTarget)?.name ?? trackTarget);
+                  setRigState((r) => {
+                    const existing = (r.tracks ?? []).find((x) => x.id === id);
+                    const keys = existing
+                      ? [...existing.keys.filter((k) => Math.abs(k.t - t) > 1e-9), { t, v }].sort((a, b) => a.t - b.t)
+                      : [{ t, v }];
+                    const others = (r.tracks ?? []).filter((x) => x.id !== id);
+                    return {
+                      ...r,
+                      tracks: [...others, { id, target: trackTarget, channel: trackChannel as RigTrack['channel'], keys }],
+                    };
+                  });
+                  notify(`Key ${v} @ ${t}s on ${trackChannel}→${targetName} — scrub/play to apply`, 'success');
+                }}
+                className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-sm py-0.5 font-label text-label-sm text-on-surface hover:border-primary"
+              >
+                Add Key @ {rigState.time.toFixed(2)}s
+              </button>
+              <span>pos/rot = delta offsets · scale = factor (linear interp)</span>
+            </div>
+          </div>
+
+          {/* Ruler + Scrubber */}
+          <div className="grid grid-cols-[196px_1fr] items-center border-b border-outline-variant bg-surface-container-lowest px-gutter-sm py-1">
+            <span className="text-[11px] text-on-surface-variant">Track / Bone Channel</span>
+            <input
+              type="range"
+              min={0}
+              max={durationSec * 100}
+              value={Math.round(rigState.time * 100)}
+              onChange={(e) =>
+                setRigState((r) => ({ ...r, playing: false, time: Number(e.target.value) / 100 }))
+              }
+              className="w-full"
+            />
+          </div>
+
+          {/* Tracks */}
+          <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-gutter-sm py-gutter-xs">
+            <div className="text-[10px] leading-tight text-on-surface-variant">
+              FK preview lanes — editor estimates. Scene application runs through Tracks (above) and Anim Graph transitions.
+            </div>
+            {tracks.map((track) => (
+              <div
+                key={track.label}
+                className="grid grid-cols-[196px_1fr] items-center gap-gutter-sm border-b border-outline-variant/60 py-0.5 last:border-b-0"
+              >
+                <span className={`truncate ${track.color}`}>{track.label}</span>
+                <div
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                    setRigState((r) => ({
+                      ...r,
+                      playing: false,
+                      time: Number((pct * durationSec).toFixed(2)),
+                    }));
+                  }}
+                  className="relative h-5 cursor-pointer overflow-hidden rounded-xs border border-outline-variant/50 bg-surface-container-lowest"
+                >
+                  {rigState.keyframes.map((kf, i) => (
+                    <span
+                      key={i}
+                      style={{ left: `${(kf / durationSec) * 100}%` }}
+                      className="absolute top-1.5 h-2 w-2 -translate-x-1 rotate-45 bg-primary"
+                    />
+                  ))}
+                  <span
+                    style={{ left: `${(rigState.time / durationSec) * 100}%` }}
+                    className="absolute inset-y-0 w-0.5 bg-tertiary"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </main>
+
+      {/* RIGHT DOCK: BONE & PD-MUSCLE INSPECTOR */}
+      <div
+        onPointerDown={startDragRigSide('right')}
+        title="Drag to resize the bone inspector"
+        className="relative flex cursor-col-resize justify-center bg-surface-container-lowest hover:bg-primary/30"
+      >
+        <button
+          type="button"
+          aria-label={rigRightOpen ? 'Collapse bone inspector' : 'Expand bone inspector'}
+          title={rigRightOpen ? 'Collapse bone inspector' : 'Expand bone inspector'}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => setRigRightOpen((v) => !v)}
+          className="absolute top-1/2 flex h-8 w-4 -translate-y-1/2 items-center justify-center rounded-xs border border-outline-variant bg-surface-container-high text-on-surface-variant hover:border-primary hover:text-on-surface"
+        >
+          <span className="material-symbols-outlined text-[13px]" aria-hidden="true">{rigRightOpen ? 'chevron_right' : 'chevron_left'}</span>
+        </button>
+      </div>
+      <aside className={`flex min-h-0 min-w-0 flex-col overflow-y-auto border-l border-outline-variant bg-surface-container-low ${rigRightOpen ? '' : 'hidden'}`}>
+        <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container p-gutter-sm">
+          <span className="truncate font-headline text-headline-sm text-on-surface">
+            {selectedBone?.name ?? 'Thigh_L'}
+          </span>
+          <span className="shrink-0 font-mono text-mono-sm text-primary">
+            {selectedBone?.id ?? 'bone_07'} · PD
+          </span>
+        </div>
+
+        {/* Bone Identity & Add/Remove */}
+        <div className="border-b border-outline-variant bg-surface-container-high px-gutter-sm py-gutter-xs font-title text-title-sm text-on-surface">
+          Bone Identity
+        </div>
+        {selectedBone && (
+          <div className="flex flex-col gap-gutter-xs border-b border-outline-variant p-gutter-sm font-mono text-mono-sm">
+            <div className="grid grid-cols-[84px_1fr] items-center gap-gutter-xs">
+              <span className="font-body text-body-sm text-on-surface-variant">Name</span>
+              <input
+                type="text"
+                value={selectedBone.name}
+                onChange={(e) => updateRigBone(selectedBone.id, { name: e.target.value })}
+                className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 text-on-surface"
+              />
+            </div>
+            <div className="grid grid-cols-[84px_1fr] items-center gap-gutter-xs">
+              <span className="font-body text-body-sm text-on-surface-variant">Parent</span>
+              {selectedBone.parentId === null ? (
+                <span className="text-on-surface-variant">Root (None)</span>
+              ) : (
+                <select
+                  value={selectedBone.parentId}
+                  onChange={(e) => updateRigBone(selectedBone.id, { parentId: e.target.value })}
+                  className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 text-on-surface"
+                >
+                  {validParentOptions.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.id})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <div className="grid grid-cols-[84px_1fr] items-center gap-gutter-xs">
+              <span className="font-body text-body-sm text-on-surface-variant">Mirror</span>
+              <span className="text-on-surface-variant">
+                {selectedBone.mirror ?? (parentBone ? `Child of ${parentBone.name}` : 'None')}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-gutter-xs pt-0.5">
+              <button
+                type="button"
+                onClick={() => addRigBone(selectedBone.id)}
+                className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-primary hover:border-primary"
+              >
+                + Add Child Bone
+              </button>
+              <button
+                type="button"
+                disabled={selectedBone.parentId === null}
+                onClick={insertBoneAboveSelected}
+                title="Insert a bone between this bone and its parent — rotating it moves only this bone's subtree"
+                className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary disabled:opacity-35"
+              >
+                Insert Above
+              </button>
+              <button
+                type="button"
+                disabled={selectedBone.parentId === null}
+                onClick={() => removeRigBone(selectedBone.id)}
+                className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-error hover:border-error disabled:opacity-35"
+              >
+                Remove Bone
+              </button>
+            </div>
+            <div className="flex flex-col gap-gutter-2xs">
+              {([['Leg L', 'Foot_L', 'legL'], ['Leg R', 'Foot_R', 'legR'], ['Arm L', 'Hand_L', 'armL'], ['Arm R', 'Hand_R', 'armR']] as const).map(([lbl, endName, limb]) => (
+                <div key={limb} className="flex items-center gap-gutter-xs">
+                  <span className="w-10 shrink-0 font-body text-body-sm text-on-surface-variant">{lbl}</span>
+                  <button type="button" onClick={() => snapLimb(endName, 'fk2ik')} title={`Snapshot ${endName} FK pose into its IK target, IKsol=1`} className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary">FK→IK</button>
+                  <button type="button" onClick={() => snapLimb(endName, 'ik2fk')} title={`Bake ${endName} IK pose to FK, IKsol=0`} className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary">IK→FK</button>
+                  <button type="button" onClick={() => setLimbWeight(limb, limbWeights[limb] === 1 ? 0 : 1)} title="IK/FK switch (Blender: use exactly 0 or 1)" className={`rounded-xs border px-gutter-xs py-0.5 font-label text-label-sm ${limbWeights[limb] === 1 ? 'border-primary/50 bg-secondary-container text-on-secondary-container' : 'border-outline-variant bg-surface-container-high text-on-surface-variant'}`}>{limbWeights[limb] === 1 ? 'IK·1' : 'FK·0'}</button>
+                </div>
+              ))}
+            </div>
+            <button type="button" onClick={mirrorPose} title="Mirror current pose left-right (swap L/R bone rotations)" className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Mirror Pose L↔R</button>
+            <button type="button" onClick={equalizeBoneLengths} title="Average every mirrored _L/_R pair (length + radius) so both sides match exactly" className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Equalize L/R Lengths</button>
+            <div className="flex items-center gap-gutter-xs">
+              <span className="font-body text-body-sm text-on-surface-variant">Creature skeleton</span>
+              <select
+                aria-label="Creature skeleton preset"
+                defaultValue=""
+                onChange={(e) => { if (e.target.value) applyCreaturePreset(e.target.value); e.target.value = ''; }}
+                className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-0.5 font-label text-label-sm text-on-surface focus:border-primary focus:outline-none"
+              >
+                <option value="">Skeleton preset…</option>
+                {Object.entries(CREATURE_PRESETS).map(([k, p]) => (
+                  <option key={k} value={k}>{p.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+
+        {/* Joint Transform (FK / Target) */}
+        <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container-high px-gutter-sm py-gutter-xs">
+          <span className="font-title text-title-sm text-on-surface">Joint Transform (FK)</span>
+          <span className="font-mono text-mono-sm text-on-surface-variant">deg</span>
+        </div>
+        {selectedBone && (
+          <div className="flex flex-col gap-gutter-xs border-b border-outline-variant p-gutter-sm font-mono text-mono-sm">
+            <div className="grid grid-cols-3 gap-gutter-2xs">
+              {(
+                [
+                  ['Rot X', 0, 'border-l-axis-x'],
+                  ['Rot Y', 1, 'border-l-axis-y'],
+                  ['Rot Z', 2, 'border-l-axis-z'],
+                ] as const
+              ).map(([lbl, idx, borderCls]) => (
+                <label key={lbl} className="flex flex-col gap-0.5 text-on-surface-variant">
+                  {lbl}
+                  <RotNumberInput
+                    value={selectedBone.rot[idx]}
+                    onCommit={(v) => {
+                      const nextRot = [...selectedBone.rot] as [number, number, number];
+                      nextRot[idx] = v;
+                      updateRigBone(selectedBone.id, { rot: nextRot });
+                    }}
+                    className={`rounded-xs border border-outline-variant border-l-2 ${borderCls} bg-surface-container-lowest px-1 py-0.5 text-on-surface tabular-nums`}
+                  />
+                </label>
+              ))}
+            </div>
+            <div className="flex items-center justify-between rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-1 text-[11px]">
+              <span className="text-on-surface-variant">Sim Actual / Error</span>
+              <span className="text-success tabular-nums">
+                {(selectedBone.rot[0] - simErrDeg).toFixed(1)}° · Δ {simErrDeg}°
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Bone Shape & Jiggle (customizable bone kind visuals) */}
+        {selectedBone ? (
+          <div className="border-b border-outline-variant px-gutter-sm py-gutter-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-title text-title-sm text-primary">Bone Shape &amp; Jiggle</span>
+              <label className="flex items-center gap-1 font-body text-body-sm text-on-surface">
+                <input
+                  type="checkbox"
+                  checked={!!selectedBone.jiggle}
+                  onChange={(e) => updateRigBone(selectedBone.id, { jiggle: e.target.checked })}
+                  className="accent-[#7DD87D]"
+                />
+                Jiggle
+              </label>
+            </div>
+            <div className="mt-gutter-2xs flex flex-col gap-1">
+              <div className="flex items-center justify-between gap-gutter-xs">
+                <span className="font-body text-body-sm text-on-surface-variant">Shape</span>
+                <select
+                  value={selectedBone.shapeKind ?? 'capsule'}
+                  onChange={(e) => updateRigBone(selectedBone.id, { shapeKind: e.target.value as RigBone['shapeKind'] })}
+                  className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                >
+                  <option value="capsule">Capsule</option>
+                  <option value="box">Box</option>
+                  <option value="sphere">Sphere</option>
+                  <option value="line">Line</option>
+                </select>
+              </div>
+              <div className="flex items-center justify-between gap-gutter-xs">
+                <span className="font-body text-body-sm text-on-surface-variant">Length (m)</span>
+                <RotNumberInput
+                  value={selectedBone.lengthM}
+                  onCommit={(v) => updateRigBone(selectedBone.id, { lengthM: v })}
+                  className="w-24 rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs text-right font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-gutter-xs">
+                <span className="font-body text-body-sm text-on-surface-variant">Radius (m)</span>
+                <RotNumberInput
+                  value={selectedBone.capsuleRadiusM}
+                  onCommit={(v) => updateRigBone(selectedBone.id, { capsuleRadiusM: v })}
+                  className="w-24 rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs text-right font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                />
+              </div>
+              <div className={`flex items-center justify-between gap-gutter-xs ${selectedBone.jiggle ? '' : 'opacity-40'}`}>
+                <span className="font-body text-body-sm text-on-surface-variant">Jiggle Amp (0–1)</span>
+                <RotNumberInput
+                  value={selectedBone.jiggleAmp ?? 0.5}
+                  onCommit={(v) => updateRigBone(selectedBone.id, { jiggleAmp: Math.min(1, Math.max(0, v)) })}
+                  className="w-24 rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs text-right font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                />
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Chrono PD-Muscle Actuator */}
+        <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container-high px-gutter-sm py-gutter-xs">
+          <span className="font-title text-title-sm text-on-surface">Chrono PD-Muscle</span>
+          <span className="font-mono text-mono-sm text-success">waken-chrono</span>
+        </div>
+        {selectedBone && (
+          <div className="flex flex-col gap-gutter-xs border-b border-outline-variant p-gutter-sm font-mono text-mono-sm">
+            <div className="grid grid-cols-[84px_1fr] items-center gap-gutter-xs">
+              <span className="font-body text-body-sm text-on-surface-variant">Muscle Group</span>
+              <span className="truncate text-on-surface">{selectedBone.muscleGroup}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="font-body text-body-sm text-on-surface-variant">Kp (Stiffness)</span>
+              <span className="text-primary tabular-nums">{selectedBone.kp} N·m/rad</span>
+            </div>
+            <input
+              type="range"
+              min={20}
+              max={300}
+              value={selectedBone.kp}
+              onChange={(e) => updateRigBone(selectedBone.id, { kp: Number(e.target.value) })}
+              className="w-full"
+            />
+            <div className="flex items-center justify-between">
+              <span className="font-body text-body-sm text-on-surface-variant">Kd (Damping)</span>
+              <span className="text-on-surface tabular-nums">{selectedBone.kd} N·m·s/rad</span>
+            </div>
+            <input
+              type="range"
+              min={2}
+              max={50}
+              step={0.5}
+              value={selectedBone.kd}
+              onChange={(e) => updateRigBone(selectedBone.id, { kd: Number(e.target.value) })}
+              className="w-full"
+            />
+            <div className="grid grid-cols-2 gap-gutter-2xs pt-1">
+              <div className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-1">
+                <div className="text-[10px] text-on-surface-variant">Max Torque</div>
+                <div className="text-on-surface tabular-nums">{selectedBone.maxTorque} N·m</div>
+              </div>
+              <div className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-1">
+                <div className="text-[10px] text-on-surface-variant">Live Output</div>
+                <div className="text-tertiary tabular-nums">{liveTorque} N·m (est.)</div>
+              </div>
+            </div>
+            <div className="flex items-center justify-between rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-1 text-[11px]">
+              <span className="text-on-surface-variant">Biology / Injury Mod</span>
+              <span className="text-success">94% Stamina · 0% Fracture</span>
+            </div>
+          </div>
+        )}
+
+        {/* Soft-Tissue & Secondary Jiggle Physics */}
+        <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container-high px-gutter-sm py-gutter-xs">
+          <span className="font-title text-title-sm text-on-surface">
+            Soft-Tissue &amp; Jiggle
+          </span>
+          <span className="font-mono text-mono-sm text-primary">Spring-Damper</span>
+        </div>
+        <div className="flex flex-col gap-gutter-xs border-b border-outline-variant p-gutter-sm font-mono text-mono-sm">
+          <div className="grid grid-cols-[84px_1fr] items-center gap-gutter-xs">
+            <span className="font-body text-body-sm text-on-surface-variant">Tissue Type</span>
+            <select
+              value={rigState.softTissuePreset}
+              onChange={(e) => {
+                const opt = TISSUE_OPTIONS.find((t) => t.id === e.target.value);
+                if (!opt) return;
+                setRigState((r) => ({
+                  ...r,
+                  softTissuePreset: opt.id,
+                  softRigidity: opt.rigidity,
+                  softDamping: opt.damping,
+                  softMass: opt.mass,
+                  softSquash: opt.squash,
+                }));
+              }}
+              className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-0.5 text-[11px] text-on-surface"
+            >
+              {TISSUE_OPTIONS.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="font-body text-body-sm text-on-surface-variant">Rigidity (k)</span>
+            <span className="text-primary tabular-nums">{rigidityNm} N/m</span>
+          </div>
+          <input
+            type="range"
+            min={15}
+            max={400}
+            value={rigidityNm}
+            onChange={(e) =>
+              setRigState((r) => ({ ...r, softRigidity: Number(e.target.value) / 400 }))
+            }
+            className="w-full"
+          />
+          <div className="flex items-center justify-between">
+            <span className="font-body text-body-sm text-on-surface-variant">Damping (c)</span>
+            <span className="text-on-surface tabular-nums">{dampingNsm} N·s/m</span>
+          </div>
+          <input
+            type="range"
+            min={1}
+            max={30}
+            step={0.5}
+            value={dampingNsm}
+            onChange={(e) =>
+              setRigState((r) => ({ ...r, softDamping: Number(e.target.value) / 30 }))
+            }
+            className="w-full"
+          />
+          <div className="grid grid-cols-2 gap-gutter-2xs pt-0.5">
+            <label className="flex flex-col gap-0.5 text-on-surface-variant">
+              Mass (kg)
+              <input
+                type="number"
+                step={0.1}
+                min={0.1}
+                max={12}
+                value={rigState.softMass}
+                onChange={(e) =>
+                  setRigState((r) => ({ ...r, softMass: Number(e.target.value) }))
+                }
+                className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-0.5 text-on-surface tabular-nums"
+              />
+            </label>
+            <label className="flex flex-col gap-0.5 text-on-surface-variant">
+              Squash
+              <input
+                type="number"
+                step={0.05}
+                min={0}
+                max={1}
+                value={rigState.softSquash}
+                onChange={(e) =>
+                  setRigState((r) => ({ ...r, softSquash: Number(e.target.value) }))
+                }
+                className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-0.5 text-on-surface tabular-nums"
+              />
+            </label>
+          </div>
+          <div className="flex items-center justify-between rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-1 text-[11px]">
+            <span className="text-on-surface-variant">Live Jiggle Disp</span>
+            <span className="text-tertiary tabular-nums">Δ {jiggleDispMm} mm (preview est.)</span>
+          </div>
+        </div>
+
+        {/* Bone Constraints (Blender-style copy/limit, preview-enforced in FK) */}
+        <div className="border-b border-outline-variant bg-surface-container-high px-gutter-sm py-gutter-xs font-title text-title-sm text-on-surface">
+          Bone Constraints
+        </div>
+        {selectedBone && (
+          <div className="flex flex-col gap-gutter-xs border-b border-outline-variant p-gutter-sm font-mono text-mono-sm">
+            {(selectedBone.constraints ?? []).map((con, ci) => (
+              <div key={ci} className="flex items-center justify-between gap-gutter-xs rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-1">
+                <span className="truncate text-on-surface">
+                  {con.type === 'copy-rotation' ? `Copy Rotation ← ${con.target}` : `Limit Rot [${con.min.join(', ')}° … ${con.max.join(', ')}°]`}
+                </span>
+                <button type="button" onClick={() => updateRigBone(selectedBone.id, { constraints: (selectedBone.constraints ?? []).filter((_, i) => i !== ci) })} className="shrink-0 text-on-surface-variant hover:text-error" title="Remove constraint"><span className="material-symbols-outlined text-[13px] leading-none">close</span></button>
+              </div>
+            ))}
+            <div className="flex gap-gutter-xs">
+              <button type="button" onClick={() => updateRigBone(selectedBone.id, { constraints: [...(selectedBone.constraints ?? []), { type: 'limit-rotation', min: [-45, -45, -45], max: [45, 45, 45] }] })} className="flex-1 rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary">+ Limit Rotation</button>
+              <button type="button" onClick={() => { const other = rigState.bones.find((b) => b.id !== selectedBone.id && b.parentId === selectedBone.parentId) ?? parentBone; if (other) updateRigBone(selectedBone.id, { constraints: [...(selectedBone.constraints ?? []), { type: 'copy-rotation', target: other.name }] }); }} className="flex-1 rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary">+ Copy Rotation</button>
+            </div>
+          </div>
+        )}
+
+        {/* Joint Limits & Physics Proxy */}
+        <div className="border-b border-outline-variant bg-surface-container-high px-gutter-sm py-gutter-xs font-title text-title-sm text-on-surface">
+          Joint Limits &amp; Proxy
+        </div>
+        {selectedBone && (
+          <div className="flex flex-col gap-gutter-xs p-gutter-sm font-mono text-mono-sm">
+            <div className="grid grid-cols-[84px_1fr] items-center gap-gutter-xs">
+              <span className="font-body text-body-sm text-on-surface-variant">Constraint</span>
+              <span className="text-on-surface">{selectedBone.limitLabel}</span>
+            </div>
+            <div className="grid grid-cols-[84px_1fr] items-center gap-gutter-xs">
+              <span className="font-body text-body-sm text-on-surface-variant">Segment Mass</span>
+              <span className="text-on-surface-variant">
+                {selectedBone.segmentMassKg} kg · Capsule r={selectedBone.capsuleRadiusM}m
+              </span>
+            </div>
+          </div>
+        )}
+      </aside>
+      {showAnimGraph && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setShowAnimGraph(false)}>
+          <div className="flex w-[860px] flex-col border border-outline-variant bg-surface-container-low shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container px-gutter-sm py-gutter-xs">
+              <span className="font-title text-title-sm text-on-surface">AnimationTree — State Graph</span>
+              <span className="font-mono text-mono-sm text-primary">click a state to transition · XFADE {xfadeMs}ms</span>
+              <button type="button" onClick={() => setShowAnimGraph(false)} className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Close</button>
+            </div>
+            <div
+              className="relative overflow-auto bg-surface-container-lowest"
+              style={{ backgroundImage: 'radial-gradient(#2B3139 1px, transparent 1px)', backgroundSize: '20px 20px' }}
+              onPointerMove={(e) => {
+                const rect0 = e.currentTarget.getBoundingClientRect();
+                if (linkFrom) setGraphMouse({ x: e.clientX - rect0.left, y: e.clientY - rect0.top });
+                const drag = graphDragRef.current;
+                if (!drag) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                setGraphPos((prev) => ({ ...prev, [drag.id]: { x: Math.max(80, e.clientX - rect.left - drag.dx), y: Math.max(20, e.clientY - rect.top - drag.dy) } }));
+              }}
+              onPointerUp={() => { graphDragRef.current = null; }}
+            >
+              <div className="relative h-[460px] w-[820px]">
+                <svg className="absolute inset-0 h-full w-full">
+                  {((rigState.animTransitions ?? []).length > 0
+                    ? (rigState.animTransitions ?? []).map((t) => [t.from, t.to] as [string, string])
+                    : rigState.clips.slice(0, -1).map((c, i) => [c.id, rigState.clips[i + 1].id] as [string, string])
+                  ).map(([a, b]) => {
+                    const ia = rigState.clips.findIndex((c) => c.id === a);
+                    const ib = rigState.clips.findIndex((c) => c.id === b);
+                    if (ia < 0 || ib < 0) return null;
+                    const pa = graphNodePos(a, ia);
+                    const pb = graphNodePos(b, ib);
+                    const active = rigState.activeClip === a;
+                    return <line key={`${a}->${b}`} x1={pa.x + 160} y1={pa.y + 18} x2={pb.x} y2={pb.y + 18} stroke={active ? '#9ECAFF' : '#363C45'} strokeWidth={active ? 2.5 : 1.5} className="cursor-pointer hover:stroke-error" onClick={() => { setRigState((r) => ({ ...r, animTransitions: (r.animTransitions ?? []).filter((t) => !(t.from === a && t.to === b)) })); notify(`Transition removed ${a} → ${b}`, 'info'); }}><title>Click to delete transition</title></line>;
+                  })}
+                  {linkFrom && graphPos[linkFrom] && (
+                    <line x1={graphPos[linkFrom].x + 160} y1={graphPos[linkFrom].y + 18} x2={graphMouse.x} y2={graphMouse.y} stroke="#7FB2E5" strokeWidth={1.5} strokeDasharray="5 3" />
+                  )}
+                </svg>
+                {rigState.clips.map((c, i) => {
+                  const p = graphNodePos(c.id, i);
+                  const active = rigState.activeClip === c.id;
+                  return (
+                    <div
+                      key={c.id}
+                      title={`${c.name} (${c.durationSec.toFixed(1)}s) — click to transition · drag from right port to link`}
+                      onPointerDown={(e) => {
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        graphDragRef.current = { id: c.id, dx: e.clientX - rect.left, dy: e.clientY - rect.top };
+                      }}
+                      onClick={() => {
+                        if (linkFrom && linkFrom !== c.id) {
+                          const fromClip = rigState.clips.find((x) => x.id === linkFrom);
+                          setRigState((r) => {
+                            const existing = r.animTransitions ?? [];
+                            if (existing.some((t) => t.from === linkFrom && t.to === c.id)) return r;
+                            return {
+                              ...r,
+                              animTransitions: [
+                                ...existing,
+                                {
+                                  id: `tr_${Date.now()}`,
+                                  from: linkFrom,
+                                  to: c.id,
+                                  param: 'time',
+                                  op: '>=' as const,
+                                  value: fromClip?.durationSec ?? 1,
+                                },
+                              ],
+                            };
+                          });
+                          notify(`Transition ${linkFrom} → ${c.id} linked (fires when time ≥ ${fromClip?.durationSec.toFixed(1) ?? '?'}s — edit condition below)`, 'success');
+                          setLinkFrom(null);
+                          return;
+                        }
+                        setRigState((r) => {
+                          const cl = r.clips.find((x) => x.id === c.id);
+                          return {
+                            ...r,
+                            activeClip: c.id,
+                            time: 0,
+                            playing: true,
+                            xfadeFromTracks: r.tracks,
+                            xfadeMs: xfadeMs,
+                            tracks: cl?.sceneTracks ?? r.tracks,
+                            keyframes: cl?.keyframes ?? r.keyframes,
+                          };
+                        });
+                        notify(`State transition → ${c.name} (xfade ${xfadeMs}ms)`, 'info');
+                      }}
+                      style={{ left: p.x, top: p.y }}
+                      className={`absolute flex h-9 w-40 cursor-grab items-center justify-between rounded-xs border px-gutter-xs font-mono text-mono-sm active:cursor-grabbing ${active ? 'border-primary bg-secondary-container text-on-secondary-container' : 'border-outline-variant bg-surface-container text-on-surface hover:border-primary'}`}
+                    >
+                      <span className="truncate">{c.name}</span>
+                      <span className="shrink-0 text-[10px] text-on-surface-variant">{c.tag}</span>
+                      <span
+                        title="Link from this state: click port, then click target state"
+                        onPointerDown={(e) => { e.stopPropagation(); setLinkFrom(c.id); }}
+                        className="absolute -right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full border border-outline bg-surface-container-highest hover:border-tertiary"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="border-t border-outline-variant bg-surface-container px-gutter-sm py-gutter-xs flex flex-col gap-gutter-2xs font-mono text-mono-sm max-h-52 overflow-y-auto">
+              <div className="flex items-center gap-gutter-sm">
+                <span className="text-on-surface-variant">Transitions — evaluated every playback tick (builtins: speed = playing?1:0 · time = clip seconds)</span>
+                <span className="text-primary">Active: {rigState.clips.find((c) => c.id === rigState.activeClip)?.name ?? rigState.activeClip}</span>
+              </div>
+              {(rigState.animTransitions ?? []).length === 0 && (
+                <span className="text-on-surface-variant">No transitions yet — drag from a state&apos;s right port onto another state to link one (default: time ≥ source duration).</span>
+              )}
+              {(rigState.animTransitions ?? []).map((t) => (
+                <div key={t.id} className="flex flex-wrap items-center gap-gutter-2xs">
+                  <span className="text-on-surface">
+                    {rigState.clips.find((c) => c.id === t.from)?.name ?? t.from} → {rigState.clips.find((c) => c.id === t.to)?.name ?? t.to}
+                  </span>
+                  <span className="text-on-surface-variant">when</span>
+                  <input
+                    aria-label={`Transition param ${t.id}`}
+                    value={t.param}
+                    onChange={(e) =>
+                      setRigState((r) => ({
+                        ...r,
+                        animTransitions: (r.animTransitions ?? []).map((x) => (x.id === t.id ? { ...x, param: e.target.value } : x)),
+                      }))
+                    }
+                    className="w-24 bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-0.5 text-on-surface focus:border-primary focus:outline-none"
+                  />
+                  <select
+                    aria-label={`Transition op ${t.id}`}
+                    value={t.op}
+                    onChange={(e) =>
+                      setRigState((r) => ({
+                        ...r,
+                        animTransitions: (r.animTransitions ?? []).map((x) =>
+                          x.id === t.id ? { ...x, op: e.target.value as AnimTransition['op'] } : x
+                        ),
+                      }))
+                    }
+                    className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-0.5 text-on-surface focus:border-primary focus:outline-none"
+                  >
+                    {(['>=', '<=', '>', '<', '=='] as const).map((op) => (
+                      <option key={op} value={op}>{op}</option>
+                    ))}
+                  </select>
+                  <input
+                    aria-label={`Transition value ${t.id}`}
+                    type="number"
+                    step="any"
+                    value={t.value}
+                    onChange={(e) =>
+                      setRigState((r) => ({
+                        ...r,
+                        animTransitions: (r.animTransitions ?? []).map((x) =>
+                          x.id === t.id ? { ...x, value: Number(e.target.value) } : x
+                        ),
+                      }))
+                    }
+                    className="w-20 bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-0.5 text-on-surface tabular-nums focus:border-primary focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    title="Delete transition"
+                    onClick={() =>
+                      setRigState((r) => ({
+                        ...r,
+                        animTransitions: (r.animTransitions ?? []).filter((x) => x.id !== t.id),
+                      }))
+                    }
+                    className="text-on-surface-variant hover:text-error"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+              <div className="flex flex-wrap items-center gap-gutter-2xs pt-gutter-2xs">
+                <span className="text-on-surface-variant">Params:</span>
+                {Object.entries(rigState.animParams ?? {}).map(([k, v]) => (
+                  <label key={k} className="flex items-center gap-1">
+                    <span className="text-on-surface">{k}</span>
+                    <input
+                      aria-label={`Anim param ${k}`}
+                      type="number"
+                      step="any"
+                      value={v}
+                      onChange={(e) =>
+                        setRigState((r) => ({
+                          ...r,
+                          animParams: { ...(r.animParams ?? {}), [k]: Number(e.target.value) },
+                        }))
+                      }
+                      className="w-16 bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-0.5 text-on-surface tabular-nums focus:border-primary focus:outline-none"
+                    />
+                  </label>
+                ))}
+                <input
+                  aria-label="New anim param name"
+                  value={newParamName}
+                  onChange={(e) => setNewParamName(e.target.value)}
+                  placeholder="param name…"
+                  className="w-28 bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-0.5 text-on-surface focus:border-primary focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const name = newParamName.trim();
+                    if (!name) return;
+                    setRigState((r) => ({ ...r, animParams: { ...(r.animParams ?? {}), [name]: 0 } }));
+                    setNewParamName('');
+                  }}
+                  className="px-gutter-xs py-0.5 rounded-xs border border-outline-variant bg-surface-container-high text-on-surface hover:border-primary"
+                >
+                  + Param
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-gutter-2xs">
+                <span className="text-on-surface-variant">Clips:</span>
+                {rigState.clips.map((c) => (
+                  <span key={c.id} className={`flex items-center gap-1 border rounded-xs px-gutter-xs py-0.5 ${rigState.activeClip === c.id ? 'border-primary text-primary' : 'border-outline-variant text-on-surface-variant'}`}>
+                    {c.name}
+                    {c.sceneTracks ? ` · ${c.sceneTracks.length}t` : ''}
+                    {rigState.activeClip !== c.id && (
+                      <button
+                        type="button"
+                        title={`Delete clip ${c.name}`}
+                        onClick={() =>
+                          setRigState((r) => ({
+                            ...r,
+                            clips: r.clips.filter((x) => x.id !== c.id),
+                            animTransitions: (r.animTransitions ?? []).filter((t) => t.from !== c.id && t.to !== c.id),
+                          }))
+                        }
+                        className="hover:text-error"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
