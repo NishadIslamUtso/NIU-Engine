@@ -1,0 +1,10 @@
+[package]
+name = "waken-dem"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+waken-core = { path = "../waken-core" }
+
+[build-dependencies]
+cc = "1"
