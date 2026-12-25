@@ -12,6 +12,10 @@ use std::hash::{Hash, Hasher};
 use flecs_ecs::prelude::*;
 use flecs_ecs::core::World as FlecsWorld;
 
+// ---------- Optional chemistry (Cantera/Reaktoro via waken-chem) ----------
+// Only compiled with --features chem; otherwise tick_chemistry() is a no-op
+// and cell chemistry-lite (tick_cell_chemistry) runs instead.
+#[cfg(feature = "chem")]
 use waken_chem;
 
 // ---------- IDs ----------
@@ -176,6 +180,9 @@ pub struct EntitySnapshot {
     pub org_env_pollution: f64,
     #[serde(default)]
     pub org_env_ph: f64,
+    /// GLB model path for this entity (parcels/structures; "" = procedural).
+    #[serde(default)]
+    pub model_path: Option<String>,
 }
 
 // ---------- Spatial hash (deterministic iteration) ----------
@@ -352,6 +359,9 @@ pub struct EngineSettings {
     pub headless_sim: bool,
     pub dem_step_size: f32,
     pub autosave_sec: u32,
+    // Chunk rebuild interval in ticks (60 = every second at 60 Hz).
+    // Lower = more frequent rebuilds but higher CPU cost; 0 disables automatic rebuild.
+    pub chunk_rebuild_ticks: u64,
 }
 
 impl Default for EngineSettings {
@@ -369,6 +379,7 @@ impl Default for EngineSettings {
             headless_sim: false,
             dem_step_size: 0.002,
             autosave_sec: 120,
+            chunk_rebuild_ticks: 60,
         }
     }
 }
@@ -471,6 +482,7 @@ impl EngineSettings {
             headless_sim: v.get("headless_sim").and_then(|x| x.as_bool()).unwrap_or(false),
             dem_step_size: v.get("dem_step_size").and_then(|x| x.as_f64()).unwrap_or(0.002) as f32,
             autosave_sec: v.get("autosave_sec").and_then(|x| x.as_u64()).unwrap_or(120) as u32,
+            chunk_rebuild_ticks: v.get("chunk_rebuild_ticks").and_then(|x| x.as_u64()).unwrap_or(60),
         };
         settings.apply_tier_defaults();
         settings.validate()?;
@@ -3595,10 +3607,13 @@ pub struct World {
     pub sim_velocities: BTreeMap<u64, [f64; 3]>,
     /// Transient angular velocities for simulation entities (entity id -> rad/s).
     pub sim_angular_velocities: BTreeMap<u64, f64>,
-    /// Pending forces to apply at next tick (entity id -> force vector).
-    /// Filled by external solver readback; consumed by tick_physics.
-    pub pending_forces: BTreeMap<u64, [f64; 3]>,
-}
+    /// Transient forces to apply at next tick (entity id -> force vector).
+        /// Filled by external solver readback; consumed by tick_physics.
+        pub pending_forces: BTreeMap<u64, [f64; 3]>,
+        /// GLB model path per parcel raw id (empty = procedural mesh).
+        /// Set from scenario structures so the frontend can load real 3D assets.
+        pub parcel_models: BTreeMap<u64, String>,
+    }
 
 /// A spatial chunk covering a region of the world grid.
 /// Chunks are used for LOD, streaming, and parallel processing.
@@ -3685,6 +3700,7 @@ impl World {
             sim_velocities: BTreeMap::new(),
             sim_angular_velocities: BTreeMap::new(),
             pending_forces: BTreeMap::new(),
+            parcel_models: BTreeMap::new(),
         }
     }
     pub fn spawn(&mut self, pos: [f64; 3]) -> EntityId {
@@ -3941,6 +3957,15 @@ impl World {
     pub fn set_parcel(&mut self, id: EntityId, parcel: Parcel) {
         let e = self.ecs.entity_from_id(id.0);
         if e.is_alive() { e.set(parcel); }
+    }
+    /// Attach a GLB model path to a parcel so the frontend renders it with
+    /// GLTFLoader instead of procedural geometry. Empty string = procedural.
+    pub fn set_parcel_model(&mut self, id: EntityId, model_path: impl Into<String>) {
+        self.parcel_models.insert(id.0, model_path.into());
+    }
+    /// GLB model path for a parcel (empty = procedural).
+    pub fn parcel_model(&self, id: EntityId) -> &str {
+        self.parcel_models.get(&id.0).map(String::as_str).unwrap_or("")
     }
     pub fn parcel(&self, id: EntityId) -> Option<Parcel> {
         let e = self.ecs.entity_from_id(id.0);
@@ -6466,7 +6491,7 @@ impl World {
             mother: u64::MAX, father: u64::MAX,
             burn: 0.0, cut: 0.0, bruise: 0.0, fracture: 0.0, ill: 0.0, blood: 1.0, clot: 0.0, muscle: 0.0, vessel: 0.0, nerve: 0.0, attention: 1.0,
             thirst: 0.0, sleep_pressure: 0.0, social_need: 0.0, fear: 0.0, curiosity: 0.0,
-            territory_cell: u64::MAX, intoxication: 0.0, genetic_hash: fastrand::u64(..),
+            territory_cell: u64::MAX, intoxication: 0.0, genetic_hash: self.rng.next_u64(),
             invented: [0; 16],
             willpower_budget: 50.0,
             attention_limit: 100.0,
@@ -6661,10 +6686,14 @@ impl World {
         if a.cut < 0.1 { a.blood = (a.blood + 0.03 * dt).min(1.0); }
         recompute_injury(&mut a);
         a.hunger = (a.hunger + 1.0 * dt).min(100.0);
-        if a.hunger >= 100.0 { a.health -= 2.0 * dt; }
+        if a.hunger >= 100.0 { a.health -= 1.0 * dt; }
+        // Well-fed: regenerate health when not starving
+        if a.hunger < 80.0 && a.health < 100.0 {
+            a.health = (a.health + 1.0 * dt).min(100.0);
+        }
         // Thirst: builds over time, faster when hot/working.
         a.thirst = (a.thirst + 0.8 * dt).min(100.0);
-        if a.thirst >= 100.0 { a.health -= 3.0 * dt; }
+        if a.thirst >= 100.0 { a.health -= 0.5 * dt; }
         // Circadian rhythm: sleep pressure builds during day, recovers at night.
         // Calendar: ticks_per_day=24, day ticks 0-23. Night = ticks 18-5 (6 hours night).
         let (_, _, tod) = self.calendar.date(tick_now);
@@ -7206,7 +7235,10 @@ pub fn tick_agents(&mut self, dt: f64) {
             }
             if adetail < 0.5 || abehavior == 1.0 {
                 // Ambient NPC: physiology + sickness only (no decisions).
-                if a.health <= 0.0 { deaths.push(aid); } else { self.tick_agent_behavior(aid, &mut a, dt); self.set_agent(aid, a); }
+                self.tick_agent_behavior(aid, &mut a, dt);
+                let dead = a.health <= 0.0;
+                self.set_agent(aid, a);
+                if dead { deaths.push(aid); self.despawn(aid); }
                 continue;
             }
             // ---- Action composition: run queued action if present ----
@@ -7298,14 +7330,14 @@ pub fn tick_agents(&mut self, dt: f64) {
                 let _ = self.events.push(tick_now, vec![aid.0], "wake", "villager woke up", None);
             }
             // Well: thirsty villagers drink from a nearby well.
-            if a.thirst > 40.0 {
+            if a.thirst > 40.0 - glut * 30.0 || a.hunger > 40.0 {
                 for (_wid, wpos, wlevel) in &well_cache {
                     if *wlevel <= 0.0 { continue; }
                     let dx = wpos[0] - pos[0];
                     let dz = wpos[2] - pos[2];
                     if dx * dx + dz * dz > 4.0 { continue; }
-                    // Find the well index in well_cache to update level
                     a.thirst = (a.thirst - 20.0).max(0.0);
+                    a.hunger = (a.hunger - 20.0).max(0.0); // drinking also eases hunger
                     if self.rng.next_f64() < 0.1 * dt.min(1.0) {
                         let _ = self.events.push(tick_now, vec![aid.0], "drank",
                             "villager drank from the well", None);
@@ -7448,7 +7480,10 @@ pub fn tick_agents(&mut self, dt: f64) {
             }
             if adetail < 1.5 || abehavior == 1.0 {
                 // Basic NPC: survival basics above ran; skip the social/work mind.
-                if a.health <= 0.0 { deaths.push(aid); } else { self.tick_agent_behavior(aid, &mut a, dt); self.set_agent(aid, a); }
+                self.tick_agent_behavior(aid, &mut a, dt);
+                let dead = a.health <= 0.0;
+                self.set_agent(aid, a);
+                if dead { deaths.push(aid); self.despawn(aid); }
                 continue;
             }
             // Promises: pay food promises to nearby villagers; overdue
@@ -7579,7 +7614,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 let bite = a.food.min(1.0);
                 a.food -= bite;
                 a.hunger = (a.hunger - bite * 20.0).max(0.0);
-                a.health = (a.health + bite * 2.0).min(100.0);
+                a.health = (a.health + bite * 2.0 + 3.0 * dt).min(100.0);
             } else if a.blood >= 0.3 && a.health >= 15.0 && a.hunger > 50.0 {
                 // seek food: go to nearest plant and harvest
                 a.goal = GOAL_SEEK_FOOD;
@@ -7610,7 +7645,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                         }
                     }
                 }
-            } else if a.health < 40.0 || a.injury > 0.3 || a.ill > 0.3 || a.blood < 0.5 || a.health < 15.0 {
+            } else if a.health > 0.0 && (a.health < 40.0 || a.injury > 0.3 || a.ill > 0.3 || a.blood < 0.5 || a.health < 15.0) {
                 a.goal = GOAL_REST;
                 let herbal = a.knows & KNOW_HERBAL != 0;
                 if herbal { a.know_used[2] = tick_now; }
@@ -9559,6 +9594,10 @@ pub fn tick_agents(&mut self, dt: f64) {
     /// aqueous equilibrium via waken-chem FFI. Runs every tick but only on
     /// cells with water > 0 or temperature > ambient, since the solvers are
     /// expensive. Results update cell pH, CO2, and temperature.
+    ///
+    /// When the `chem` feature is disabled, this is a no-op stub and
+    /// cell chemistry-lite (tick_cell_chemistry) handles chemistry instead.
+    #[cfg(feature = "chem")]
     pub fn tick_chemistry(&mut self, _dt: f64) {
         let cells: Vec<(EntityId, TerrainCell)> = self.cells();
         let tick = self.clock.tick;
@@ -9582,6 +9621,13 @@ pub fn tick_agents(&mut self, dt: f64) {
                 let _ = self.events.push(tick, vec![id.0], "chem_freeze", "cell water froze", None);
             }
         }
+    }
+
+    /// Stub when chem feature is disabled: chemistry-lite already ran in
+    /// tick_cell_chemistry, so nothing to do here.
+    #[cfg(not(feature = "chem"))]
+    pub fn tick_chemistry(&mut self, _dt: f64) {
+        let _ = _dt;
     }
 
     /// One full world tick in fixed causal order: terrain (water flows,
@@ -9615,8 +9661,10 @@ pub fn tick_agents(&mut self, dt: f64) {
         // Exchange chunk boundaries every tick for boundary-dependent physics
         self.exchange_chunk_boundaries();
 
-        // Rebuild chunks periodically (every 60 ticks) to handle new cells/parcels
-        if self.clock.tick % 60 == 0 {
+        // Rebuild chunks periodically to handle new cells/parcels.
+        // Interval is settings.chunk_rebuild_ticks (60 = every second at 60 Hz);
+        // 0 disables automatic rebuild.
+        if self.settings.chunk_rebuild_ticks > 0 && self.clock.tick % self.settings.chunk_rebuild_ticks == 0 {
             self.rebuild_chunks();
         }
 
@@ -10223,6 +10271,7 @@ pub fn tick_agents(&mut self, dt: f64) {
         let rotation_rows: Vec<serde_json::Value> = self.rotation_overrides.iter().map(|(id, r)| serde_json::json!([id, r[0].to_bits(), r[1].to_bits(), r[2].to_bits()])).collect();
         let scale_rows: Vec<serde_json::Value> = self.scale_overrides.iter().map(|(id, r)| serde_json::json!([id, r[0].to_bits(), r[1].to_bits(), r[2].to_bits()])).collect();
         let name_rows: Vec<serde_json::Value> = self.name_overrides.iter().map(|(id, n)| serde_json::json!([id, n])).collect();
+        let parcel_model_rows: Vec<serde_json::Value> = self.parcel_models.iter().filter(|(_, p)| !p.is_empty()).map(|(id, p)| serde_json::json!([id, p])).collect();
         let hidden_rows: Vec<serde_json::Value> = self.hidden_entities.iter().map(|id| serde_json::json!(id)).collect();
         let component_rows: Vec<serde_json::Value> = self.editor_components.iter().flat_map(|(id, tags)| tags.iter().map(move |t| serde_json::json!([id, t]))).collect();
         let asset_path_rows: Vec<serde_json::Value> = self.assets.iter().filter(|a| a.authored).map(|a| serde_json::json!([a.type_id, a.model_path, a.version, a.model_class])).collect();
@@ -10278,6 +10327,7 @@ pub fn tick_agents(&mut self, dt: f64) {
             "rotation_overrides": rotation_rows,
             "scale_overrides": scale_rows,
             "name_overrides": name_rows,
+            "parcel_models": parcel_model_rows,
             "hidden_entities": hidden_rows,
             "editor_components": component_rows,
             "asset_paths": asset_path_rows,
@@ -10582,6 +10632,15 @@ pub fn tick_agents(&mut self, dt: f64) {
                 if let Some(a) = t.as_array() {
                     if a.len() == 2 {
                         if let (Some(id), Some(n)) = (a[0].as_u64(), a[1].as_str()) { w.name_overrides.insert(id, n.to_string()); }
+                    }
+                }
+            }
+        }
+        if let Some(arr) = v.get("parcel_models").and_then(|x| x.as_array()) {
+            for t in arr {
+                if let Some(a) = t.as_array() {
+                    if a.len() == 2 {
+                        if let (Some(id), Some(p)) = (a[0].as_u64(), a[1].as_str()) { if !p.is_empty() { w.parcel_models.insert(id, p.to_string()); } }
                     }
                 }
             }
@@ -11268,6 +11327,31 @@ pub fn tick_agents(&mut self, dt: f64) {
             }
         }
         if let Some(arr) = v.get("structures").and_then(|x| x.as_array()) {
+            // GLB model per structure kind (served from frontend /assets/3d/).
+            // Empty = procedural parcels.
+            let model_for = |kind: &str| -> &str {
+                match kind {
+                    "house" => "house.glb",
+                    "market" | "stall" => "market.glb",
+                    "mill" | "watermill" | "windmill" => "watermill.glb",
+                    "well" => "well.glb",
+                    "watchtower" => "watchtower.glb",
+                    "castle" | "tower" => "castle.glb",
+                    "barracks" => "barracks.glb",
+                    "lumbermill" => "lumbermill.glb",
+                    "mine" => "mine.glb",
+                    "archeryrange" => "archeryrange.glb",
+                    "farm" | "farm_plot" => "farm_plot.glb",
+                    "forest" => "forest.glb",
+                    "wall" => "wall_straight.glb",
+                    "bridge" => "bridge.glb",
+                    "cart" => "cart.glb",
+                    "shed" | "barn" => "tower.glb",
+                    "shrine" => "temple-core.glb",
+                    "hall" | "school" => "clock-tower.glb",
+                    _ => "",
+                }
+            };
             for e in arr {
                 let (gx, gz) = coord(e)?;
                 let cid = cell_at(gx, gz)?;
@@ -11275,10 +11359,12 @@ pub fn tick_agents(&mut self, dt: f64) {
                 let kind = e.get("kind").and_then(|x| x.as_str()).unwrap_or("");
                 let base_y = cell.ground_h;
                 let wood = |fuel: f64| { let mut t = Parcel::box_([0.4, 0.4, 0.4], 1.0, 0.8); t.fuel = fuel; t };
+                let mut root: Option<EntityId> = None;
+                macro_rules! root_parcel { ($pos:expr, $parcel:expr) => {{ let id = w.spawn_parcel($pos, $parcel); if root.is_none() { root = Some(id); } id }}; }
                 match kind {
                     "house" => {
                         let wall_t = if cell.material == MAT_STONE { Parcel::box_([0.4, 0.4, 0.4], 2.0, 0.9) } else { wood(0.3) };
-                        w.spawn_parcel([gx as f64, base_y + 0.1, gz as f64], Parcel::box_([2.4, 0.2, 2.0], 4.0, 0.9));
+                        root_parcel!([gx as f64, base_y + 0.1, gz as f64], Parcel::box_([2.4, 0.2, 2.0], 4.0, 0.9));
                         for (dx, dz, sx, sz) in [(0.0, -0.9, 2.4, 0.2), (0.0, 0.9, 2.4, 0.2), (-1.1, 0.0, 0.2, 2.0), (1.1, 0.0, 0.2, 2.0)] {
                             let mut wp = wall_t;
                             wp.size = [sx, 1.0, sz];
@@ -11286,12 +11372,102 @@ pub fn tick_agents(&mut self, dt: f64) {
                         }
                         w.spawn_parcel([gx as f64, base_y + 1.35, gz as f64], Parcel::box_([2.6, 0.15, 2.2], 3.0, 0.9));
                     }
-                    "shed" => {
-                        w.spawn_parcel([gx as f64, base_y + 0.08, gz as f64], Parcel::box_([1.6, 0.15, 1.4], 2.0, 0.9));
-                        let mut bw = wood(0.3);
-                        bw.size = [1.6, 0.9, 0.15];
-                        w.spawn_parcel([gx as f64, base_y + 0.6, gz as f64 - 0.6], bw);
-                        w.spawn_parcel([gx as f64, base_y + 1.15, gz as f64], Parcel::box_([1.8, 0.12, 1.6], 1.5, 0.9));
+                    "market" | "stall" => {
+                        root_parcel!([gx as f64, base_y + 0.15, gz as f64], Parcel::box_([3.0, 0.2, 2.6], 6.0, 0.9));
+                        for (dx, dz, sx, sz) in [(0.0, -1.1, 3.0, 0.2), (0.0, 1.1, 3.0, 0.2), (-1.4, 0.0, 0.2, 2.6), (1.4, 0.0, 0.2, 2.6)] {
+                            let mut wp = wood(0.5);
+                            wp.size = [sx, 1.6, sz];
+                            w.spawn_parcel([gx as f64 + dx, base_y + 1.1, gz as f64 + dz], wp);
+                        }
+                        w.spawn_parcel([gx as f64, base_y + 2.0, gz as f64], Parcel::box_([3.4, 0.15, 3.0], 4.0, 0.9));
+                    }
+                    "mill" | "watermill" | "windmill" => {
+                        root_parcel!([gx as f64, base_y + 0.1, gz as f64], Parcel::box_([2.8, 0.2, 2.6], 6.0, 0.9));
+                        for (dx, dz, sx, sz) in [(0.0, -1.2, 2.8, 0.2), (0.0, 1.2, 2.8, 0.2), (-1.3, 0.0, 0.2, 2.6), (1.3, 0.0, 0.2, 2.6)] {
+                            let mut wp = wood(0.6);
+                            wp.size = [sx, 2.2, sz];
+                            w.spawn_parcel([gx as f64 + dx, base_y + 1.4, gz as f64 + dz], wp);
+                        }
+                        w.spawn_parcel([gx as f64, base_y + 2.6, gz as f64], Parcel::box_([3.2, 0.15, 3.0], 4.0, 0.9));
+                        let mut blades = wood(1.0);
+                        blades.size = [2.6, 0.15, 2.6];
+                        w.spawn_parcel([gx as f64, base_y + 2.9, gz as f64], blades);
+                    }
+                    "well" => {
+                        let wid = root_parcel!([gx as f64, base_y + 0.3, gz as f64], Parcel::box_([0.8, 0.6, 0.8], 3.0, 0.9));
+                        w.set_well(wid, Well { level: 1.0 });
+                        w.spawn_parcel([gx as f64, base_y + 0.68, gz as f64], Parcel::sphere(0.28, 0.5, 0.5));
+                        let mut post = wood(0.2);
+                        post.size = [0.12, 1.0, 0.12];
+                        w.spawn_parcel([gx as f64 - 0.4, base_y + 0.9, gz as f64], post);
+                        w.spawn_parcel([gx as f64 + 0.4, base_y + 0.9, gz as f64], post);
+                    }
+                    "watchtower" => {
+                        root_parcel!([gx as f64, base_y + 0.1, gz as f64], Parcel::box_([2.0, 0.2, 2.0], 5.0, 0.9));
+                        for (dx, dz) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+                            let mut post = wood(0.8);
+                            post.size = [0.3, 5.0, 0.3];
+                            w.spawn_parcel([gx as f64 + dx, base_y + 2.8, gz as f64 + dz], post);
+                        }
+                        w.spawn_parcel([gx as f64, base_y + 5.4, gz as f64], Parcel::box_([2.8, 0.4, 2.8], 6.0, 0.9));
+                    }
+                    "castle" | "tower" => {
+                        root_parcel!([gx as f64, base_y + 0.1, gz as f64], Parcel::box_([5.0, 0.3, 5.0], 12.0, 0.9));
+                        for (dx, dz) in [(-2.0, -2.0), (2.0, -2.0), (-2.0, 2.0), (2.0, 2.0)] {
+                            let post = Parcel::box_([0.8, 0.8, 0.8], 10.0, 0.9);
+                            w.spawn_parcel([gx as f64 + dx, base_y + 3.0, gz as f64 + dz], post);
+                        }
+                        w.spawn_parcel([gx as f64, base_y + 6.0, gz as f64], Parcel::box_([6.0, 1.0, 6.0], 20.0, 0.9));
+                    }
+                    "barracks" => {
+                        root_parcel!([gx as f64, base_y + 0.1, gz as f64], Parcel::box_([4.0, 0.2, 3.0], 8.0, 0.9));
+                        for (dx, dz, sx, sz) in [(0.0, -1.4, 4.0, 0.2), (0.0, 1.4, 4.0, 0.2), (-1.9, 0.0, 0.2, 3.0), (1.9, 0.0, 0.2, 3.0)] {
+                            let mut wp = wood(0.6);
+                            wp.size = [sx, 2.0, sz];
+                            w.spawn_parcel([gx as f64 + dx, base_y + 1.4, gz as f64 + dz], wp);
+                        }
+                        w.spawn_parcel([gx as f64, base_y + 2.7, gz as f64], Parcel::box_([4.6, 0.15, 3.6], 5.0, 0.9));
+                    }
+                    "lumbermill" => {
+                        root_parcel!([gx as f64, base_y + 0.1, gz as f64], Parcel::box_([3.2, 0.2, 2.8], 7.0, 0.9));
+                        for (dx, dz, sx, sz) in [(0.0, -1.3, 3.2, 0.2), (0.0, 1.3, 3.2, 0.2), (-1.5, 0.0, 0.2, 2.8), (1.5, 0.0, 0.2, 2.8)] {
+                            let mut wp = wood(0.7);
+                            wp.size = [sx, 2.4, sz];
+                            w.spawn_parcel([gx as f64 + dx, base_y + 1.6, gz as f64 + dz], wp);
+                        }
+                        w.spawn_parcel([gx as f64, base_y + 3.0, gz as f64], Parcel::box_([3.8, 0.15, 3.4], 5.0, 0.9));
+                    }
+                    "mine" => {
+                        root_parcel!([gx as f64, base_y + 0.2, gz as f64], Parcel::box_([3.0, 0.6, 3.0], 10.0, 0.9));
+                        w.spawn_parcel([gx as f64, base_y + 0.9, gz as f64], Parcel::sphere(1.2, 8.0, 0.9));
+                        let mut beam = wood(1.2);
+                        beam.size = [2.0, 0.2, 2.0];
+                        w.spawn_parcel([gx as f64, base_y + 1.6, gz as f64], beam);
+                    }
+                    "archeryrange" => {
+                        root_parcel!([gx as f64, base_y + 0.1, gz as f64], Parcel::box_([4.0, 0.15, 6.0], 5.0, 0.9));
+                        for dz in [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5] {
+                            let mut target = wood(0.3);
+                            target.size = [0.6, 1.2, 0.6];
+                            w.spawn_parcel([gx as f64, base_y + 1.0, gz as f64 + dz], target);
+                        }
+                    }
+                    "farm" | "farm_plot" => {
+                        root_parcel!([gx as f64, base_y + 0.05, gz as f64], Parcel::box_([4.0, 0.1, 4.0], 2.0, 0.9));
+                        for dx in [-1.5, -0.5, 0.5, 1.5] {
+                            for dz in [-1.5, -0.5, 0.5, 1.5] {
+                                let mut crop = wood(0.1);
+                                crop.size = [0.4, 0.5, 0.4];
+                                w.spawn_parcel([gx as f64 + dx, base_y + 0.45, gz as f64 + dz], crop);
+                            }
+                        }
+                    }
+                    "forest" => {
+                        root_parcel!([gx as f64, base_y + 0.05, gz as f64], Parcel::box_([3.0, 0.1, 3.0], 3.0, 0.9));
+                        for (dx, dz) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (0.0, 0.0)] {
+                            let tree = Parcel::sphere(0.9, 4.0, 0.9);
+                            w.spawn_parcel([gx as f64 + dx, base_y + 1.2, gz as f64 + dz], tree);
+                        }
                     }
                     "fence" => {
                         for dx in [-0.8, 0.0, 0.8] {
@@ -11304,10 +11480,34 @@ pub fn tick_agents(&mut self, dt: f64) {
                     "wall" => {
                         let mut wp = Parcel::box_([0.4, 0.4, 0.4], 2.0, 0.9);
                         wp.size = [2.0, 1.0, 0.3];
-                        w.spawn_parcel([gx as f64, base_y + 0.5, gz as f64], wp);
+                        root_parcel!([gx as f64, base_y + 0.5, gz as f64], wp);
+                    }
+                    "bridge" => {
+                        root_parcel!([gx as f64, base_y + 0.2, gz as f64], Parcel::box_([4.0, 0.3, 1.2], 6.0, 0.9));
+                        for dx in [-1.5, 0.0, 1.5] {
+                            let mut post = wood(0.5);
+                            post.size = [0.4, 1.2, 0.4];
+                            w.spawn_parcel([gx as f64 + dx, base_y + 1.0, gz as f64 - 0.5], post);
+                            w.spawn_parcel([gx as f64 + dx, base_y + 1.0, gz as f64 + 0.5], post);
+                        }
+                    }
+                    "cart" => {
+                        root_parcel!([gx as f64, base_y + 0.3, gz as f64], Parcel::box_([1.8, 0.6, 1.2], 4.0, 0.9));
+                        let wheel = Parcel::sphere(0.4, 1.5, 0.9);
+                        w.spawn_parcel([gx as f64 - 0.6, base_y + 0.4, gz as f64 - 0.4], wheel);
+                        w.spawn_parcel([gx as f64 + 0.6, base_y + 0.4, gz as f64 - 0.4], wheel);
+                        w.spawn_parcel([gx as f64 - 0.6, base_y + 0.4, gz as f64 + 0.4], wheel);
+                        w.spawn_parcel([gx as f64 + 0.6, base_y + 0.4, gz as f64 + 0.4], wheel);
+                    }
+                    "shed" => {
+                        root_parcel!([gx as f64, base_y + 0.08, gz as f64], Parcel::box_([1.6, 0.15, 1.4], 2.0, 0.9));
+                        let mut bw = wood(0.3);
+                        bw.size = [1.6, 0.9, 0.15];
+                        w.spawn_parcel([gx as f64, base_y + 0.6, gz as f64 - 0.6], bw);
+                        w.spawn_parcel([gx as f64, base_y + 1.15, gz as f64], Parcel::box_([1.8, 0.12, 1.6], 1.5, 0.9));
                     }
                     "barn" => {
-                        w.spawn_parcel([gx as f64, base_y + 0.1, gz as f64], Parcel::box_([2.6, 0.2, 2.2], 5.0, 0.9));
+                        root_parcel!([gx as f64, base_y + 0.1, gz as f64], Parcel::box_([2.6, 0.2, 2.2], 5.0, 0.9));
                         for (dx, dz, sx, sz) in [(0.0, -1.0, 2.6, 0.2), (0.0, 1.0, 2.6, 0.2), (-1.2, 0.0, 0.2, 2.2), (1.2, 0.0, 0.2, 2.2)] {
                             let mut wp = wood(0.4);
                             wp.size = [sx, 1.4, sz];
@@ -11315,23 +11515,14 @@ pub fn tick_agents(&mut self, dt: f64) {
                         }
                         w.spawn_parcel([gx as f64, base_y + 1.7, gz as f64], Parcel::box_([2.9, 0.15, 2.5], 4.0, 0.9));
                     }
-                    "well" => {
-                        let wid = w.spawn_parcel([gx as f64, base_y + 0.3, gz as f64], Parcel::box_([0.8, 0.6, 0.8], 3.0, 0.9));
-                        w.set_well(wid, Well { level: 1.0 });
-                        w.spawn_parcel([gx as f64, base_y + 0.68, gz as f64], Parcel::sphere(0.28, 0.5, 0.5));
-                        let mut post = wood(0.2);
-                        post.size = [0.12, 1.0, 0.12];
-                        w.spawn_parcel([gx as f64 - 0.4, base_y + 0.9, gz as f64], post);
-                        w.spawn_parcel([gx as f64 + 0.4, base_y + 0.9, gz as f64], post);
-                    }
                     "hearth" => {
-                        w.spawn_parcel([gx as f64, base_y + 0.15, gz as f64], Parcel::box_([1.0, 0.3, 1.0], 2.5, 0.9));
+                        root_parcel!([gx as f64, base_y + 0.15, gz as f64], Parcel::box_([1.0, 0.3, 1.0], 2.5, 0.9));
                         let mut fire = wood(1.5);
                         fire.size = [0.5, 0.3, 0.5];
                         w.spawn_parcel([gx as f64, base_y + 0.45, gz as f64], fire);
                     }
                     "shrine" => {
-                        let sid0 = w.spawn_parcel([gx as f64, base_y + 0.25, gz as f64], Parcel::box_([0.5, 0.5, 0.5], 2.0, 0.9));
+                        let sid0 = root_parcel!([gx as f64, base_y + 0.25, gz as f64], Parcel::box_([0.5, 0.5, 0.5], 2.0, 0.9));
                         w.set_shrine(sid0, Shrine { ceremonies: 0 });
                         for (dx, dz) in [(0.8, 0.0), (-0.8, 0.0), (0.0, 0.8), (0.0, -0.8)] {
                             w.spawn_parcel([gx as f64 + dx, base_y + 0.25, gz as f64 + dz], Parcel::box_([0.3, 0.5, 0.3], 1.0, 0.9));
@@ -11339,7 +11530,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                     }
                     "hall" | "school" => {
                         let (fw, fd, wh) = if kind == "hall" { (3.2, 2.4, 1.6) } else { (2.4, 2.0, 1.2) };
-                        let sid = w.spawn_parcel([gx as f64, base_y + 0.1, gz as f64], Parcel::box_([fw, 0.2, fd], 4.0, 0.9));
+                        let sid = root_parcel!([gx as f64, base_y + 0.1, gz as f64], Parcel::box_([fw, 0.2, fd], 4.0, 0.9));
                         if kind == "school" { w.set_school(sid, School { lessons: 0 }); }
                         for (dx, dz, sx, sz) in [(0.0, -fd / 2.0, fw, 0.2), (0.0, fd / 2.0, fw, 0.2), (-fw / 2.0, 0.0, 0.2, fd), (fw / 2.0, 0.0, 0.2, fd)] {
                             let mut wp = wood(0.3);
@@ -11349,6 +11540,10 @@ pub fn tick_agents(&mut self, dt: f64) {
                         w.spawn_parcel([gx as f64, base_y + 0.2 + wh + 0.1, gz as f64], Parcel::box_([fw + 0.4, 0.15, fd + 0.4], 3.0, 0.9));
                     }
                     other => return Err(format!("scenario: unknown structure kind {}", other)),
+                }
+                if let Some(r) = root {
+                    let m = model_for(kind);
+                    if !m.is_empty() { w.set_parcel_model(r, m); }
                 }
             }
         }
@@ -11514,6 +11709,10 @@ pub fn tick_agents(&mut self, dt: f64) {
                 visible: true,
                 components: Vec::new(),
                 mass: p.mass,
+                model_path: {
+                    let mp = self.parcel_models.get(&id.0).cloned().unwrap_or_default();
+                    if mp.is_empty() { None } else { Some(mp) }
+                },
                 organism_species: None,
                 organism_age: 0.0,
                 size_mul: None,
@@ -11544,6 +11743,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 components: Vec::new(),
                 mass: 0.0,
                 organism_species: None,
+                model_path: None,
                 organism_age: 0.0,
                 size_mul: None,
                 org_height_m: 0.0,
@@ -11579,6 +11779,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 components: Vec::new(),
                 mass: o.biomass,
                 organism_species: Some(o.species),
+                model_path: None,
                 organism_age: o.age,
                 size_mul: self.organism_overrides.get(&(id.0, "size_mul".to_string())).copied(),
                 org_height_m: self.species.iter().find(|d| d.id == o.species).map(|d| d.mature_height_m).unwrap_or(0.0),
@@ -11614,6 +11815,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 components: Vec::new(),
                 mass: 70.0,
                 organism_species: None,
+                model_path: None,
                 organism_age: 0.0,
                 size_mul: None,
                 org_height_m: 0.0,
@@ -11643,6 +11845,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 components: Vec::new(),
                 mass: 0.0,
                 organism_species: None,
+                model_path: None,
                 organism_age: 0.0,
                 size_mul: None,
                 org_height_m: 0.0,
@@ -11672,6 +11875,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 components: Vec::new(),
                 mass: 0.0,
                 organism_species: None,
+                model_path: None,
                 organism_age: 0.0,
                 size_mul: None,
                 org_height_m: 0.0,
@@ -13423,6 +13627,34 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
             _ => return Err(format!("contagion: unknown subcommand '{}' (list|stats|infect)", sub)),
         }
     }
+    if cmd == "batch" {
+        // batch <cmd1>; <cmd2>; <cmd3> — runs multiple editor commands sequentially
+        // in a single round-trip. Stops on first error and reports all results.
+        let rest = a[1..].join(" ");
+        let cmds: Vec<&str> = rest.split(';').map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+        if cmds.is_empty() {
+            return Err("editor: batch needs at least one command (use ';' to separate)".into());
+        }
+        let mut results = Vec::new();
+        for sub in &cmds {
+            match apply_editor_command(world, sub) {
+                Ok(msg) => results.push(format!("  ok: {}", msg)),
+                Err(e) => {
+                    results.push(format!("  error: {} — ({})", e, sub));
+                    return Ok(format!(
+                        "ok: batch stopped after {} command(s) on error\n{}",
+                        results.len(),
+                        results.join("\n")
+                    ));
+                }
+            }
+        }
+        return Ok(format!(
+            "ok: batch executed {} command(s)\n{}",
+            cmds.len(),
+            results.join("\n")
+        ));
+    }
     Err(format!("editor: unknown command '{}' (try help)", cmd))
 }
 
@@ -14046,7 +14278,7 @@ mod tests {
 
     #[test]
     fn shipped_village_file_loads() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/village.json");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/village.json");
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("{}: {}", path.display(), e));
         let w = World::from_scenario_json(&text).unwrap();
@@ -14069,7 +14301,7 @@ mod tests {
         assert!(World::from_scenario_json(r#"{"heights":[[1.0]],"material":"unobtanium"}"#).is_err());
         assert!(World::from_scenario_json(r#"{"heights":[[1.0]],"water":[{"gx":9,"gz":9,"amount":1.0}]}"#).is_err());
         assert!(World::from_scenario_json(r#"{"heights":[[1.0]],"agents":[{"gx":0,"gz":0,"hunger":1.0,"health":1.0,"knows":["flying"]}]}"#).is_err());
-        assert!(World::from_scenario_json(r#"{"heights":[[1.0]],"structures":[{"gx":0,"gz":0,"kind":"castle"}]}"#).is_err());
+        assert!(World::from_scenario_json(r#"{"heights":[[1.0]],"structures":[{"gx":0,"gz":0,"kind":"megastructure"}]}"#).is_err());
     }
 
     #[test]
@@ -14207,7 +14439,7 @@ mod tests {
 
     #[test]
     fn replay_is_deterministic_in_process() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/minimal.json"))
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/minimal.json"))
             .expect("minimal.json missing");
         let build = |text: &str| {
             let mut w = World::from_scenario_json(text).expect("scenario");
@@ -14243,7 +14475,7 @@ mod tests {
 
     #[test]
     fn shipped_species_file_loads() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/species.json");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/species.json");
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("{}: {}", path.display(), e));
         let mut w = World::new(9);
@@ -15248,7 +15480,7 @@ mod tests {
         let report = w.asset_needs_report();
         assert!(report.iter().any(|x| x.contains("missing authored model: house")), "house not in needs report: {:?}", report);
         let gltf = r#"{"asset":{"version":"2.0"},"meshes":[{}],"skins":[{}],"accessors":[{"type":"VEC3","min":[-1,0,-1],"max":[1,2,1]}]}"#;
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/materials.json");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/materials.json");
         let info = w.import_gltf("house", &path.to_string_lossy(), gltf).unwrap();
         assert_eq!(info.meshes, 1);
         assert_eq!(info.skins, 1);
@@ -15873,7 +16105,7 @@ mod tests {
         // Phase 12 proof: a different scenario (clay world, species and
         // recipe overrides, no village jobs) runs on the same core via
         // data alone — the content-pack shape of the generalized engine.
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/minimal.json");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/minimal.json");
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {}", path.display(), e));
         let mut w = World::from_scenario_json(&text).unwrap();
         assert_eq!(w.cells().len(), 12);
@@ -15938,7 +16170,7 @@ mod tests {
 
     #[test]
     fn extended_materials_56_load_with_computed_props() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/materials_extended.json"))
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/materials_extended.json"))
             .expect("materials_extended.json missing");
         let mut w = World::new(2);
         w.load_materials_json(&text).unwrap();
@@ -16286,6 +16518,21 @@ mod tests {
         let after = w.parcel(pid).unwrap();
         assert!(after.fuel < 2.0 && after.ash > 0.0, "structure did not weather: fuel {} ash {}", after.fuel, after.ash);
         assert!((after.fuel + after.ash - 2.0).abs() < 1e-9, "weathering mass not conserved");
+    }
+
+    #[test]
+    fn structure_sets_glb_model_path() {
+        // A house structure should attach house.glb to its root parcel and
+        // expose it on the entity snapshot's model_path.
+        let scen = r#"{"seed":1,"material":"dirt","heights":[[10.0,10.0,10.0,10.0],[10.0,10.0,10.0,10.0],[10.0,10.0,10.0,10.0],[10.0,10.0,10.0,10.0]],"structures":[{"gx":1,"gz":1,"kind":"house"},{"gx":2,"gz":2,"kind":"market"},{"gx":3,"gz":3,"kind":"well"}]}"#;
+        let w = World::from_scenario_json(scen).unwrap();
+        let snaps = w.get_all_entities_for_scene();
+        let with_model: Vec<_> = snaps.iter().filter(|e| e.model_path.as_deref().map(|s| !s.is_empty()).unwrap_or(false)).collect();
+        assert!(!with_model.is_empty(), "expected structures with GLB model_path");
+        let paths: Vec<&str> = with_model.iter().filter_map(|e| e.model_path.as_deref()).collect();
+        assert!(paths.iter().any(|p| p.contains("house.glb")), "house.glb not attached: {:?}", paths);
+        assert!(paths.iter().any(|p| p.contains("market.glb")), "market.glb not attached: {:?}", paths);
+        assert!(paths.iter().any(|p| p.contains("well.glb")), "well.glb not attached: {:?}", paths);
     }
 
     #[test]
