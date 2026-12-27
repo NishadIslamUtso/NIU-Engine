@@ -64,6 +64,10 @@ class EngineHost {
     const coreArgs: string[] = [];
     if (NET_CLIENT) coreArgs.push(`--net-connect=${NET_CLIENT}`);
     else if (NET_HOST) coreArgs.push(`--net-host=${NET_HOST}`);
+    if (!NET_CLIENT && !process.env.NIU_AUTOLOAD_SCENE && process.env.NIU_EMPTY_WORLD !== '1') {
+      const villageScenario = this.resolveScenarioPath('village');
+      if (villageScenario) coreArgs.push(`--scenario=${villageScenario}`);
+    }
     this.proc = spawn(exe, coreArgs, { stdio: ['pipe', 'pipe', 'pipe'], cwd: path.dirname(exe) });
     console.log(`[niu] core: ${exe}`);
     // Missing/unlaunchable core must not crash the shell (unhandled 'error'
@@ -109,6 +113,36 @@ class EngineHost {
       // Liveness comes from the exit handler above (and the core's own
       // supervisor logic); a wedged core surfaces as process exit.
     });
+  }
+
+  private resolveScenarioPath(name: string): string | null {
+    const map: Record<string, string> = {
+      village: 'village.json',
+      big_village: 'big_village.json',
+      minimal: 'minimal.json',
+    };
+    const file = map[name];
+    if (!file) return null;
+    const candidates = [
+      path.join(process.resourcesPath, 'data', file),
+      path.join(__dirname, '..', '..', '..', 'data', file),
+    ];
+    for (const c of candidates) if (fs.existsSync(c)) return c;
+    return null;
+  }
+
+  async loadScenario(name: string): Promise<CoreResponse> {
+    if (name === 'empty') {
+      const r = await this.call({ type: 'reset', seed: 0 });
+      if (r.type === 'error') return r;
+      await this.call({ type: 'command', command: 'expand_terrain dir=all cells=10', params: {} });
+      return r;
+    }
+    const scenarioPath = this.resolveScenarioPath(name);
+    if (!scenarioPath) {
+      return { type: 'error', message: `Scenario not found: ${name}` };
+    }
+    return this.call({ type: 'command', command: `scenario ${scenarioPath}`, params: {} });
   }
 
   async saveScene(): Promise<CoreResponse> {
@@ -382,6 +416,11 @@ app.whenReady().then(() => {
     PLAYER_MODE
       ? Promise.resolve({ type: 'load_scene', success: false, error: 'player mode: editing disabled' })
       : core.loadSceneAt(path.join(app.getPath('userData'), 'niu-autosave.json'))
+  );
+  ipcMain.handle('niu:loadScenario', (_e, name: unknown) =>
+    PLAYER_MODE
+      ? Promise.resolve({ type: 'error', message: 'player mode: editing disabled' })
+      : core.loadScenario(String(name ?? 'village'))
   );
   ipcMain.handle('niu:playSnapshotSave', () => core.savePlaySnapshot());
   ipcMain.handle('niu:playSnapshotLoad', () => core.loadPlaySnapshot());

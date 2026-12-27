@@ -50,6 +50,9 @@ export const SettingsWorkspace: React.FC = () => {
     plugins,
     togglePlugin,
     notify,
+    setDisplayFlags,
+    loadScenarioViaBridge,
+    runBridgeCommands,
   } = useNiuEngine();
 
   const [cat, setCat] = useState<SettingsCat>('tier');
@@ -324,7 +327,11 @@ export const SettingsWorkspace: React.FC = () => {
                   <input
                     type="checkbox"
                     checked={settings.bloomEnabled}
-                    onChange={(e) => updateSettings({ bloomEnabled: e.target.checked })}
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      updateSettings({ bloomEnabled: on });
+                      setDisplayFlags((f) => ({ ...f, postBloom: on }));
+                    }}
                     className="accent-primary"
                   />
                   <span>Post-processing bloom (Perspective panes)</span>
@@ -460,6 +467,32 @@ export const SettingsWorkspace: React.FC = () => {
                   <option value="0.0001">1e-4 s (High Precision)</option>
                 </select>
                 <span className="font-mono text-mono-sm text-tertiary">GPU Parallel</span>
+              </div>
+              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
+                <span className="font-body text-body-sm text-on-surface">load_scenario</span>
+                <div className="flex flex-wrap gap-gutter-xs">
+                  {(['village', 'big_village', 'minimal', 'empty'] as const).map((sc) => (
+                    <button
+                      key={sc}
+                      type="button"
+                      onClick={() => void loadScenarioViaBridge(sc)}
+                      className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-sm py-1 font-label text-label-sm text-on-surface hover:border-primary hover:text-primary"
+                    >
+                      {sc === 'village' ? 'Village' : sc === 'big_village' ? 'Big Village' : sc === 'minimal' ? 'Minimal' : 'Empty 20×20'}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await runBridgeCommands([`reset`]);
+                      notify(res[0]?.output ?? 'World reset', res[0]?.ok ? 'success' : 'warn');
+                    }}
+                    className="rounded-xs border border-error/50 bg-surface-container-lowest px-gutter-sm py-1 font-label text-label-sm text-error hover:border-error"
+                  >
+                    Reset Core
+                  </button>
+                </div>
+                <span className="font-mono text-mono-sm text-primary">Rust Core</span>
               </div>
             </div>
           </section>

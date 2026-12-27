@@ -646,7 +646,8 @@ export const PhysicsWorkspace: React.FC = () => {
         width={rightWidth}
         onWidthChange={setRightWidth}
         minWidth={240}
-        maxWidth={500}
+        maxWidth={540}
+        invert
         variant="chevron"
       />
 

@@ -3,67 +3,116 @@ import { useNiuEngine } from '../../state/useNiuEngine';
 import { SubLabNav } from './SubLabNav';
 import { PanelResizeRail } from '../ui/PanelResizeRail';
 
+const MAGIC_VERBS = ['thermal', 'kinetic', 'growth', 'vital', 'earth', 'light'];
+
 export const BodilyWorkspace: React.FC = () => {
-  const {
-    world,
-    selectedEntity,
-    runBridgeCommands,
-    notify,
-  } = useNiuEngine();
+  const { world, selectedEntity, runBridgeCommands, stepSimTicks, setActiveWorkspace, notify } = useNiuEngine();
 
-  const [bodily, setBodily] = useState<string>('');
+  const agents = useMemo(() => world?.entities?.filter((e) => e.partKind === 'agent') ?? [], [world?.entities]);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
-  const [leftWidth, setLeftWidth] = useState(260);
+  const [leftWidth, setLeftWidth] = useState(320);
 
-  const loadBodily = useCallback(async () => {
-    if (!selectedAgentId) { setBodily(''); return; }
-    const res = await runBridgeCommands([`apply_editor_command agent_bodily id=${selectedAgentId}`]);
-    const out = res[0]?.ok ? res[0].output : res[0]?.output ?? 'no response';
-    setBodily(out);
+  const [bodily, setBodily] = useState('');
+  const [contagionStats, setContagionStats] = useState('');
+  const [agentConditions, setAgentConditions] = useState('');
+  const [infectDisorder, setInfectDisorder] = useState('flu');
+  const [magicVerb, setMagicVerb] = useState('growth');
+  const [magicTarget, setMagicTarget] = useState('');
+  const [magicFlux, setMagicFlux] = useState(1.0);
+  const [magicOut, setMagicOut] = useState('');
+
+  useEffect(() => {
+    if (selectedAgentId && agents.some((a) => String(a.id) === selectedAgentId)) return;
+    if (selectedEntity?.partKind === 'agent') setSelectedAgentId(String(selectedEntity.id));
+    else if (agents.length > 0) setSelectedAgentId(String(agents[0].id));
+  }, [agents, selectedEntity, selectedAgentId]);
+
+  useEffect(() => {
+    if (!magicTarget && selectedEntity && selectedEntity.id !== 'root_main') {
+      setMagicTarget(String(selectedEntity.id));
+    } else if (!magicTarget && selectedAgentId) {
+      setMagicTarget(selectedAgentId);
+    }
+  }, [selectedEntity, selectedAgentId, magicTarget]);
+
+  const loadAll = useCallback(async () => {
+    const cmds = ['contagion stats'];
+    if (selectedAgentId) {
+      cmds.push(`apply_editor_command agent_bodily id=${selectedAgentId}`);
+      cmds.push(`contagion list ${selectedAgentId}`);
+    }
+    const res = await runBridgeCommands(cmds);
+    setContagionStats(res[0]?.output ?? '');
+    setBodily(selectedAgentId ? res[1]?.output ?? '' : '');
+    setAgentConditions(selectedAgentId ? res[2]?.output ?? '' : '');
   }, [runBridgeCommands, selectedAgentId]);
 
   useEffect(() => {
-    void loadBodily();
-  }, [loadBodily]);
+    void loadAll();
+  }, [loadAll]);
 
-  const agents = useMemo(() => {
-    return world?.entities?.filter((e) => e.partKind === 'agent') ?? [];
-  }, [world?.entities]);
-
-  // Parse bodily output into key-value pairs
   const bodilyPairs = useMemo(() => {
     const pairs: Array<[string, number]> = [];
     if (!bodily) return pairs;
     const body = bodily.replace(/^ok:\s*agent\s+\d+\s+bodily:\s*/, '');
-    for (const part of body.split(' ')) {
+    for (const part of body.split(/\s+/)) {
       const m = part.match(/^([a-z_]+)=([\d.-]+)$/);
       if (m) pairs.push([m[1], parseFloat(m[2])]);
     }
     return pairs;
   }, [bodily]);
 
-  const barColor = (key: string, val: number) => {
-    // Danger thresholds: hunger/thirst/sleep/social/fear/ill high = bad; willpower/blood/health low = bad
-    if (['hunger','thirst','sleep_pressure','social_need','fear','ill'].includes(key)) return val > 70 ? 'text-emotion-negative' : val > 40 ? 'text-emotion-neutral' : 'text-emotion-positive';
-    if (['willpower','blood','health'].includes(key)) return val < 30 ? 'text-emotion-negative' : val < 60 ? 'text-emotion-neutral' : 'text-emotion-positive';
-    return 'text-on-surface';
+  const barTone = (key: string, val: number): 'pos' | 'mid' | 'neg' => {
+    const normalized = val <= 1.0 && ['blood', 'health', 'willpower', 'hunger', 'thirst', 'fear', 'ill'].includes(key) ? val * 100 : val;
+    if (['hunger', 'thirst', 'sleep_pressure', 'social_need', 'fear', 'ill'].includes(key)) {
+      return normalized > 70 ? 'neg' : normalized > 40 ? 'mid' : 'pos';
+    }
+    if (['willpower', 'blood', 'health'].includes(key)) {
+      return normalized < 30 ? 'neg' : normalized < 60 ? 'mid' : 'pos';
+    }
+    return 'mid';
   };
+  const toneText = { pos: 'text-emotion-positive', mid: 'text-emotion-neutral', neg: 'text-emotion-negative' };
+  const toneBg = { pos: 'bg-emotion-positive', mid: 'bg-emotion-neutral', neg: 'bg-emotion-negative' };
 
   return (
     <div className="flex h-full w-full min-h-0 flex-col bg-surface-dim select-none">
       <SubLabNav />
-      <div className="flex flex-1 w-full min-h-0">
-        {/* Left Panel: Agent Selection */ }
-        <aside className="bg-surface-container-low border-r border-outline-variant flex flex-col min-h-0 overflow-hidden" style={{ width: leftWidth, flexShrink: 0 }}>
-          <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between">
+      <div className="flex flex-1 w-full min-h-0 min-w-0">
+        {/* Left Panel: Bodily Meters */}
+        <aside
+          className="bg-surface-container-low border-r border-outline-variant flex flex-col shrink-0 min-h-0 overflow-hidden"
+          style={{ width: leftWidth }}
+        >
+          <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between gap-gutter-xs">
             <span className="font-title text-title-sm text-on-surface">Bodily State</span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => void loadAll()}
+                className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary"
+              >
+                Refresh
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  stepSimTicks(10);
+                  setTimeout(() => void loadAll(), 350);
+                }}
+                className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-primary hover:border-primary"
+              >
+                +10t
+              </button>
+            </div>
           </div>
+
           <div className="p-gutter-sm border-b border-outline-variant">
-            <label className="block text-label-sm text-on-surface-variant mb-gutter-xxs">Select Agent</label>
             <select
+              aria-label="Select agent"
               value={selectedAgentId ?? ''}
               onChange={(e) => setSelectedAgentId(e.target.value || null)}
-              className="w-full bg-surface-container-highest border border-outline-variant rounded px-gutter-sm py-gutter-xs text-on-surface"
+              className="w-full bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-sm text-on-surface"
             >
               <option value="">-- Select Agent --</option>
               {agents.map((a) => (
@@ -73,63 +122,131 @@ export const BodilyWorkspace: React.FC = () => {
               ))}
             </select>
           </div>
-          <div className="flex-1 overflow-y-auto p-gutter-xs">
-            {selectedAgentId ? (
-              bodilyPairs.length === 0 ? (
-                <div className="text-center text-on-surface-variant py-gutter-lg">No bodily data</div>
-              ) : (
-                <div className="space-y-gutter-sm">
-                  {bodilyPairs.map(([key, val]) => {
-                    const label = key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-                    const clamped = Math.min(Math.max(val, 0), 100);
-                    return (
-                      <div key={key} className="border border-outline-variant/50 rounded-lg p-gutter-sm bg-surface-container">
-                        <div className="flex items-center justify-between mb-gutter-xxs">
-                          <span className="font-label-sm text-on-surface">{label}</span>
-                          <span className={`font-mono text-mono-xs ${barColor(key, val)}`}>{val.toFixed(1)}</span>
-                        </div>
-                        <div className="w-full bg-surface-container-highest h-2 rounded overflow-hidden">
-                          <div
-                            className={`h-full ${barColor(key, val)} transition-all duration-500`}
-                            style={{ width: `${clamped}%` }}
-                          ></div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )
+
+          <div className="flex-1 overflow-y-auto p-gutter-sm">
+            {!selectedAgentId ? (
+              <div className="text-center font-body text-body-sm text-on-surface-variant py-gutter-lg">
+                No agents in scene. Place a Villager from the 3D Palette.
+              </div>
+            ) : bodilyPairs.length === 0 ? (
+              <div className="font-mono text-mono-xs text-on-surface-variant p-gutter-xs break-words">
+                {bodily || 'No bodily data returned.'}
+              </div>
             ) : (
-              <div className="text-center text-on-surface-variant py-gutter-lg">Select an agent to view bodily state</div>
+              <div className="space-y-gutter-xs">
+                {bodilyPairs.map(([key, val]) => {
+                  const label = key.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+                  const pct = val <= 1.0 && val >= 0 ? val * 100 : Math.min(Math.max(val, 0), 100);
+                  const tone = barTone(key, val);
+                  return (
+                    <div key={key} className="border border-outline-variant rounded-xs p-gutter-xs bg-surface-container">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="font-label text-label-sm text-on-surface">{label}</span>
+                        <span className={`font-mono text-mono-xs tabular-nums ${toneText[tone]}`}>{val.toFixed(2)}</span>
+                      </div>
+                      <div className="w-full bg-surface-container-highest h-2 rounded-xs overflow-hidden">
+                        <div className={`h-full ${toneBg[tone]}`} style={{ width: `${Math.max(2, Math.min(100, pct))}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
         </aside>
 
-        <PanelResizeRail minWidth={180} maxWidth={400} width={leftWidth} onWidthChange={setLeftWidth} orientation="vertical" />
+        <PanelResizeRail orientation="vertical" width={leftWidth} minWidth={220} maxWidth={560} onWidthChange={setLeftWidth} />
 
-        {/* Right Panel: Bodily Coupling Guide */}
-        <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-surface-dim">
-          <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant">
-            <span className="font-title text-title-sm text-on-surface">Coupling Guide</span>
+        {/* Right Panel: Contagion & Magic Cast */}
+        <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden bg-surface-dim">
+          <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between">
+            <span className="font-title text-title-sm text-on-surface">Contagion &amp; Magic</span>
+            <button
+              type="button"
+              onClick={() => setActiveWorkspace('medical')}
+              className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-primary hover:border-primary"
+            >
+              Open Medical Lab →
+            </button>
           </div>
-          <div className="flex-1 overflow-y-auto p-gutter-md space-y-gutter-md">
-            <div className="bg-surface-container rounded-lg p-gutter-md border border-outline-variant">
-              <div className="font-title text-title-md text-on-surface mb-gutter-sm">How bodily coupling works</div>
-              <div className="font-mono text-mono-sm text-on-surface-variant space-y-gutter-xs">
-                <div><strong>Blood → Shock → Consciousness:</strong> Deep cuts bleed; blood &lt; 0.3 forces unconsciousness (rest only), drains willpower & attention.</div>
-                <div><strong>Temperature → Digestion:</strong> Cold increases hunger burn; heat increases thirst.</div>
-                <div><strong>Injury → Pain → Behavior:</strong> Pain increases fear, drains willpower, reduces attention, forces rest.</div>
-                <div><strong>Illness → Willpower/Attention:</strong> Sickness reduces willpower budget and attention capacity.</div>
+
+          <div className="flex-1 overflow-y-auto p-gutter-md grid grid-cols-1 xl:grid-cols-2 gap-gutter-md content-start">
+            <section className="bg-surface-container border border-outline-variant rounded-xs p-gutter-sm flex flex-col gap-gutter-xs">
+              <div className="font-title text-title-sm text-on-surface">Contagion Monitor</div>
+              <div className="rounded-xs bg-surface-container-lowest p-gutter-xs font-mono text-mono-xs text-primary break-words">
+                {contagionStats || 'No stats'}
               </div>
-            </div>
-            <div className="bg-surface-container rounded-lg p-gutter-md border border-outline-variant">
-              <div className="font-title text-title-md text-on-surface mb-gutter-sm">Bar color key</div>
-              <div className="space-y-gutter-xs font-mono text-mono-sm">
-                <div><span className="text-emotion-negative">●</span> Danger: high need (hunger/thirst/fear/etc.) or low resource (willpower/blood/health)</div>
-                <div><span className="text-emotion-neutral">●</span> Caution: moderate levels</div>
-                <div><span className="text-emotion-positive">●</span> Good: healthy levels</div>
+              <div className="rounded-xs bg-surface-container-lowest p-gutter-xs font-mono text-mono-xs text-on-surface-variant break-words">
+                {agentConditions || 'Select an agent'}
               </div>
-            </div>
+              <div className="flex gap-gutter-xs pt-1">
+                <input
+                  value={infectDisorder}
+                  onChange={(e) => setInfectDisorder(e.target.value)}
+                  placeholder="disorder id (e.g. flu)"
+                  className="flex-1 bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-1 font-mono text-mono-sm text-on-surface"
+                />
+                <button
+                  type="button"
+                  disabled={!selectedAgentId || !infectDisorder.trim()}
+                  onClick={async () => {
+                    const res = await runBridgeCommands([`contagion infect ${selectedAgentId} ${infectDisorder.trim()} 0.6`]);
+                    notify(res[0]?.output ?? 'Infected', res[0]?.ok ? 'success' : 'warn');
+                    await loadAll();
+                  }}
+                  className="px-gutter-sm py-1 rounded-xs border border-error/60 bg-error-container text-on-error-container font-label text-label-sm disabled:opacity-40"
+                >
+                  Infect
+                </button>
+              </div>
+            </section>
+
+            <section className="bg-surface-container border border-outline-variant rounded-xs p-gutter-sm flex flex-col gap-gutter-xs">
+              <div className="font-title text-title-sm text-on-surface">Cast Magic (Core Solver)</div>
+              <div className="grid grid-cols-3 gap-gutter-xs">
+                <select
+                  value={magicVerb}
+                  onChange={(e) => setMagicVerb(e.target.value)}
+                  className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-1 font-mono text-mono-xs text-on-surface"
+                >
+                  {MAGIC_VERBS.map((v) => (
+                    <option key={v} value={v}>{v}</option>
+                  ))}
+                </select>
+                <input
+                  value={magicTarget}
+                  onChange={(e) => setMagicTarget(e.target.value)}
+                  placeholder="target id"
+                  className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-1 font-mono text-mono-xs text-on-surface"
+                />
+                <input
+                  type="number"
+                  step={0.5}
+                  min={0.1}
+                  max={100}
+                  value={magicFlux}
+                  onChange={(e) => setMagicFlux(Number(e.target.value))}
+                  className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-1 font-mono text-mono-xs text-on-surface tabular-nums"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={!selectedAgentId || !magicTarget.trim()}
+                onClick={async () => {
+                  const res = await runBridgeCommands([`cast ${magicVerb} ${selectedAgentId} ${magicTarget.trim()} ${magicFlux}`]);
+                  setMagicOut(res[0]?.output ?? '');
+                  notify(res[0]?.output ?? 'Cast', res[0]?.ok ? 'success' : 'warn');
+                }}
+                className="self-start px-gutter-sm py-1 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm disabled:opacity-40"
+              >
+                Cast Spell
+              </button>
+              {magicOut && (
+                <div className="rounded-xs bg-surface-container-lowest p-gutter-xs font-mono text-mono-xs text-primary break-words">
+                  {magicOut}
+                </div>
+              )}
+            </section>
           </div>
         </div>
       </div>

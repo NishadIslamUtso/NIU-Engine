@@ -1,6 +1,7 @@
 ﻿import React, { useEffect, useMemo, useState } from 'react';
 import { useNiuEngine, ElectronAssetEntry } from '../../state/useNiuEngine';
 import { EntityNode, PartKind } from '../../types/niu';
+import { PanelResizeRail } from '../ui/PanelResizeRail';
 
 type PaletteCat = 'materials' | 'organisms' | 'placeables';
 
@@ -61,7 +62,14 @@ export const LeftDock: React.FC = () => {
   const [renameText, setRenameText] = useState('');
 
   // Palette filter
-  const [paletteCat, setPaletteCat] = useState<PaletteCat>('materials');
+  const [paletteCat, setPaletteCat] = useState<PaletteCat>('organisms');
+
+  // Resizable & collapsible LeftDock sections
+  const [treeHeight, setTreeHeight] = useState(260);
+  const [paletteHeight, setPaletteHeight] = useState(280);
+  const [treeOpen, setTreeOpen] = useState(true);
+  const [fsOpen, setFsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(true);
 
   const childrenMap = useMemo(() => {
     const map = new Map<string | null, EntityNode[]>();
@@ -242,12 +250,12 @@ export const LeftDock: React.FC = () => {
 
   const handlePlaceArmed = () => {
     if (!armedItem) return;
-    if (armedItem.category === 'materials' || armedItem.category === 'organisms') {
+    if (armedItem.category === 'materials') {
       setPaintMaterial(armedItem.name);
       setToolMode('terrain');
       setActiveTool('Paint');
     } else {
-      spawnEntity(armedItem.partKind, undefined, undefined, {
+      spawnEntity(armedItem.partKind, armedItem.name.toLowerCase().replace(/\s+/g, '_'), undefined, {
         assetId: armedItem.assetId,
         material: armedItem.name,
         massKg: armedItem.massKg,
@@ -258,12 +266,23 @@ export const LeftDock: React.FC = () => {
   return (
     <aside className="flex h-full min-h-0 min-w-0 select-none flex-col overflow-hidden border-r border-outline-variant bg-surface-container-low">
       {/* 1. SCENE TREE */}
-      <section className="flex min-h-0 flex-col border-b border-outline-variant" style={{ flex: 1.1 }}>
+      <section
+        className="flex min-h-0 flex-col border-b border-outline-variant"
+        style={treeOpen ? { height: fsOpen || paletteOpen ? treeHeight : undefined, flex: !fsOpen && !paletteOpen ? 1 : undefined, flexShrink: fsOpen || paletteOpen ? 0 : 1 } : { flexShrink: 0 }}
+      >
         <div className="relative flex items-center justify-between border-b border-outline-variant bg-surface-container-lowest">
           <div className="flex items-center">
-            <span className="border-r border-t-2 border-outline-variant border-t-primary bg-surface-container-low px-gutter-md py-gutter-xs font-label text-label-sm text-primary">
-              Scene
-            </span>
+            <button
+              type="button"
+              onClick={() => setTreeOpen((v) => !v)}
+              title={treeOpen ? 'Collapse Scene Tree' : 'Expand Scene Tree'}
+              className="flex items-center gap-1 border-r border-t-2 border-outline-variant border-t-primary bg-surface-container-low px-gutter-sm py-gutter-xs font-label text-label-sm text-primary"
+            >
+              <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                {treeOpen ? 'expand_more' : 'chevron_right'}
+              </span>
+              Scene ({world.entities.length})
+            </button>
             <button
               type="button"
               onClick={() => setActiveWorkspace('assets')}
@@ -324,25 +343,45 @@ export const LeftDock: React.FC = () => {
           )}
         </div>
 
-        <div className="border-b border-outline-variant bg-surface-container p-gutter-xs">
-          <input
-            type="search"
-            value={treeFilter}
-            onChange={(e) => setTreeFilter(e.target.value)}
-            placeholder="Filter Nodes"
-            className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
-          />
-        </div>
+        {treeOpen && (
+          <>
+            <div className="border-b border-outline-variant bg-surface-container p-gutter-xs">
+              <input
+                type="search"
+                value={treeFilter}
+                onChange={(e) => setTreeFilter(e.target.value)}
+                placeholder="Filter nodes..."
+                className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+              />
+            </div>
 
-        <div className="flex flex-1 flex-col overflow-y-auto p-gutter-xs">
-          {renderTreeRows(null)}
-        </div>
+            <div className="flex flex-1 flex-col overflow-y-auto p-gutter-xs">
+              {renderTreeRows(null)}
+            </div>
+          </>
+        )}
       </section>
 
+      {treeOpen && (fsOpen || paletteOpen) && (
+        <PanelResizeRail orientation="horizontal" width={treeHeight} minWidth={90} maxWidth={560} onWidthChange={setTreeHeight} />
+      )}
+
       {/* 2. FILESYSTEM */}
-      <section className="flex min-h-0 flex-col border-b border-outline-variant" style={{ flex: 0.85 }}>
-        <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container-lowest px-gutter-sm py-gutter-2xs">
-          <span className="font-label text-label-sm text-on-surface">FileSystem</span>
+      <section
+        className="flex min-h-0 flex-col border-b border-outline-variant"
+        style={fsOpen ? { flex: 1, minHeight: 80 } : { flexShrink: 0 }}
+      >
+        <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs">
+          <button
+            type="button"
+            onClick={() => setFsOpen((v) => !v)}
+            className="flex items-center gap-1 font-label text-label-sm text-on-surface hover:text-primary"
+          >
+            <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+              {fsOpen ? 'expand_more' : 'chevron_right'}
+            </span>
+            FileSystem
+          </button>
           <div className="flex items-center gap-gutter-xs">
             <select
               aria-label="Folder Filter"
@@ -369,7 +408,7 @@ export const LeftDock: React.FC = () => {
           </div>
         </div>
 
-        {newFilePrompt && (
+        {fsOpen && newFilePrompt && (
           <div className="flex items-center gap-1 border-b border-outline-variant bg-surface-container p-gutter-xs font-mono text-mono-sm">
             <input
               value={newFileName}
@@ -391,6 +430,7 @@ export const LeftDock: React.FC = () => {
           </div>
         )}
 
+        {fsOpen && (
         <div className="flex flex-1 flex-col gap-gutter-2xs overflow-y-auto p-gutter-xs font-mono text-mono-sm">
           {visibleFiles.map((file) => {
             const active = file.id === selectedFileId;
@@ -508,21 +548,40 @@ export const LeftDock: React.FC = () => {
             </>
           )}
         </div>
+        )}
       </section>
 
+      {paletteOpen && (treeOpen || fsOpen) && (
+        <PanelResizeRail orientation="horizontal" width={paletteHeight} minWidth={120} maxWidth={560} onWidthChange={setPaletteHeight} invert />
+      )}
+
       {/* 3. NIU PALETTE (Crisp Flat Technical List) */}
-      <section className="flex min-h-0 flex-col" style={{ flex: 1.1 }}>
-        <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container-lowest px-gutter-sm py-gutter-2xs">
-          <span className="font-label text-label-sm text-on-surface">NIU Palette</span>
+      <section
+        className="flex min-h-0 flex-col"
+        style={paletteOpen ? { height: treeOpen || fsOpen ? paletteHeight : undefined, flex: fsOpen && !treeOpen ? 1 : !treeOpen && !fsOpen ? 1 : undefined, flexShrink: treeOpen || fsOpen ? 0 : 1 } : { flexShrink: 0 }}
+      >
+        <div className="flex items-center justify-between gap-1 border-b border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs">
+          <button
+            type="button"
+            onClick={() => setPaletteOpen((v) => !v)}
+            className="flex items-center gap-1 font-label text-label-sm text-on-surface hover:text-primary shrink-0"
+          >
+            <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+              {paletteOpen ? 'expand_more' : 'chevron_right'}
+            </span>
+            Palette
+          </button>
           <button
             type="button"
             onClick={handlePlaceArmed}
-            className="rounded-xs bg-primary-container px-gutter-xs py-gutter-2xs font-label text-label-sm text-on-primary-container hover:bg-primary hover:text-on-primary"
+            className="truncate rounded-xs bg-primary-container px-gutter-xs py-gutter-2xs font-label text-label-sm text-on-primary-container hover:bg-primary hover:text-on-primary"
           >
-            Place {armedItem?.name ?? 'Item'}
+            {armedItem?.category === 'materials' ? 'Paint ' : 'Place '}{armedItem?.name ?? 'Item'}
           </button>
         </div>
 
+        {paletteOpen && (
+        <>
         <div className="grid grid-cols-3 gap-gutter-2xs border-b border-outline-variant bg-surface-container p-gutter-xs">
           {(
             [
@@ -558,35 +617,39 @@ export const LeftDock: React.FC = () => {
                     setArmedPaletteId(null);
                   } else {
                     setArmedPaletteId(item.id);
-                    if (item.category === 'materials' || item.category === 'organisms') {
+                    if (item.category === 'materials') {
                       setPaintMaterial(item.name);
+                      setToolMode('terrain');
+                      setActiveTool('Paint');
                     } else {
                       setToolMode('objects');
                       setActiveTool('Place');
                     }
                   }
                 }}
-                title={item.description}
-                className={`flex items-center justify-between rounded-xs border px-gutter-xs py-gutter-xs ${
+                title={`${item.description} (${item.provenance})`}
+                className={`flex items-center justify-between rounded-xs border px-gutter-xs py-1 ${
                   isArmed
                     ? 'border-primary/50 bg-secondary-container text-on-secondary-container'
                     : 'border-outline-variant bg-surface-container-high text-on-surface hover:border-primary'
                 }`}
               >
-                <div className="flex items-center gap-gutter-xs">
+                <div className="flex min-w-0 items-center gap-gutter-xs">
                   <span
                     className="h-2.5 w-2.5 shrink-0 border border-outline"
                     style={{ backgroundColor: item.color }}
                   />
-                  <span className="font-body text-body-sm">{item.name}</span>
+                  <span className="truncate font-body text-body-sm">{item.name}</span>
                 </div>
-                <span className={`font-mono text-mono-sm ${isArmed ? '' : 'text-on-surface-variant'}`}>
-                  {item.provenance}
+                <span className="shrink-0 font-mono text-mono-xs text-on-surface-variant">
+                  {item.category === 'materials' ? 'paint' : '+'}
                 </span>
               </button>
             );
           })}
         </div>
+        </>
+        )}
       </section>
     </aside>
   );

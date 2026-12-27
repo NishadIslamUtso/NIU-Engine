@@ -8,11 +8,15 @@ keywords = ["simulation", "ecs", "deterministic", "game-engine"]
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1"
-waken-chem = { path = "../solvers/chem" }
+waken-chem = { path = "../solvers/chem", optional = true }
 # Default features (same set the flecs-rs-smoke proves): flecs_base-only
 # fails to compile flecs_ecs_sys 0.2.1 (ecs_alert_init extern references the
 # feature-gated ecs_alert_desc_t).
 flecs_ecs = "0.2"
 fastrand = "2.0"
+
+[features]
+default = []
+chem = ["dep:waken-chem"]
 
 [dev-dependencies]

@@ -3,12 +3,34 @@ import { MaterialSpec } from '../data/initialWorld';
 import { AssemblyPart, EntityNode } from '../types/niu';
 import { getCachedMeshGroup } from './assetGeometryCache';
 
+const FALLBACK_MATERIAL_COLORS: Record<string, string> = {
+  dirt: '#6E5840',
+  soil: '#5E4D3B',
+  topsoil: '#4E6E3E',
+  grass: '#4E783D',
+  sand: '#CBB88D',
+  stone: '#6E747E',
+  clay: '#A96B4F',
+  path: '#8E7D65',
+  wood: '#9C734B',
+  woodplanks: '#9C734B',
+  pinewood: '#7E5A3A',
+  coastalmoss: '#4E7D44',
+  copperbronze: '#B57B4C',
+  galvanizedsteel: '#8D99A6',
+  water: '#205579',
+};
+
 export function getMaterialColorHex(
   materialName: string,
   specs: MaterialSpec[]
 ): string {
-  const found = specs.find((m) => m.id === materialName || m.name === materialName);
-  return found?.color ?? '#8D95A0';
+  const lower = (materialName || '').trim().toLowerCase();
+  const found = specs.find(
+    (m) => m.id.toLowerCase() === lower || m.name.toLowerCase() === lower
+  );
+  if (found?.color) return found.color;
+  return FALLBACK_MATERIAL_COLORS[lower] ?? '#6E747E';
 }
 
 export function disposeObject3D(root: THREE.Object3D) {
@@ -118,25 +140,100 @@ export function buildEntityMeshGroup(
       group.add(win);
     }
   } else if (entity.partKind === 'prop') {
-    const staveMat = makeMat(baseColor.getHex(), spec.roughness, spec.metalness);
-    const hoopMat = makeMat(0x7c8691, 0.32, 0.85);
+    const kindKey = (entity.assetId || entity.nodeType || '').toLowerCase();
+    const isParcel = kindKey === 'parcel';
+    const isMarket = kindKey === 'market';
+    const isWell = kindKey === 'well' || /\bwell\b/i.test(entity.name || '');
 
-    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.31, 0.9, 16), staveMat);
-    drum.position.y = 0.45;
-    group.add(drum);
+    if (isParcel) {
+      const nm = (entity.name || '').toLowerCase();
+      const isDarkTimber = /roof|post|beam|frame|door|gate|fence|timber|wood/.test(nm);
+      const blockColor = isDarkTimber ? 0x6b4f38 : 0x8b7b66;
+      const blockMat = makeMat(blockColor, 0.86, 0.04);
+      const block = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), blockMat);
+      block.position.y = 0.5;
+      group.add(block);
+    } else if (isMarket) {
+      const woodMat = makeMat(0x6b4f38, 0.84, 0.04);
+      const counterMat = makeMat(0x8b7b66, 0.86, 0.03);
+      const clothA = makeMat(0x4e6e8e, 0.9, 0.0);
+      const clothB = makeMat(0xc9b896, 0.9, 0.0);
 
-    const belly = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.42, 16), staveMat);
-    belly.position.y = 0.45;
-    group.add(belly);
+      // Counter base
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.42, 0.72), counterMat);
+      counter.position.y = 0.21;
+      group.add(counter);
 
-    for (const hy of [0.16, 0.45, 0.74]) {
-      const hoop = new THREE.Mesh(
-        new THREE.TorusGeometry(hy === 0.45 ? 0.365 : 0.335, 0.018, 8, 20),
-        hoopMat
-      );
-      hoop.rotation.x = Math.PI / 2;
-      hoop.position.y = hy;
-      group.add(hoop);
+      // Table top lip
+      const top = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.07, 0.82), woodMat);
+      top.position.y = 0.455;
+      group.add(top);
+
+      // Four corner posts
+      for (const px of [-0.54, 0.54]) {
+        for (const pz of [-0.34, 0.34]) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.08, 0.07), woodMat);
+          post.position.set(px, 0.54, pz);
+          group.add(post);
+        }
+      }
+
+      // Striped cloth canopy roof
+      const stripeCount = 5;
+      const stripeW = 1.32 / stripeCount;
+      for (let i = 0; i < stripeCount; i++) {
+        const stripe = new THREE.Mesh(
+          new THREE.BoxGeometry(stripeW, 0.06, 0.96),
+          i % 2 === 0 ? clothA : clothB
+        );
+        stripe.position.set(-0.66 + stripeW * (i + 0.5), 1.11, 0);
+        stripe.rotation.x = 0.14;
+        group.add(stripe);
+      }
+    } else if (isWell) {
+      const stoneMat = makeMat(0x6c737b, 0.9, 0.04);
+      const waterMat = makeMat(0x285a78, 0.18, 0.25);
+      const woodMat = makeMat(0x6b4f38, 0.85, 0.04);
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.48, 0.5, 16, 1, true), stoneMat);
+      ring.position.y = 0.25;
+      group.add(ring);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.07, 8, 16), stoneMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 0.5;
+      group.add(rim);
+      const surface = new THREE.Mesh(new THREE.CircleGeometry(0.4, 16), waterMat);
+      surface.rotation.x = -Math.PI / 2;
+      surface.position.y = 0.36;
+      group.add(surface);
+      for (const px of [-0.42, 0.42]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.95, 0.06), woodMat);
+        post.position.set(px, 0.72, 0);
+        group.add(post);
+      }
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.07, 0.08), woodMat);
+      beam.position.set(0, 1.2, 0);
+      group.add(beam);
+    } else {
+      const staveMat = makeMat(baseColor.getHex(), spec.roughness, spec.metalness);
+      const hoopMat = makeMat(0x7c8691, 0.32, 0.85);
+
+      const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.31, 0.9, 16), staveMat);
+      drum.position.y = 0.45;
+      group.add(drum);
+
+      const belly = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.42, 16), staveMat);
+      belly.position.y = 0.45;
+      group.add(belly);
+
+      for (const hy of [0.16, 0.45, 0.74]) {
+        const hoop = new THREE.Mesh(
+          new THREE.TorusGeometry(hy === 0.45 ? 0.365 : 0.335, 0.018, 8, 20),
+          hoopMat
+        );
+        hoop.rotation.x = Math.PI / 2;
+        hoop.position.y = hy;
+        group.add(hoop);
+      }
     }
   } else if (entity.partKind === 'plant') {
     // Organism morphology from the core species snapshot (scene v5+):

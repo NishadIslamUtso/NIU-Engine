@@ -1385,6 +1385,7 @@ fn handle_command(world: &mut World, cmd: SimCommand, running: &mut bool, tick_c
             *tick_count = 0;
             *last_tick_time = Duration::ZERO;
             *world = World::new(seed);
+            load_optional_data_packs(world, None);
             *solvers = SolverState::default();
             let _ = respond.send(Response::Reset { success: true });
         },
@@ -1480,6 +1481,7 @@ fn handle_command(world: &mut World, cmd: SimCommand, running: &mut bool, tick_c
                 Ok(new_world) => {
                     *tick_count = new_world.clock.tick;
                     *world = new_world;
+                    load_optional_data_packs(world, Some(std::path::Path::new(&path)));
                     *running = false;
                     *last_tick_time = Duration::ZERO;
                     let entities = world.entity_count();
@@ -1618,6 +1620,70 @@ fn run_net_connect(addr: &str) {
     let _ = stream.shutdown(std::net::Shutdown::Write);
 }
 
+fn load_optional_data_packs(world: &mut World, scenario_path: Option<&std::path::Path>) {
+    use std::fs;
+    use std::path::PathBuf;
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(sp) = scenario_path {
+        if let Some(parent) = sp.parent() {
+            candidates.push(parent.to_path_buf());
+        }
+    }
+    candidates.push(PathBuf::from("data"));
+    candidates.push(PathBuf::from("../data"));
+    if let Ok(exe) = env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("../../data"));
+            candidates.push(dir.join("../data"));
+        }
+    }
+
+    let Some(data_dir) = candidates.into_iter().find(|d| {
+        d.join("disorders.json").exists()
+            || d.join("dialogue.json").exists()
+            || d.join("skill_tree.json").exists()
+    }) else {
+        return;
+    };
+
+    if world.disorders_data.is_none() {
+        let p = data_dir.join("disorders.json");
+        if p.exists() {
+            match fs::read_to_string(&p) {
+                Ok(text) => match world.load_disorders_json(&text) {
+                    Ok(()) => eprintln!("Loaded disorders data from {}", p.display()),
+                    Err(e) => eprintln!("Warning: failed to load {}: {}", p.display(), e),
+                },
+                Err(e) => eprintln!("Warning: failed to read {}: {}", p.display(), e),
+            }
+        }
+    }
+    if world.dialogue_data.is_none() {
+        let p = data_dir.join("dialogue.json");
+        if p.exists() {
+            match fs::read_to_string(&p) {
+                Ok(text) => match world.load_dialogue_json(&text) {
+                    Ok(()) => eprintln!("Loaded dialogue data from {}", p.display()),
+                    Err(e) => eprintln!("Warning: failed to load {}: {}", p.display(), e),
+                },
+                Err(e) => eprintln!("Warning: failed to read {}: {}", p.display(), e),
+            }
+        }
+    }
+    if world.skill_tree_data.is_none() {
+        let p = data_dir.join("skill_tree.json");
+        if p.exists() {
+            match fs::read_to_string(&p) {
+                Ok(text) => match world.load_skill_tree_json(&text) {
+                    Ok(()) => eprintln!("Loaded skill tree data from {}", p.display()),
+                    Err(e) => eprintln!("Warning: failed to load {}: {}", p.display(), e),
+                },
+                Err(e) => eprintln!("Warning: failed to read {}: {}", p.display(), e),
+            }
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     let net_connect = args.iter().find(|a| a.starts_with("--net-connect=")).map(|a| a.split('=').nth(1).unwrap_or("").to_string());
@@ -1628,21 +1694,23 @@ fn main() {
     }
     let scenario = args.iter().find(|a| a.starts_with("--scenario=")).map(|a| a.split('=').nth(1).unwrap().to_string());
 
-    let mut world = if let Some(scenario_path) = scenario {
+    let mut world = if let Some(ref scenario_path) = scenario {
         eprintln!("Loading scenario from {}", scenario_path);
-        World::from_scenario_file(std::path::Path::new(&scenario_path)).expect("Failed to load scenario")
+        World::from_scenario_file(std::path::Path::new(scenario_path)).expect("Failed to load scenario")
     } else {
         eprintln!("Creating default world");
         World::new(0)
     };
+    load_optional_data_packs(
+        &mut world,
+        scenario.as_deref().map(std::path::Path::new),
+    );
 
     // Seed a starter world when empty: 3x3 terrain cells + one agent + one organism.
     // Starts PAUSED: the autonomous agent otherwise digs the centre
     // cell to bedrock within ~30 s and the island sinks out of frame
     // before the user ever sees it.
-    let mut starter_seeded = false;
     if world.entity_count() == 0 {
-        starter_seeded = true;
         let mut center_cell = None;
         for gx in -1..=1 {
             for gz in -1..=1 {
@@ -1681,7 +1749,7 @@ fn main() {
     let sim_handle = thread::spawn(move || {
         let net_host_for_udp = net_host_for_thread;
         let mut world = world;
-        let mut running = !starter_seeded;
+        let mut running = false;
         let mut tick_count: u64 = 0;
         let mut last_tick_time = Duration::ZERO;
         let mut solvers = SolverState::default();
@@ -1766,10 +1834,11 @@ fn main() {
             }
         });
     }
+    let (mp_event_tx, mp_event_rx) = mpsc::channel::<MpEvent>();
     if let Some(spec) = &net_host {
         let bind_addr = normalize_bind(spec);
         let tx = in_tx.clone();
-        let (mp_event_tx, mp_event_rx) = mpsc::channel::<MpEvent>();
+        let mp_event_tx = mp_event_tx.clone();
         thread::spawn(move || {
             let mut mp_state = MpState::new();
             let listener = match TcpListener::bind(&bind_addr) {
@@ -1876,6 +1945,7 @@ fn main() {
                 });
             }
         });
+    }
 
     let mut stdout = io::stdout();
     let mut mp_state = MpState::new();
@@ -2134,7 +2204,6 @@ fn main() {
                     }
                     break;
                 }
-        }
     }
     
     let _ = sim_tx.send(SimCommand::Shutdown);

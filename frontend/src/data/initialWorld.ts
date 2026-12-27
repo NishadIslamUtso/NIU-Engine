@@ -427,11 +427,11 @@ export function buildPaletteFromSchemas(
   materials: MaterialSpec[],
   recipesJson: string
 ): PaletteItem[] {
-  const items: PaletteItem[] = materials.map((m) => ({
+  const matItems: PaletteItem[] = materials.map((m) => ({
     id: `mat_${m.id}`,
     name: m.name,
-    category: m.category,
-    provenance: m.category === 'organisms' ? 'Estimated (DEB)' : 'Measured',
+    category: 'materials',
+    provenance: 'Measured',
     color: m.color,
     partKind: 'rock',
     assetId: `mat_${m.id}`,
@@ -439,62 +439,56 @@ export function buildPaletteFromSchemas(
     description: m.description,
   }));
 
+  // Ensure Rust core terrain paint tokens (dirt, path) are always present
+  for (const extra of [
+    { id: 'Dirt', color: '#6E5840', desc: 'Rust core dirt terrain surface.' },
+    { id: 'Path', color: '#8E7D65', desc: 'Packed footpath terrain surface.' },
+  ]) {
+    if (!matItems.some((m) => m.name.toLowerCase() === extra.id.toLowerCase())) {
+      matItems.unshift({
+        id: `mat_${extra.id}`,
+        name: extra.id,
+        category: 'materials',
+        provenance: 'Measured',
+        color: extra.color,
+        partKind: 'rock',
+        assetId: `mat_${extra.id}`,
+        massKg: 210,
+        description: extra.desc,
+      });
+    }
+  }
+
+  // Real Rust core species (spawned via `spawn_organism species=<id>`)
+  const organismItems: PaletteItem[] = [
+    { id: 'org_tree_oak', name: 'Oak Tree', category: 'organisms', provenance: 'Core Species', color: '#2F5A33', partKind: 'plant', assetId: 'sp:tree_oak', massKg: 750, description: 'Broadleaf oak tree (species tree_oak).' },
+    { id: 'org_tree_pine', name: 'Pine Tree', category: 'organisms', provenance: 'Core Species', color: '#24402A', partKind: 'plant', assetId: 'sp:tree_pine', massKg: 680, description: 'Conifer pine tree (species tree_pine).' },
+    { id: 'org_tree_palm', name: 'Palm Tree', category: 'organisms', provenance: 'Core Species', color: '#5D8F3E', partKind: 'plant', assetId: 'sp:tree_palm', massKg: 420, description: 'Coastal palm tree (species tree_palm).' },
+    { id: 'org_shrub', name: 'Shrub', category: 'organisms', provenance: 'Core Species', color: '#4E7D44', partKind: 'plant', assetId: 'sp:shrub', massKg: 35, description: 'Woody shrub / bush (species shrub).' },
+    { id: 'org_grass', name: 'Grass', category: 'organisms', provenance: 'Core Species', color: '#7FAE4C', partKind: 'plant', assetId: 'sp:grass', massKg: 2, description: 'Ground grass tuft (species grass).' },
+    { id: 'org_plant', name: 'Plant', category: 'organisms', provenance: 'Core Species', color: '#3C7A3D', partKind: 'plant', assetId: 'sp:plant', massKg: 12, description: 'General flora producer (species plant).' },
+    { id: 'org_fungi', name: 'Fungi', category: 'organisms', provenance: 'Core Species', color: '#A38C6D', partKind: 'plant', assetId: 'sp:fungi', massKg: 5, description: 'Decomposer fungi / moss (species fungi).' },
+    { id: 'org_grazer', name: 'Grazer', category: 'organisms', provenance: 'Core Species', color: '#A88F68', partKind: 'plant', assetId: 'sp:grazer', massKg: 120, description: 'Herbivore quadruped (species grazer).' },
+    { id: 'org_predator', name: 'Predator', category: 'organisms', provenance: 'Core Species', color: '#6E3B2E', partKind: 'plant', assetId: 'sp:predator', massKg: 95, description: 'Carnivore quadruped (species predator).' },
+    { id: 'org_bird', name: 'Bird', category: 'organisms', provenance: 'Core Species', color: '#8A6F4D', partKind: 'plant', assetId: 'sp:bird', massKg: 2, description: 'Avian species (species bird).' },
+    { id: 'org_snake', name: 'Snake', category: 'organisms', provenance: 'Core Species', color: '#6E5A38', partKind: 'plant', assetId: 'sp:snake', massKg: 3, description: 'Serpentine reptile (species snake).' },
+    { id: 'org_butterfly', name: 'Butterfly', category: 'organisms', provenance: 'Core Species', color: '#8BB8E8', partKind: 'plant', assetId: 'sp:butterfly', massKg: 0.1, description: 'Pollinating insect (species butterfly).' },
+    { id: 'org_beetle', name: 'Beetle', category: 'organisms', provenance: 'Core Species', color: '#3A2E22', partKind: 'plant', assetId: 'sp:beetle', massKg: 0.2, description: 'Ground beetle (species beetle).' },
+  ];
+
+  // Real Rust core buildings, props, primitives, and villagers
   const basePlaceables: PaletteItem[] = [
-    {
-      id: 'place_cabin',
-      name: 'Coastal Cabin',
-      category: 'placeables',
-      provenance: 'Measured',
-      color: '#9C734B',
-      partKind: 'structure',
-      assetId: 'structure_coastal_v2',
-      massKg: 4250,
-      description: 'Multi-part stone base & weathered timber coastal cabin with porch.',
-    },
-    {
-      id: 'place_barrel',
-      name: 'Oak Barrel',
-      category: 'placeables',
-      provenance: 'Measured',
-      color: '#8C6239',
-      partKind: 'prop',
-      assetId: 'oak_prop_v1',
-      massKg: 48,
-      description: 'Cooped oak staves with galvanized steel hoops and fluid buoyancy.',
-    },
-    {
-      id: 'place_pine',
-      name: 'Coastal Pine',
-      category: 'placeables',
-      provenance: 'Estimated (DEB)',
-      color: '#466D3C',
-      partKind: 'plant',
-      assetId: 'coastal_plant_stand',
-      massKg: 680,
-      description: 'Three-tier conifer canopy bound to wind sway & DEB transpiration.',
-    },
-    {
-      id: 'place_rock',
-      name: 'Basalt Boulder',
-      category: 'placeables',
-      provenance: 'Measured',
-      color: '#6E747E',
-      partKind: 'rock',
-      assetId: 'basalt_boulder_v1',
-      massKg: 820,
-      description: 'Multi-faceted coastal basalt stone cluster.',
-    },
-    {
-      id: 'place_villager',
-      name: 'PD-Muscle Villager',
-      category: 'placeables',
-      provenance: 'Derived',
-      color: '#5B84B1',
-      partKind: 'agent',
-      assetId: 'agent_pd_rig',
-      massKg: 74,
-      description: '15-bone articulated PD character with soft-tissue satchel.',
-    },
+    { id: 'place_house', name: 'House', category: 'placeables', provenance: 'Core', color: '#9C734B', partKind: 'structure', assetId: 'kind:house', massKg: 4200, description: 'Timber & stone house structure.' },
+    { id: 'place_well', name: 'Well', category: 'placeables', provenance: 'Core', color: '#6E747E', partKind: 'structure', assetId: 'cmd:well', massKg: 1200, description: 'Village water well structure.' },
+    { id: 'place_shrine', name: 'Shrine', category: 'placeables', provenance: 'Core', color: '#9ECAFF', partKind: 'structure', assetId: 'cmd:shrine', massKg: 1800, description: 'Stone village shrine.' },
+    { id: 'place_school', name: 'School', category: 'placeables', provenance: 'Core', color: '#7E5A3A', partKind: 'structure', assetId: 'cmd:school', massKg: 3400, description: 'Village school building.' },
+    { id: 'place_market', name: 'Market', category: 'placeables', provenance: 'Core', color: '#B57B4C', partKind: 'structure', assetId: 'cmd:market', massKg: 900, description: 'Local trade market stall.' },
+    { id: 'place_barrel', name: 'Oak Barrel', category: 'placeables', provenance: 'Core', color: '#8C6239', partKind: 'prop', assetId: 'kind:barrel', massKg: 48, description: 'Wooden barrel prop.' },
+    { id: 'place_crate', name: 'Wooden Crate', category: 'placeables', provenance: 'Core', color: '#A17A50', partKind: 'prop', assetId: 'kind:crate', massKg: 35, description: 'Flammable wooden crate.' },
+    { id: 'place_box', name: 'Box Block', category: 'placeables', provenance: 'Core', color: '#8D99A6', partKind: 'primitive', assetId: 'kind:box', massKg: 20, description: '1m primitive physics box.' },
+    { id: 'place_sphere', name: 'Sphere', category: 'placeables', provenance: 'Core', color: '#7FB2E5', partKind: 'primitive', assetId: 'kind:sphere', massKg: 20, description: '1m primitive physics sphere.' },
+    { id: 'place_rock', name: 'Basalt Boulder', category: 'placeables', provenance: 'Core', color: '#6E747E', partKind: 'rock', assetId: 'kind:rock', massKg: 820, description: 'Static coastal stone boulder.' },
+    { id: 'place_villager', name: 'Villager', category: 'placeables', provenance: 'Core', color: '#5B84B1', partKind: 'agent', assetId: 'kind:agent', massKg: 74, description: 'Autonomous NPC agent with needs, emotions & jobs.' },
   ];
 
   try {
@@ -506,7 +500,7 @@ export function buildPaletteFromSchemas(
             id: `recipe_${r.id}`,
             name: r.name,
             category: 'placeables',
-            provenance: 'Derived',
+            provenance: 'Recipe',
             color: r.color || '#9ECAFF',
             partKind: 'primitive',
             assetId: r.id,
@@ -520,7 +514,7 @@ export function buildPaletteFromSchemas(
     // Keep base placeables if recipes JSON is temporarily invalid
   }
 
-  return [...items, ...basePlaceables];
+  return [...matItems, ...organismItems, ...basePlaceables];
 }
 
 // INITIAL_VIRTUAL_FILES removed — authoritative data comes from Rust core via `scene` response

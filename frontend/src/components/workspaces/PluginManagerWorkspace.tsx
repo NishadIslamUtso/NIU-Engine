@@ -2,6 +2,7 @@
 import React, { useMemo, useState } from 'react';
 import { useNiuEngine } from '../../state/useNiuEngine';
 import { SubLabNav } from './SubLabNav';
+import { PanelResizeRail } from '../ui/PanelResizeRail';
 
 const SAMPLE_MANIFEST = JSON.stringify(
   {
@@ -62,6 +63,7 @@ export const PluginManagerWorkspace: React.FC = () => {
     [plugins, selectedId]
   );
 
+  const [rightWidth, setRightWidth] = useState(320);
   const budgetStats = useMemo(() => {
     const enabled = plugins.filter((p) => p.enabled);
     return {
@@ -74,9 +76,6 @@ export const PluginManagerWorkspace: React.FC = () => {
   return (
     <div className="flex h-full w-full min-h-0 flex-col bg-surface-dim select-none">
       <SubLabNav />
-      <div className="bg-tertiary-container/40 border-b border-outline-variant px-gutter-sm py-1 font-mono text-mono-sm text-on-surface-variant">
-        Core plugin strip below is LIVE (toggle/install via the running Rust core). The manifest registry below it is a local preview list.
-      </div>
       {/* Header Bar */}
       <div className="h-8 bg-surface-container-low border-b border-outline-variant px-gutter-md flex items-center justify-between gap-gutter-sm shrink-0">
         <div className="flex items-center gap-gutter-xs min-w-0">
@@ -178,9 +177,9 @@ export const PluginManagerWorkspace: React.FC = () => {
         </div>
       )}
 
-      <div className="grid flex-1 min-h-0 grid-cols-[1fr_320px]">
+      <div className="flex flex-1 min-h-0 min-w-0">
         {/* Plugin Registry Grid */}
-        <div className="overflow-y-auto bg-surface-container-lowest p-gutter-md grid grid-cols-1 md:grid-cols-2 gap-gutter-sm content-start">
+        <div className="flex-1 overflow-y-auto bg-surface-container-lowest p-gutter-md grid grid-cols-1 md:grid-cols-2 gap-gutter-sm content-start">
           {plugins.map((p) => {
             const tierBlocked =
               p.tierRequirement === 'Standard Only' && settings.deviceTier !== 'standard';
@@ -231,8 +230,10 @@ export const PluginManagerWorkspace: React.FC = () => {
           })}
         </div>
 
-        {/* Right Plugin Inspector (Godot Edge-to-Edge Sections) */}
-        <aside className="bg-surface-container-low border-l border-outline-variant flex flex-col min-h-0 overflow-y-auto">
+        <PanelResizeRail orientation="vertical" width={rightWidth} minWidth={220} maxWidth={560} onWidthChange={setRightWidth} invert />
+
+        {/* Right Plugin Inspector (Edge-to-Edge Sections) */}
+        <aside className="bg-surface-container-low border-l border-outline-variant flex flex-col shrink-0 min-h-0 overflow-y-auto" style={{ width: rightWidth }}>
           <div className="bg-surface-container-lowest border-b border-outline-variant px-gutter-md py-gutter-xs flex items-center justify-between shrink-0">
             <span className="font-label text-label-md text-primary">Plugin Inspector</span>
             <span className="font-mono text-mono-sm text-on-surface-variant">Manifest v1</span>

@@ -204,3 +204,9 @@ Component implementations live as individual HTML sticker sheet files in
 - **Card** → `@components/card.html` — `card-elevated`, `card-action`, `card-interactive`, `card-interactive-2`
 - **Table** → `@components/table.html` — `table-standard`, `table-interactive`, `table-selectable`
 - **Tabs** → `@components/tabs.html` — `tabs-horizontal`, `tabs-with-icon`
+
+## 7. v3 Implementation Parity Notes (2026-12-27)
+- Added missing Tailwind v4 `@theme` tokens in `frontend/src/index.css` (`--text-title-md: 13px`, `--text-body-xs: 11px`, `--text-mono-xs: 10.5px`, `--text-mono-lg: 13px`, `--spacing-gutter-xxs: 2px`) so all compact controls match this scale instead of falling back to `16px`.
+- Removed cluttered instructional banners and floating viewport hints (`ShadersWorkspace`, `PluginManagerWorkspace`, `LeftDock` `"Measured"` rows, `SceneViewport3D` hint box).
+- Every dock and workspace split pane uses the rewritten `PanelResizeRail` (horizontal/vertical, `invert` for right-side rails) with widened clamp ranges (`160..520`, `220..620`, `60..420`).
+- Default 3D scene boots `data/village.json` paused at Tick 0 with realistic PBR lighting, grounded organisms/agents, basin water surface, architectural parcel/market/well meshes, and `proxies: false`.

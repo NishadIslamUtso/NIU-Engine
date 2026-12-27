@@ -69,6 +69,11 @@ export const RightDock: React.FC = () => {
     simTick,
     simTimeSec,
     setActiveWorkspace,
+    runBridgeCommands,
+    duplicateEntity,
+    deleteEntity,
+    triggerFocusSelected,
+    notify,
   } = useNiuEngine();
 
   const [tab, setTab] = useState<RightTab>('inspector');
@@ -305,11 +310,139 @@ export const RightDock: React.FC = () => {
                   {selectedIds.length} sel
                 </span>
               )}
+              <button
+                type="button"
+                title="Focus Camera (F)"
+                onClick={() => triggerFocusSelected()}
+                className="rounded-xs border border-outline-variant bg-surface-container p-0.5 text-on-surface-variant hover:border-primary hover:text-primary"
+              >
+                <span className="material-symbols-outlined text-[12px]">center_focus_strong</span>
+              </button>
+              <button
+                type="button"
+                title="Duplicate"
+                onClick={() => duplicateEntity(selectedEntity.id)}
+                className="rounded-xs border border-outline-variant bg-surface-container p-0.5 text-on-surface-variant hover:border-primary hover:text-primary"
+              >
+                <span className="material-symbols-outlined text-[12px]">content_copy</span>
+              </button>
+              {selectedEntity.id !== 'root_main' && (
+                <button
+                  type="button"
+                  title="Delete"
+                  onClick={() => deleteEntity(selectedEntity.id)}
+                  className="rounded-xs border border-outline-variant bg-surface-container p-0.5 text-on-surface-variant hover:border-error hover:text-error"
+                >
+                  <span className="material-symbols-outlined text-[12px]">delete</span>
+                </button>
+              )}
               <span className="font-mono text-mono-sm text-primary">
                 {selectedEntity.id}
               </span>
             </div>
           </div>
+
+          {/* Type-specific Quick Actions (live Rust core commands) */}
+          {selectedEntity.partKind === 'agent' && (
+            <div className="flex flex-wrap items-center gap-1 border-b border-outline-variant bg-surface-container-low px-gutter-sm py-gutter-xs">
+              <select
+                aria-label="Agent job"
+                defaultValue="none"
+                onChange={async (e) => {
+                  const res = await runBridgeCommands([`job ${selectedEntity.id} ${e.target.value}`]);
+                  notify(res[0]?.output ?? 'Job updated', res[0]?.ok ? 'success' : 'warn');
+                }}
+                className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-0.5 font-mono text-mono-xs text-on-surface"
+              >
+                {['none', 'farmer', 'lumberjack', 'builder', 'herbalist', 'trader'].map((role) => (
+                  <option key={role} value={role}>Job: {role}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => setActiveWorkspace('emotion')}
+                className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-primary hover:border-primary"
+              >
+                Emotions
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveWorkspace('bodily')}
+                className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-primary hover:border-primary"
+              >
+                Bodily
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveWorkspace('medical')}
+                className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-primary hover:border-primary"
+              >
+                Medical
+              </button>
+            </div>
+          )}
+          {selectedEntity.partKind === 'plant' && (
+            <div className="flex items-center justify-between gap-2 border-b border-outline-variant bg-surface-container-low px-gutter-sm py-gutter-xs font-mono text-mono-xs">
+              <span className="text-on-surface-variant shrink-0">Size</span>
+              <input
+                type="range"
+                min={0.3}
+                max={3.0}
+                step={0.1}
+                defaultValue={selectedEntity.sizeMul ?? 1}
+                onMouseUp={async (e) => {
+                  const v = Number((e.target as HTMLInputElement).value);
+                  const res = await runBridgeCommands([`apply_editor_command organism_set id=${selectedEntity.id} field=size_mul value=${v}`]);
+                  notify(res[0]?.output ?? 'Size updated', res[0]?.ok ? 'success' : 'warn');
+                }}
+                className="flex-1 accent-primary"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await runBridgeCommands([`apply_editor_command organism_clear id=${selectedEntity.id}`]);
+                  notify(res[0]?.output ?? 'Cleared', res[0]?.ok ? 'info' : 'warn');
+                }}
+                className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 text-on-surface-variant hover:border-primary"
+              >
+                Reset
+              </button>
+            </div>
+          )}
+          {(selectedEntity.partKind === 'prop' || selectedEntity.partKind === 'structure' || selectedEntity.partKind === 'rock') && selectedEntity.id !== 'root_main' && (
+            <div className="flex flex-wrap items-center gap-1 border-b border-outline-variant bg-surface-container-low px-gutter-sm py-gutter-xs">
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await runBridgeCommands([`ignite ${selectedEntity.id}`]);
+                  notify(res[0]?.output ?? 'Ignite', res[0]?.ok ? 'success' : 'warn');
+                }}
+                className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-error hover:border-error"
+              >
+                Ignite
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await runBridgeCommands([`crumble ${selectedEntity.id} 0.08`]);
+                  notify(res[0]?.output ?? 'Crumble', res[0]?.ok ? 'success' : 'warn');
+                }}
+                className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary"
+              >
+                Crumble
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await runBridgeCommands([`settlecheck ${selectedEntity.id}`]);
+                  notify(res[0]?.output ?? 'Checked', res[0]?.ok ? 'info' : 'warn');
+                }}
+                className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-primary hover:border-primary"
+              >
+                Settle Check
+              </button>
+            </div>
+          )}
 
           {/* Identity */}
           <div className="border-b border-outline-variant bg-surface-container-high px-gutter-sm py-gutter-xs font-title text-title-sm text-on-surface flex items-center justify-between gap-gutter-xs">
@@ -341,7 +474,7 @@ export const RightDock: React.FC = () => {
                   value: selectedEntity.massKg, 
                   type: 'number' as const,
                   onChange: (val: number) => selectedIds.forEach(eid => 
-                    updateEntity(eid, { massKg: Math.max(0, val) }, `Set mass`, `apply_editor_command set_mass id=${eid} mass=${val}`)
+                    updateEntity(eid, { massKg: Math.max(0, val) }, `Set mass`, `apply_editor_command set_mass id=${eid} massKg=${val}`)
                   )
                 },
               ];

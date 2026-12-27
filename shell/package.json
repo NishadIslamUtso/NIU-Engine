@@ -56,6 +56,10 @@
         "to": "frontend"
       },
       {
+        "from": "../data",
+        "to": "data"
+      },
+      {
         "from": "../plugins",
         "to": "plugins",
         "filter": [

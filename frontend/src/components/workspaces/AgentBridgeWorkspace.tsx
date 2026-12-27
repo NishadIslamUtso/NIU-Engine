@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNiuEngine } from '../../state/useNiuEngine';
 import { SubLabNav } from './SubLabNav';
+import { PanelResizeRail } from '../ui/PanelResizeRail';
 
 // Command templates are built inside the component from the live
 // selection (see AgentBridgeWorkspace) so they target real core entities.
@@ -33,6 +34,8 @@ export const AgentBridgeWorkspace: React.FC = () => {
   ];
 
   const [cliInput, setCliInput] = useState(QUICK_COMMANDS[0]);
+  const [leftWidth, setLeftWidth] = useState(400);
+  const [rightWidth, setRightWidth] = useState(360);
   const [cliResults, setCliResults] = useState<Array<{ cmd: string; ok: boolean; out: string }>>([
     {
       cmd: 'status --bridge',
@@ -108,10 +111,10 @@ export const AgentBridgeWorkspace: React.FC = () => {
         </div>
       </div>
 
-      {/* 3-Column Godot Grid */}
-      <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-3 bg-surface-container-lowest">
+      {/* 3-Column Resizable Workbench */}
+      <div className="flex flex-1 min-h-0 min-w-0 bg-surface-container-lowest">
         {/* Column 1: CLI / MCP Executor */}
-        <section className="flex flex-col min-h-0 border-r border-outline-variant bg-surface-container-low">
+        <section className="flex flex-col min-h-0 shrink-0 bg-surface-container-low" style={{ width: leftWidth }}>
           <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface">
             Direct CLI / MCP Command Executor
           </div>
@@ -161,8 +164,10 @@ export const AgentBridgeWorkspace: React.FC = () => {
           </div>
         </section>
 
+        <PanelResizeRail orientation="vertical" width={leftWidth} minWidth={240} maxWidth={700} onWidthChange={setLeftWidth} />
+
         {/* Column 2: Scene-Diff Proposals */}
-        <section className="flex flex-col min-h-0 border-r border-outline-variant bg-surface-container-lowest">
+        <section className="flex flex-1 flex-col min-h-0 min-w-0 bg-surface-container-lowest">
           <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface">
             Agent Scene-Diff Proposals (Approve / Reject)
           </div>
@@ -221,8 +226,10 @@ export const AgentBridgeWorkspace: React.FC = () => {
           </div>
         </section>
 
+        <PanelResizeRail orientation="vertical" width={rightWidth} minWidth={220} maxWidth={600} onWidthChange={setRightWidth} invert />
+
         {/* Column 3: Batch Macros & CLI Undo Stream */}
-        <section className="flex flex-col min-h-0 bg-surface-container-low">
+        <section className="flex flex-col min-h-0 shrink-0 bg-surface-container-low" style={{ width: rightWidth }}>
           <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface">
             Zero-Repetition Batch Macros
           </div>

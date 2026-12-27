@@ -565,9 +565,6 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
     <div className="flex h-full w-full min-h-0 bg-surface-dim select-none">
       {/* Left Dock: Shader Nodes + Material Presets */}
       <aside className="bg-surface-container-low border-r border-outline-variant flex flex-col min-h-0 overflow-hidden" style={{ width: leftWidth, flexShrink: 0 }}>
-        <div className="bg-tertiary-container/40 border-b border-outline-variant px-gutter-sm py-1 font-mono text-mono-sm text-on-surface-variant">
-          Graph compiles to the 3D viewport live: moss/fresnel nodes drive injected GLSL effects (plus roughness/metallic params); WGSL export below is the same graph serialized for wgpu targets.
-        </div>
         <section className="flex flex-col border-b border-outline-variant min-h-0" style={{ flex: 1.15 }}>
           <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between">
             <span className="font-title text-title-sm text-on-surface">Shader Nodes</span>
@@ -986,8 +983,9 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
         orientation="vertical"
         size={rightWidth}
         minSize={200}
-        maxSize={450}
+        maxSize={540}
         onResize={setRightWidth}
+        invert
         className="border-l border-r border-outline-variant"
       />
 

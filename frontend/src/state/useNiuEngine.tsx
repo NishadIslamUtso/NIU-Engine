@@ -427,6 +427,7 @@ interface NiuEngineContextValue {
   importRustSceneSnapshot: (raw: string) => { ok: boolean; error?: string };
   saveSceneViaBridge: () => Promise<void>;
   openSceneViaBridge: () => Promise<void>;
+  loadScenarioViaBridge: (name: 'village' | 'big_village' | 'minimal' | 'empty') => Promise<void>;
   fetchCoreEvents: (limit?: number) => Promise<CoreEventItem[]>;
   refreshCorePlugins: () => Promise<void>;
   installPluginViaElectron: () => Promise<{ ok: boolean; name?: string; error?: string }>;
@@ -485,7 +486,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>('3d');
   const [toolMode, setToolMode] = useState<EditorToolMode>('objects');
   const [activeTool, setActiveTool] = useState<ActiveTool>('Select');
-  const [viewMode, setViewMode] = useState<ViewMode>('lit');
+  const [viewMode, setViewMode] = useState<ViewMode>('realistic');
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('Perspective');
   const [cameraFocusSeq, setCameraFocusSeq] = useState(0);
   const [brushRadius, setBrushRadius] = useState(2.5);
@@ -577,10 +578,10 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     sun: true,
     shadows: true,
     fog: true,
-    chunkGrid: true,
+    chunkGrid: false,
     water: true,
-    proxies: true,
-    realisticPbr: false,
+    proxies: false,
+    realisticPbr: true,
     splitView: false,
     secondView: '2dTop',
   });
@@ -1438,11 +1439,47 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     notify(`Created ${name}`, 'success');
   }, [sceneTabs.length, appendLog, notify]);
 
+  const loadScenarioViaBridge = useCallback(
+    async (name: 'village' | 'big_village' | 'minimal' | 'empty') => {
+      const api = (window as unknown as {
+        niu?: { loadScenario?: (n: string) => Promise<{ type?: string; success?: boolean; error?: string; message?: string }> };
+      }).niu;
+      if (!api?.loadScenario) {
+        notify('Scenario loading requires the desktop app (niu-core).', 'warn');
+        return;
+      }
+      const res = await api.loadScenario(name);
+      if (res?.type === 'error' || res?.success === false) {
+        const msg = String(res?.error ?? res?.message ?? 'failed');
+        appendLog('Scenario', `Failed to load "${name}": ${msg}`, 'error');
+        notify(`Scenario load failed: ${msg}`, 'error');
+        return;
+      }
+      await pullBridgeSnapshotRef.current();
+      appendLog('Scenario', `Loaded scenario "${name}" into niu-core.`, 'success');
+      notify(`Loaded scenario: ${name}`, 'success');
+    },
+    [appendLog, notify]
+  );
+
   const createNewProject = useCallback(
     (templateId: string) => {
       const template = getTemplateById(templateId);
       if (!template) {
         notify(`Unknown project template: ${templateId}`, 'error');
+        return;
+      }
+      if (isElectronBridge) {
+        const scenarioName =
+          templateId === 'village'
+            ? 'village'
+            : templateId === 'empty'
+              ? 'empty'
+              : 'minimal';
+        void loadScenarioViaBridge(scenarioName);
+        if (template.editorState?.settings) {
+          setSettings((prev) => ({ ...prev, ...template.editorState!.settings }));
+        }
         return;
       }
       const id = `tab_proj_${Date.now()}`;
@@ -1545,8 +1582,19 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     ): EntityNode => {
       const snap = worldRef.current;
       const idx = snap.entities.length + 1;
-      const x = coords ? coords[0] : Number(((Math.random() - 0.5) * 8).toFixed(2));
-      const z = coords ? coords[1] : Number(((Math.random() - 0.5) * 8).toFixed(2));
+      const t = snap.terrain;
+      const minX = t.originX + (t.width > 2 ? 1 : 0);
+      const maxX = t.originX + Math.max(0, t.width - (t.width > 2 ? 2 : 1));
+      const minZ = t.originZ + (t.depth > 2 ? 1 : 0);
+      const maxZ = t.originZ + Math.max(0, t.depth - (t.depth > 2 ? 2 : 1));
+      const cx = (minX + maxX) / 2;
+      const cz = (minZ + maxZ) / 2;
+      const spreadX = Math.max(0, Math.min(4, (maxX - minX) * 0.6));
+      const spreadZ = Math.max(0, Math.min(4, (maxZ - minZ) * 0.6));
+      const rawX = coords ? coords[0] : cx + (Math.random() - 0.5) * spreadX;
+      const rawZ = coords ? coords[1] : cz + (Math.random() - 0.5) * spreadZ;
+      const x = Number(Math.max(minX, Math.min(maxX, rawX)).toFixed(2));
+      const z = Number(Math.max(minZ, Math.min(maxZ, rawZ)).toFixed(2));
       const y = sampleTerrainHeight(snap.terrain, x, z);
       const id = `ent_${String(160 + idx).padStart(4, '0')}`;
       const baseName =
@@ -1601,9 +1649,24 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         assemblyParts: options?.assemblyParts,
       };
 
+      let coreCmd: string;
+      const assetTag = options?.assetId ?? '';
+      if (assetTag.startsWith('sp:')) {
+        const sp = assetTag.slice(3);
+        coreCmd = `apply_editor_command spawn_organism species=${sp} gx=${Math.round(x)} gz=${Math.round(z)}`;
+      } else if (assetTag.startsWith('cmd:')) {
+        const sub = assetTag.slice(4);
+        coreCmd = `apply_editor_command ${sub} ${Math.round(x)} ${Math.round(z)}`;
+      } else if (assetTag.startsWith('kind:')) {
+        const k = assetTag.slice(5);
+        coreCmd = `apply_editor_command spawn_entity kind=${k} x=${x.toFixed(2)} z=${z.toFixed(2)}${customName ? ` name=${customName.replace(/\s+/g, '_')}` : ''}`;
+      } else {
+        coreCmd = `apply_editor_command spawn_entity kind=${kind} x=${x.toFixed(2)} z=${z.toFixed(2)}${customName ? ` name=${customName.replace(/\s+/g, '_')}` : ''}`;
+      }
+
       commitWorldEdit(
         `Spawn ${baseName}`,
-        `apply_editor_command spawn_entity kind=${kind} x=${x.toFixed(2)} z=${z.toFixed(2)}${customName ? ` name=${customName.replace(/\s+/g, '_')}` : ''}`,
+        coreCmd,
         (draft) => {
           draft.entities.push(newEntity);
           draft.selectedId = id;
@@ -3664,20 +3727,28 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         const moisture = new Array<number>(width * depth).fill(0);
         const heat = new Array<number>(width * depth).fill(0);
         const pollution = new Array<number>(width * depth).fill(0);
-        let waterLevel = 0;
-        let hasWater = false;
+        let minHeight = Infinity;
+        let basinWaterSum = 0;
+        let basinCount = 0;
         for (const c of cells) {
           const idx = (c.gz - minGz) * width + (c.gx - minGx);
           heights[idx] = c.height;
+          if (c.height < minHeight) minHeight = c.height;
           materials[idx] = coreMaterialNamesRef.current.get(c.material) ?? String(c.material);
           moisture[idx] = Math.min(1, Math.max(0, c.water));
           heat[idx] = c.heat;
           pollution[idx] = c.pollution;
-          if (c.water > 0) {
-            hasWater = true;
-            waterLevel = Math.max(waterLevel, c.height + c.water);
+          if (c.water > 0.05 && c.height <= 0.25) {
+            basinWaterSum += Math.min(0.18, c.height + Math.min(c.water, 0.35));
+            basinCount += 1;
           }
         }
+        const hasWater = basinCount > 0;
+        const waterLevel = hasWater
+          ? basinWaterSum / basinCount
+          : Number.isFinite(minHeight)
+            ? minHeight - 0.5
+            : -0.5;
         cur.terrain = { width, depth, originX: minGx, originZ: minGz, hasTerrain: true, hasWater, waterLevel, heights, materials, moisture, heat, pollution };
       }
       const keep = cur.entities.filter((e) => e.partKind === 'root' || e.partKind === 'env');
@@ -3935,6 +4006,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     importRustSceneSnapshot,
     saveSceneViaBridge,
     openSceneViaBridge,
+    loadScenarioViaBridge,
     fetchCoreEvents,
     refreshCorePlugins,
     installPluginViaElectron,

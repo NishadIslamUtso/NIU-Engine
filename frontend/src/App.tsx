@@ -77,6 +77,7 @@ const WorkbenchShell: React.FC = () => {
     importRustSceneSnapshot,
     saveSceneViaBridge,
     openSceneViaBridge,
+    loadScenarioViaBridge,
     recoverAutosaveViaBridge,
     world,
     toggleTerrainMesh,
@@ -147,7 +148,7 @@ const WorkbenchShell: React.FC = () => {
     const startX = e.clientX;
     const initW = leftWidth;
     const onMove = (ev: PointerEvent) => {
-      setLeftWidth(Math.max(190, Math.min(420, initW + (ev.clientX - startX))));
+      setLeftWidth(Math.max(160, Math.min(520, initW + (ev.clientX - startX))));
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
@@ -162,7 +163,7 @@ const WorkbenchShell: React.FC = () => {
     const startX = e.clientX;
     const initW = rightWidth;
     const onMove = (ev: PointerEvent) => {
-      setRightWidth(Math.max(240, Math.min(460, initW - (ev.clientX - startX))));
+      setRightWidth(Math.max(220, Math.min(620, initW - (ev.clientX - startX))));
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
@@ -177,7 +178,7 @@ const WorkbenchShell: React.FC = () => {
     const startY = e.clientY;
     const initH = bottomHeight;
     const onMove = (ev: PointerEvent) => {
-      setBottomHeight(Math.max(76, Math.min(320, initH - (ev.clientY - startY))));
+      setBottomHeight(Math.max(60, Math.min(420, initH - (ev.clientY - startY))));
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
@@ -209,6 +210,9 @@ const WorkbenchShell: React.FC = () => {
   > = {
     Scene: [
       { label: 'New Project...', shortcut: 'Ctrl+N', action: () => setShowNewProjectModal(true) },
+      { label: 'Load Village Scenario', action: () => void loadScenarioViaBridge('village') },
+      { label: 'Load Big Village Scenario', action: () => void loadScenarioViaBridge('big_village') },
+      { label: 'Reset to Empty 20×20 World', action: () => void loadScenarioViaBridge('empty') },
       {
         label: world.terrain.hasTerrain ? 'Hide Terrain Layer' : 'Add / Show Terrain Layer',
         action: () => toggleTerrainMesh(!world.terrain.hasTerrain),

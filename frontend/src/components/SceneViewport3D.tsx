@@ -492,7 +492,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         renderer.setSize(width, height);
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.05;
+        renderer.toneMappingExposure = 0.92;
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFShadowMap;
         renderer.domElement.style.display = 'block';
@@ -812,7 +812,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           const item = st.paletteItems.find((p) => p.id === st.armedPaletteId);
           const kind = item?.partKind ?? 'prop';
           const mat =
-            item?.category === 'materials' || item?.category === 'organisms'
+            item?.category === 'materials'
               ? item.name
               : undefined;
           actionsRef.current.spawnEntity(
@@ -1199,9 +1199,9 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         framedTerrainYRef.current = avgH;
         const cx = t.originX + t.width / 2;
         const cz = t.originZ + t.depth / 2;
-        const dist = Math.max(t.width, t.depth) * 1.5;
-        ctx.controls.target.set(cx, avgH, cz);
-        ctx.activeCam.position.set(cx + dist * 0.85, avgH + dist * 0.7, cz + dist * 0.85);
+        const dist = Math.max(12, Math.max(t.width, t.depth) * 1.15);
+        ctx.controls.target.set(cx, avgH + 0.5, cz);
+        ctx.activeCam.position.set(cx + dist * 0.72, avgH + dist * 0.62, cz + dist * 0.78);
         ctx.controls.update();
       } else {
         const framed = framedTerrainYRef.current;
@@ -1421,7 +1421,14 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       const group = useProxy
         ? buildProxyMeshGroup(ent, materialSpecs, isWire)
         : buildEntityMeshGroup(ent, materialSpecs, isWire, rigState.bones);
-      group.position.set(ent.position[0], ent.position[1], ent.position[2]);
+      // Ground plants and agents onto the sculpted surface so trunks/boots
+      // never float in mid-air above terrain cells.
+      let posY = ent.position[1];
+      if (world.terrain.hasTerrain && (ent.partKind === 'plant' || ent.partKind === 'agent')) {
+        const gY = sampleTerrainHeight(world.terrain, ent.position[0], ent.position[2]);
+        if (Math.abs(posY - gY) <= 1.5) posY = gY;
+      }
+      group.position.set(ent.position[0], posY, ent.position[2]);
       group.rotation.set(
         THREE.MathUtils.degToRad(ent.rotation[0]),
         THREE.MathUtils.degToRad(ent.rotation[1]),
@@ -2178,12 +2185,9 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           </div>
         )}
 
-        {/* Top-Left Controls Hint + Armed Placement HUD */}
-        <div className="pointer-events-none absolute left-2 top-2 z-20 flex flex-col items-start gap-1">
-          <div className="rounded-xs border border-outline-variant bg-surface-dim/90 px-gutter-sm py-gutter-2xs font-mono text-mono-sm text-on-surface">
-            LMB: Pick / Drag / Sculpt · RMB: Pan · Wheel: Zoom
-          </div>
-          {armedItem && (
+        {/* Armed Placement HUD */}
+        {armedItem && (
+          <div className="pointer-events-none absolute left-2 top-2 z-20 flex flex-col items-start gap-1">
             <div className="pointer-events-auto inline-flex items-center gap-gutter-xs rounded-xs border border-primary/60 bg-surface-dim/95 px-gutter-sm py-gutter-2xs font-mono text-mono-sm text-primary">
               <span>Armed: {armedItem.name} (Click terrain)</span>
               <button
@@ -2194,8 +2198,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                 Esc
               </button>
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* Top-Right Orientation Axis Gizmo */}
         <div className="pointer-events-none absolute right-3 top-3 z-20">

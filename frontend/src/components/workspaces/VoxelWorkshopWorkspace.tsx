@@ -475,8 +475,9 @@ export const VoxelWorkshopWorkspace: React.FC = () => {
         orientation="vertical"
         size={rightWidth}
         minSize={200}
-        maxSize={450}
+        maxSize={540}
         onResize={setRightWidth}
+        invert
         className="border-l border-r border-outline-variant"
       />
 

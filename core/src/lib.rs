@@ -2380,6 +2380,7 @@ pub struct DisorderComplication {
 pub struct TreatmentItemDef {
     pub id: String,
     pub name: String,
+    #[serde(rename = "type")]
     pub type_: String, // consumable, action
     pub base_effectiveness: f64,
 }
@@ -13569,7 +13570,7 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
     // contagion stats             — show infection statistics across all agents
     // contagion infect <agent_id> <disorder_id> [severity] — manually infect an agent
     if cmd == "contagion" {
-        need(3)?;
+        need(2)?;
         let sub = a[1];
         match sub {
             "list" => {

@@ -32,11 +32,11 @@ sophisticated level. It is production-ready for simulation-style games
 - `core\` — simulation core (`waken-core`): world state, tick systems, editor
   command language (`help` via `EDITOR_HELP`), save v4 with in-place migration.
 - `solvers\chrono|dem|fsi|chem\` — solver bridges
-  **(Chrono rigid/DEM, SPH fluids, Cantera/Reaktoro chemistry). Note: `waken-chem` FFI in `core/src/lib.rs` is currently gated behind `#[cfg(feature = "chem")]` (inactive in default builds; `core/Cargo.toml` does not yet declare a `chem` feature).**
+  **(Chrono rigid/DEM, SPH fluids, Cantera/Reaktoro chemistry). Note: `waken-chem` is an optional Cargo feature (`chem = ["dep:waken-chem"]` in `core/Cargo.toml` and `chem = ["waken-core/chem"]` in `engine-bin/Cargo.toml`) — inactive in default builds because Cantera/Reaktoro headers (`tools/conda-envs/reaktoro-build`) are not bundled.**
 - `shell\` — Electron shell (**Electron 32**): supervises niu-core over stdio (FIFO-matched
-  calls, native save/open dialogs, 2-minute autosave to userData), exposes
-  `window.niu` (`call`, `saveScene`, `loadScenePath`, `recoverAutosave`, window controls, asset/plugin IPC) via preload.
-- `frontend\` — the React editor (renderer only; all simulation in Rust). Design system: `docs\DESIGN.md` (Stitch UI v2).
+  calls, native save/open dialogs, 2-minute autosave to userData, default `--scenario=data/village.json` boot paused at Tick 0), exposes
+  `window.niu` (`call`, `saveScene`, `loadScenePath`, `loadScenario`, `recoverAutosave`, window controls, asset/plugin IPC) via preload.
+- `frontend\` — the React editor (renderer only; all simulation in Rust). Design system: `docs\DESIGN.md` (Stitch UI v2, v3 polish).
 - `plugins\` — plugins (`<name>\plugin.json`): data-macro, WASM (sandboxed),
   and native (full-trust) command packs. Ships `example-terrace-pack`
   (macros), `example-wasm`, and `example-native`. See `plugins\README.md`.

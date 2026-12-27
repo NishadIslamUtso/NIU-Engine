@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('niu', {
   call: (req: unknown) => ipcRenderer.invoke('niu:call', req),
   saveScene: () => ipcRenderer.invoke('niu:saveScene'),
   loadScenePath: () => ipcRenderer.invoke('niu:loadScenePath'),
+  loadScenario: (name: string) => ipcRenderer.invoke('niu:loadScenario', name),
   recoverAutosave: () => ipcRenderer.invoke('niu:recoverAutosave'),
   playSnapshotSave: () => ipcRenderer.invoke('niu:playSnapshotSave'),
   playSnapshotLoad: () => ipcRenderer.invoke('niu:playSnapshotLoad'),

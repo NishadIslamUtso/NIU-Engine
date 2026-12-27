@@ -1,130 +1,113 @@
-import React, { useRef, useCallback, useEffect } from 'react';
+import React, { useCallback, useRef } from 'react';
 
 type PanelResizeRailProps = {
-  /** Minimum width of the panel in pixels */
+  /** Controlled size in pixels (all 3 prop names supported for legacy workspaces). */
+  width?: number;
+  size?: number;
+  value?: number;
+  /** Min size in pixels. */
   minWidth?: number;
-  /** Maximum width of the panel in pixels */
+  minSize?: number;
+  min?: number;
+  /** Max size in pixels. */
   maxWidth?: number;
-  /** Current width of the panel in pixels (controlled) */
-  width: number;
-  /** Called when width changes during drag */
-  onWidthChange: (width: number) => void;
-  /** Called when drag ends (for persistence) */
-  onDragEnd?: (width: number) => void;
-  /** Orientation: 'vertical' for left/right panels, 'horizontal' for bottom/top */
+  maxSize?: number;
+  max?: number;
+  /** Called with new clamped pixel size on drag. */
+  onWidthChange?: (next: number) => void;
+  onResize?: (next: number) => void;
+  onChange?: (next: number) => void;
+  /** Called once when drag finishes. */
+  onDragEnd?: (next: number) => void;
+  /** 'vertical' splits left/right columns; 'horizontal' splits top/bottom rows. */
   orientation?: 'vertical' | 'horizontal';
-  /** Visual style variant */
+  /** Legacy shorthand for orientation="vertical". */
+  vertical?: boolean;
+  /** Invert drag delta (use for right-side or bottom-side docked panels). */
+  invert?: boolean;
+  /** Visual style variant. */
   variant?: 'default' | 'chevron';
+  className?: string;
 };
 
-export const PanelResizeRail: React.FC<PanelResizeRailProps> = ({
-  minWidth = 190,
-  maxWidth = 600,
-  width,
-  onWidthChange,
-  onDragEnd,
-  orientation = 'vertical',
-  variant = 'default',
-}) => {
-  const railRef = useRef<HTMLDivElement>(null);
-  const isDraggingRef = useRef(false);
-  const startXRef = useRef(0);
-  const startWidthRef = useRef(0);
+export const PanelResizeRail: React.FC<PanelResizeRailProps> = (props) => {
+  const {
+    orientation: orientationProp,
+    vertical,
+    invert = false,
+    variant = 'default',
+    className = '',
+    onDragEnd,
+  } = props;
 
-  const handleMouseDown = useCallback(
-    (e: React.MouseEvent) => {
+  const orientation: 'vertical' | 'horizontal' =
+    orientationProp ?? (vertical ? 'vertical' : vertical === false ? 'horizontal' : 'vertical');
+  const currentSize = props.width ?? props.size ?? props.value ?? 260;
+  const minBound = props.minWidth ?? props.minSize ?? props.min ?? 160;
+  const maxBound = props.maxWidth ?? props.maxSize ?? props.max ?? 680;
+  const emitResize = props.onWidthChange ?? props.onResize ?? props.onChange;
+
+  const latestSizeRef = useRef(currentSize);
+  latestSizeRef.current = currentSize;
+
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
       e.preventDefault();
       e.stopPropagation();
-      isDraggingRef.current = true;
-      startXRef.current = orientation === 'vertical' ? e.clientX : e.clientY;
-      startWidthRef.current = width;
+      const startCoord = orientation === 'vertical' ? e.clientX : e.clientY;
+      const startSize = latestSizeRef.current;
+
       document.body.style.cursor = orientation === 'vertical' ? 'col-resize' : 'row-resize';
       document.body.style.userSelect = 'none';
+
+      const onMove = (ev: PointerEvent) => {
+        const coord = orientation === 'vertical' ? ev.clientX : ev.clientY;
+        const rawDelta = coord - startCoord;
+        const delta = invert ? -rawDelta : rawDelta;
+        const next = Math.round(Math.max(minBound, Math.min(maxBound, startSize + delta)));
+        latestSizeRef.current = next;
+        emitResize?.(next);
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+        onDragEnd?.(latestSizeRef.current);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
     },
-    [orientation, width]
+    [orientation, invert, minBound, maxBound, emitResize, onDragEnd]
   );
 
-  const handleMouseMove = useCallback(
-    (e: MouseEvent) => {
-      if (!isDraggingRef.current) return;
-      const delta = orientation === 'vertical' ? e.clientX - startXRef.current : e.clientY - startYRef.current;
-      const newWidth = Math.max(minWidth, Math.min(maxWidth, startWidthRef.current + delta));
-      onWidthChange(newWidth);
-    },
-    [minWidth, maxWidth, onWidthChange, orientation]
-  );
-
-  const handleMouseUp = useCallback(() => {
-    if (!isDraggingRef.current) return;
-    isDraggingRef.current = false;
-    document.body.style.cursor = '';
-    document.body.style.userSelect = '';
-    onDragEnd?.(width);
-  }, [onDragEnd, width]);
-
-  // Use separate ref for Y start position
-  const startYRef = useRef(0);
-  // Fix: update handleMouseDown to capture both
-  // Actually let's just fix by using two separate callbacks
-
-  useEffect(() => {
-    const onMove = (e: MouseEvent) => handleMouseMove(e);
-    const onUp = () => handleMouseUp();
-    if (isDraggingRef.current) {
-      window.addEventListener('mousemove', onMove);
-      window.addEventListener('mouseup', onUp);
-    }
-    return () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-  }, [handleMouseMove, handleMouseUp]);
-
-  const railStyle: React.CSSProperties = {
-    width: orientation === 'vertical' ? 8 : '100%',
-    height: orientation === 'horizontal' ? 8 : '100%',
-    cursor: orientation === 'vertical' ? 'col-resize' : 'row-resize',
-    backgroundColor: variant === 'chevron' ? 'transparent' : 'var(--color-outline-variant)',
-    position: 'relative',
-    zIndex: 10,
-    flexShrink: 0,
-    userSelect: 'none' as const,
-  };
+  const isVert = orientation === 'vertical';
 
   return (
     <div
-      ref={railRef}
-      onMouseDown={handleMouseDown}
-      style={railStyle}
       role="separator"
       aria-orientation={orientation}
-      aria-valuemin={minWidth}
-      aria-valuemax={maxWidth}
-      aria-valuenow={width}
+      aria-valuemin={minBound}
+      aria-valuemax={maxBound}
+      aria-valuenow={currentSize}
       tabIndex={0}
-      className={variant === 'chevron' ? 'panel-resize-rail-chevron' : ''}
+      onPointerDown={handlePointerDown}
+      title={isVert ? 'Drag to resize panel' : 'Drag to resize height'}
+      className={`group relative z-10 shrink-0 select-none bg-outline-variant/60 transition-colors hover:bg-primary/60 active:bg-primary ${
+        isVert ? 'h-full w-[5px] cursor-col-resize' : 'h-[5px] w-full cursor-row-resize'
+      } ${className}`}
     >
       {variant === 'chevron' && (
         <div
-          style={{
-            position: 'absolute',
-            top: '50%',
-            left: '50%',
-            transform: orientation === 'vertical' ? 'translate(-50%, -50%)' : 'translate(-50%, -50%) rotate(90deg)',
-            width: 20,
-            height: 20,
-            background: 'var(--color-surface-container-highest)',
-            border: '1px solid var(--color-outline-variant)',
-            borderRadius: 4,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'var(--color-on-surface-variant)',
-            fontSize: 10,
-            pointerEvents: 'none',
-          }}
+          className={`pointer-events-none absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-xs border border-outline-variant bg-surface-container-highest text-on-surface-variant group-hover:border-primary group-hover:text-primary ${
+            isVert ? 'h-7 w-[9px]' : 'h-[9px] w-7'
+          }`}
         >
-          {orientation === 'vertical' ? '◀▶' : '▲▼'}
+          <span className="text-[7px] leading-none">{isVert ? '⋮' : '⋯'}</span>
         </div>
       )}
     </div>
