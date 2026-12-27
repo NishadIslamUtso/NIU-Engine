@@ -47,9 +47,9 @@ run_*.bat
 run_*.ps1
 
 # Frontend build
-FRONTEND/**/dist/
-FRONTEND/**/node_modules/
-FRONTEND/**/.aistudio/
+frontend/**/dist/
+frontend/**/node_modules/
+frontend/**/.aistudio/
 
 # Temporary
 scratch/

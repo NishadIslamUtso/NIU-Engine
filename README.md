@@ -33,10 +33,10 @@ sophisticated level. It is production-ready for simulation-style games
   command language (`help` via `EDITOR_HELP`), save v4 with in-place migration.
 - `crates\waken-chrono|waken-dem|waken-fsi|waken-chem` — solver bridges
   **(Chrono rigid/DEM, SPH fluids, Cantera/Reaktoro chemistry). `waken-chem` is wired into the core tick — `tick_chemistry()` calls Cantera/Reaktoro FFI on cells with water or heat each tick.**
-- `niu-shell\` — Electron shell: supervises niu-core over stdio (FIFO-matched
+- `shell\` — Electron shell: supervises niu-core over stdio (FIFO-matched
   calls, native save/open dialogs, 2-minute autosave to userData), exposes
   `window.niu = {call, saveScene, loadScenePath}` via preload.
-- `FRONTEND\` — the React editor (renderer only; all simulation in Rust).
+- `frontend\` — the React editor (renderer only; all simulation in Rust).
 - `plugins\` — plugins (`<name>\plugin.json`): data-macro, WASM (sandboxed),
   and native (full-trust) command packs. Ships `example-terrace-pack`
   (macros), `example-wasm`, and `example-native`. See `plugins\README.md`.
@@ -55,11 +55,11 @@ sophisticated level. It is production-ready for simulation-style games
 cargo build --manifest-path crates\niu-core\Cargo.toml --target x86_64-pc-windows-msvc
 
 # 2. Frontend (build once; rebuild after frontend changes)
-Set-Location FRONTEND\untitled-dec-13-2026-7-12-42-pm
+Set-Location frontend\untitled-dec-13-2026-7-12-42-pm
 npm install; npm run build
 
 # 3. Shell
-Set-Location ..\..\niu-shell
+Set-Location ..\..\shell
 npm install; npm run build:main; npm start
 ```
 

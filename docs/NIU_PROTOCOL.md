@@ -4,7 +4,7 @@ The Electron shell supervises `niu-core.exe` as a child process and talks to it
 over **stdio JSON-lines**: UTF-8, one JSON object per line, exactly one response
 per request, responses in strict request order (FIFO). No HTTP server, no port.
 Core logs go to stderr only; stdout carries protocol frames exclusively.
-Mirrors: `FRONTEND/.../src/bridge/protocol.ts` (renderer types),
+Mirrors: `frontend/.../src/bridge/protocol.ts` (renderer types),
 `engine-bin/src/main.rs` (Request/Response enums — source of truth).
 
 ## Versions
@@ -178,13 +178,13 @@ are persisted in appended save-row fields). Full text: `EDITOR_HELP` in
 1. Core: `cargo build --manifest-path engine-bin/Cargo.toml`
    (on this host, MinGW-w64 must be on PATH for the C++ solver crates:
    `$env:PATH = "C:\mingw64\bin;" + $env:PATH` in PowerShell).
-2. Frontend: in `FRONTEND/untitled-dec-13-2026-7-12-42-pm/` —
+2. Frontend: in `frontend/untitled-dec-13-2026-7-12-42-pm/` —
    `npm install`, `npm run build` (Electron-ready `dist/`).
-3. Shell: in `niu-shell/` — `npm install`, `npm run build:main`, `npm start`
-   (loads the built frontend from `../FRONTEND/untitled-dec-13-2026-7-12-42-pm/dist`;
+3. Shell: in `shell/` — `npm install`, `npm run build:main`, `npm start`
+   (loads the built frontend from `../frontend/untitled-dec-13-2026-7-12-42-pm/dist`;
    packaged builds load `resources/frontend`). Other override: `NIU_CORE_PATH`.
 4. Packaged: electron-builder extraResources ships `niu-core.exe` +
-   the FRONTEND `dist/` (see `niu-shell/package.json`).
+   the frontend `dist/` (see `niu-shell/package.json`).
 
 There is no dev-server mode in the shipped app: the shell always loads the
 built frontend (`--dev` / `NIU_DEV_URL` / Vite on 127.0.0.1:3000 were removed
