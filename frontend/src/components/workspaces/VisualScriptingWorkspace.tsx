@@ -8,6 +8,7 @@ import { useNiuEngine } from '../../state/useNiuEngine';
 import { VisualScriptGraph, VisualScriptNode, VisualScriptEdge, VisualScriptVariable, VisualScriptNodeDefinition } from '../../utils/visualScripting';
 import { VISUAL_SCRIPT_STDLIB, getNodeDefinition, createNodeFromDefinition, validateGraph } from '../../utils/visualScriptingStdlib';
 import { createExecutor, VisualScriptExecutor } from '../../utils/visualScriptingExecutor';
+import { SubLabNav } from './SubLabNav';
 
 interface VisualScriptingWorkspaceProps {
   onClose?: () => void;
@@ -303,12 +304,13 @@ export const VisualScriptingWorkspace: React.FC<VisualScriptingWorkspaceProps> =
   ));
 
   return (
-    <div className="flex h-full flex-col bg-surface-container-low">
+    <div className="flex h-full w-full min-w-0 flex-1 flex-col bg-surface-container-low">
+      <SubLabNav />
       {/* Toolbar */}
-      <div className="flex h-8 shrink-0 items-center justify-between border-b border-outline-variant bg-surface-container px-gutter-sm">
+      <div className="flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-x-gutter-sm gap-y-1 border-b border-outline-variant bg-surface-container px-gutter-sm py-1">
         <div className="flex items-center gap-gutter-sm">
-          <span className="font-title text-title-sm text-on-surface">{graph.name}</span>
-          <span className="font-mono text-mono-xs text-on-surface-variant">{graph.nodes.length} nodes, {graph.edges.length} edges</span>
+          <span className="font-title text-title-sm text-on-surface whitespace-nowrap">{graph.name}</span>
+          <span className="font-mono text-[11px] text-on-surface-variant whitespace-nowrap">{graph.nodes.length} nodes, {graph.edges.length} edges</span>
         </div>
         <div className="flex items-center gap-gutter-xs">
           <button onClick={validateGraphState} className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Validate</button>

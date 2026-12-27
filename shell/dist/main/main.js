@@ -39,6 +39,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const electron_1 = require("electron");
 const child_process_1 = require("child_process");
 const crypto_1 = require("crypto");
+const crypto = __importStar(require("crypto"));
 const path_1 = __importDefault(require("path"));
 const fs = __importStar(require("fs"));
 const readline_1 = __importDefault(require("readline"));
@@ -76,6 +77,8 @@ class EngineHost {
         // target/<triple>/release once the core is built on that host.
         const root = path_1.default.join(__dirname, '..', '..', '..');
         const candidates = [
+            // Staged by `npm run stage:core` together with its Chrono/MSVC DLLs.
+            path_1.default.join(__dirname, '..', '..', 'resources', 'core', coreName),
             path_1.default.join(root, 'target', 'x86_64-pc-windows-msvc', 'release', coreName),
             path_1.default.join(root, 'target', 'release', coreName),
             path_1.default.join(root, 'target', 'debug', coreName),
@@ -95,7 +98,19 @@ class EngineHost {
             coreArgs.push(`--net-connect=${NET_CLIENT}`);
         else if (NET_HOST)
             coreArgs.push(`--net-host=${NET_HOST}`);
-        this.proc = (0, child_process_1.spawn)(exe, coreArgs, { stdio: ['pipe', 'pipe', 'pipe'] });
+        this.proc = (0, child_process_1.spawn)(exe, coreArgs, { stdio: ['pipe', 'pipe', 'pipe'], cwd: path_1.default.dirname(exe) });
+        console.log(`[niu] core: ${exe}`);
+        // Missing/unlaunchable core must not crash the shell (unhandled 'error'
+        // on a ChildProcess kills the main process before the window shows).
+        this.proc.on('error', (err) => {
+            console.error(`[niu] failed to start core (${exe}): ${err.message}`);
+            const resp = { type: 'error', message: `niu-core failed to start: ${err.message}` };
+            for (const r of this.pending.splice(0))
+                r(resp);
+            this.proc = null;
+            this.rl = null;
+        });
+        this.proc.stdin?.on('error', () => { });
         this.proc.stderr?.on('data', (d) => process.stderr.write(`[niu-core] ${d.toString()}`));
         this.rl = readline_1.default.createInterface({ input: this.proc.stdout });
         this.rl.on('line', (line) => {
@@ -152,6 +167,10 @@ class EngineHost {
             return { type: 'load_scene', success: false, path: null, entities: null, error: 'cancelled' };
         }
         return this.call({ type: 'load_scene', path: res.filePaths[0] });
+    }
+    // S4: Load a specific scene path without dialog (used for autosave recovery)
+    async loadSceneAt(filePath) {
+        return this.call({ type: 'load_scene', path: filePath });
     }
     // Play-mode snapshot (Unity-style): taken on first Play, restored on
     // Stop so play-session edits never leak into the edited scene.
@@ -276,11 +295,14 @@ function assetsRoot() {
 const gotLock = electron_1.app.requestSingleInstanceLock();
 if (!gotLock)
     electron_1.app.quit();
-// Disable GPU acceleration entirely — forces CPU rendering, works on any GPU/driver
-electron_1.app.disableHardwareAcceleration();
-electron_1.app.commandLine.appendSwitch('disable-gpu');
-electron_1.app.commandLine.appendSwitch('disable-software-rasterizer');
-electron_1.app.commandLine.appendSwitch('disable-features', 'VizDisplayCompositor,UseChromeOsDirectCompositor,SharedImage,CanvasOopRasterization');
+// GPU: keep hardware acceleration ON by default — the 3D viewport needs WebGL.
+// (Disabling the GPU *and* the software rasterizer leaves Chromium with no way
+// to draw WebGL/compositor output, which is what produced blank windows.)
+// Escape hatch for broken drivers: NIU_DISABLE_GPU=1 (or --disable-gpu) falls
+// back to CPU rendering; WebGL then runs on SwiftShader (slow but visible).
+if (process.env.NIU_DISABLE_GPU === '1' || process.argv.includes('--disable-gpu')) {
+    electron_1.app.disableHardwareAcceleration();
+}
 electron_1.app.on('second-instance', () => {
     const win = electron_1.BrowserWindow.getAllWindows()[0];
     if (win) {
@@ -300,30 +322,26 @@ function createWindow() {
         // fullscreen: true,
         title: PLAYER_MODE ? 'NIU Player' : 'NIU Engine',
         backgroundColor: '#0F141A',
-        show: true,  // Ensure window is visible immediately
+        show: true,
         webPreferences: {
-          preload: path_1.default.join(__dirname, 'preload.js'),
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: false,
+            preload: path_1.default.join(__dirname, 'preload.js'),
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: false,
         },
     });
-    // Capture renderer crashes so we can see why screens go blank
-    win.webContents.on('crashed', (event, killed) => {
-        console.error('[RENDERER CRASHED]', killed);
+    // Forward renderer console + crashes to the terminal so a blank window is
+    // never silent (run `npm start` from a terminal to see these).
+    win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
+        if (level >= 2)
+            console.log(`[renderer] ${message} (${path_1.default.basename(sourceId || '')}:${line})`);
     });
-    win.webContents.on('unresponsive', () => {
-        console.error('[RENDERER UNRESPONSIVE]');
+    win.webContents.on('render-process-gone', (_e, details) => {
+        console.error(`[renderer] process gone: ${details.reason} (exit ${details.exitCode})`);
     });
-    win.webContents.on('did-fail-load', (event, errorCode, errorDescription) => {
-        console.error('[RENDERER LOAD FAILED]', errorCode, errorDescription);
+    win.webContents.on('did-fail-load', (_e, code, desc, url) => {
+        console.error(`[renderer] failed to load ${url}: ${desc} (${code})`);
     });
-    win.webContents.on('console-message', (event, level, message, line, sourceId) => {
-        if (level >= 1)
-            console.error('[RENDERER ' + level + '] ' + message + ' (' + sourceId + ':' + line + ')');
-    });
-    if (PLAYER_MODE)
-        win.setMenuBarVisibility(false);
     const pushMaximized = () => {
         for (const w of electron_1.BrowserWindow.getAllWindows()) {
             if (!w.webContents.isDestroyed())
@@ -388,6 +406,10 @@ electron_1.app.whenReady().then(() => {
     electron_1.ipcMain.handle('niu:winIsMaximized', (e) => electron_1.BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false);
     electron_1.ipcMain.handle('niu:saveScene', () => PLAYER_MODE ? Promise.resolve({ type: 'save_scene', success: false, error: 'player mode: editing disabled' }) : core.saveScene());
     electron_1.ipcMain.handle('niu:loadScenePath', () => PLAYER_MODE ? Promise.resolve({ type: 'load_scene', success: false, error: 'player mode: editing disabled' }) : core.loadScenePath());
+    // S4: Recover autosave — load the last autosave without a dialog
+    electron_1.ipcMain.handle('niu:recoverAutosave', () => PLAYER_MODE
+        ? Promise.resolve({ type: 'load_scene', success: false, error: 'player mode: editing disabled' })
+        : core.loadSceneAt(path_1.default.join(electron_1.app.getPath('userData'), 'niu-autosave.json')));
     electron_1.ipcMain.handle('niu:playSnapshotSave', () => core.savePlaySnapshot());
     electron_1.ipcMain.handle('niu:playSnapshotLoad', () => core.loadPlaySnapshot());
     electron_1.ipcMain.handle('niu:exportProject', (_e, meta) => core.exportProject(meta));
@@ -434,9 +456,21 @@ electron_1.app.whenReady().then(() => {
         }
         catch { /* index is best-effort; assets still list from disk */ }
     };
-    const upsertIndex = (name, size) => {
+    const contentHashOf = (filePath) => {
+        try {
+            const buf = fs.readFileSync(filePath);
+            const hash = crypto.createHash('sha256').update(buf).digest('hex');
+            return hash;
+        }
+        catch {
+            return '';
+        }
+    };
+    const upsertIndex = (name, filePath, size) => {
         const list = readIndex();
-        const existing = list.find((e) => e.name === name);
+        const contentHash = contentHashOf(filePath);
+        // D6: Use content hash (SHA256) as GUID; name is display-only
+        const existing = list.find((e) => e.contentHash === contentHash);
         if (existing) {
             existing.size = size;
             existing.importedAt = new Date().toISOString();
@@ -444,8 +478,9 @@ electron_1.app.whenReady().then(() => {
             return existing;
         }
         const entry = {
-            guid: (0, crypto_1.randomUUID)(),
+            guid: contentHash || (0, crypto_1.randomUUID)(),
             name,
+            contentHash,
             size,
             importedAt: new Date().toISOString(),
             scale: 1,
@@ -522,7 +557,7 @@ electron_1.app.whenReady().then(() => {
             fs.mkdirSync(dir, { recursive: true });
             const dest = path_1.default.join(dir, base);
             fs.writeFileSync(dest, Buffer.from(bytes));
-            const entry = upsertIndex(base, bytes.byteLength);
+            const entry = upsertIndex(base, dest, bytes.byteLength);
             return { ok: true, path: dest, name: base, guid: entry.guid };
         }
         catch (err) {
@@ -576,7 +611,7 @@ electron_1.app.whenReady().then(() => {
             let entry = list.find((e) => e.name === base);
             if (!entry) {
                 const p = path_1.default.join(assetsRoot(), base);
-                entry = upsertIndex(base, fs.existsSync(p) ? fs.statSync(p).size : 0);
+                entry = upsertIndex(base, p, fs.existsSync(p) ? fs.statSync(p).size : 0);
             }
             if (typeof s.scale === 'number' && Number.isFinite(s.scale))
                 entry.scale = Math.min(100, Math.max(0.01, s.scale));
@@ -631,12 +666,6 @@ electron_1.app.whenReady().then(() => {
         }
     });
     createWindow();
-    const win = electron_1.BrowserWindow.getAllWindows()[0];
-    if (win) {
-        win.show();
-        win.focus();
-        if (win.isMinimized()) win.restore();
-    }
     // Autosave: every 2 minutes, snapshot via the core to userData (previous
     // autosave kept as .bak). Recovery is explicit (Open dialog on the
     // autosave file) — never a silent load on startup.

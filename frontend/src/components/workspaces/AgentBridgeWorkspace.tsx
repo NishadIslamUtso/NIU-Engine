@@ -67,7 +67,7 @@ export const AgentBridgeWorkspace: React.FC = () => {
 
         <div className="flex items-center gap-gutter-xs shrink-0">
           <span className="hidden lg:inline font-mono text-mono-sm text-on-surface-variant mr-gutter-xs">
-            Hash: <strong className="text-on-surface">{deterministicHash()}</strong>
+            Hash: <strong className="text-on-surface">{deterministicHash}</strong>
           </span>
           <button
             type="button"

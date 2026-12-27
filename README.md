@@ -27,16 +27,16 @@ sophisticated level. It is production-ready for simulation-style games
 
 ## Architecture
 
-- `crates\niu-core\` — engine binary. Owns the world on a simulation thread;
+- `engine-bin\` — engine binary (`niu-core`). Owns the world on a simulation thread;
   speaks **stdio JSON-lines** (protocol v1) to the shell. No HTTP, no ports.
-- `crates\waken-core\` — simulation core: world state, tick systems, editor
+- `core\` — simulation core (`waken-core`): world state, tick systems, editor
   command language (`help` via `EDITOR_HELP`), save v4 with in-place migration.
-- `crates\waken-chrono|waken-dem|waken-fsi|waken-chem` — solver bridges
-  **(Chrono rigid/DEM, SPH fluids, Cantera/Reaktoro chemistry). `waken-chem` is wired into the core tick — `tick_chemistry()` calls Cantera/Reaktoro FFI on cells with water or heat each tick.**
-- `shell\` — Electron shell: supervises niu-core over stdio (FIFO-matched
+- `solvers\chrono|dem|fsi|chem\` — solver bridges
+  **(Chrono rigid/DEM, SPH fluids, Cantera/Reaktoro chemistry). Note: `waken-chem` FFI in `core/src/lib.rs` is currently gated behind `#[cfg(feature = "chem")]` (inactive in default builds; `core/Cargo.toml` does not yet declare a `chem` feature).**
+- `shell\` — Electron shell (**Electron 32**): supervises niu-core over stdio (FIFO-matched
   calls, native save/open dialogs, 2-minute autosave to userData), exposes
-  `window.niu = {call, saveScene, loadScenePath}` via preload.
-- `frontend\` — the React editor (renderer only; all simulation in Rust).
+  `window.niu` (`call`, `saveScene`, `loadScenePath`, `recoverAutosave`, window controls, asset/plugin IPC) via preload.
+- `frontend\` — the React editor (renderer only; all simulation in Rust). Design system: `docs\DESIGN.md` (Stitch UI v2).
 - `plugins\` — plugins (`<name>\plugin.json`): data-macro, WASM (sandboxed),
   and native (full-trust) command packs. Ships `example-terrace-pack`
   (macros), `example-wasm`, and `example-native`. See `plugins\README.md`.
@@ -45,30 +45,31 @@ sophisticated level. It is production-ready for simulation-style games
   are signed via `tools\sign_release.ps1`.
 - `data\` — scenarios, materials, species, recipes, patterns, asset registry.
 - `tools\` — workshop/bridge runners, build/test wrappers, diagnostics.
-- `godot\`, `crates\waken-godot\` — legacy Godot viewer/editor path (reference;
+- `godot-viewer\` — legacy Godot viewer/editor path (reference;
   the Electron shell is the product editor).
 
 ## Run the editor
 
 ```powershell
 # 1. Rust core (MSVC target for Reaktoro/Cantera DLLs)
-cargo build --manifest-path crates\niu-core\Cargo.toml --target x86_64-pc-windows-msvc
+cargo build --manifest-path engine-bin\Cargo.toml --target x86_64-pc-windows-msvc
 
 # 2. Frontend (build once; rebuild after frontend changes)
 Set-Location frontend
 npm install; npm run build
 
 # 3. Shell
-Set-Location ..\..\shell
+Set-Location ..\shell
 npm install; npm run build:main; npm start
 ```
+
+Software-rendering fallback (broken GPU drivers): set `NIU_DISABLE_GPU=1` before `npm start` (or pass `--disable-gpu`).
 
 Multiplayer (in-core TCP, host world is authoritative, trusted LAN only):
 set `NIU_NET_HOST=<port>` on the host instance and
 `NIU_NET_CLIENT=<host-ip>:<port>` on the others, then launch normally.
 Playable exports inherit the same variables (see exported README.txt).
-The clean handoff copy with the repaired layout/build lives at
-`C:\hermes\niu-clean-repo` (frontend at `frontend\` there).
+GitHub repository: https://github.com/NishadIslamUtso/NIU-Engine
 
 Legacy note: the Vite dev loop (`npm run dev` + `NIU_DEV_URL`) was removed
 with the one-app consolidation (2026-12-15) — the shell always loads the
@@ -91,8 +92,8 @@ on a named low-end target machine; never quote them as measurements.
 ## Tests
 
 ```powershell
-cargo test --manifest-path crates\niu-core\Cargo.toml --target x86_64-pc-windows-msvc     # protocol + plugins + multiplayer host/client (5 tests)
-cargo test --manifest-path crates\waken-core\Cargo.toml --target x86_64-pc-windows-msvc   # core suite (116 tests)
+cargo test --manifest-path engine-bin\Cargo.toml --target x86_64-pc-windows-msvc     # protocol + plugins + multiplayer host/client (5 tests)
+cargo test --manifest-path core\Cargo.toml --target x86_64-pc-windows-msvc           # core suite (116 tests)
 ```
 
 ## Licence

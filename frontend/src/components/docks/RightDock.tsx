@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CHUNK_SIZE_M } from '../../data/initialWorld';
-import { useNiuEngine, computeEntityExposure } from '../../state/useNiuEngine';
+import { CHUNK_SIZE_M, computeEntityExposure } from '../../data/initialWorld';
+import { useNiuEngine } from '../../state/useNiuEngine';
 import { PlacementMode } from '../../types/niu';
 
 type RightTab = 'inspector' | 'node' | 'history' | 'niu';

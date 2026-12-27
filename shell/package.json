@@ -18,7 +18,7 @@
     "stage:core": "node scripts/stage-core.mjs",
     "start": "electron .",
     "rust:build": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ../tools/build_release_core.ps1",
-    "rust:build:debug": "cargo build --manifest-path ../crates/niu-core/Cargo.toml"
+    "rust:build:debug": "cargo build --manifest-path ../engine-bin/Cargo.toml"
   },
   "dependencies": {
     "@types/three": "^0.160.0",

@@ -33,7 +33,134 @@ export interface MaterialSpec {
   description: string;
 }
 
-// DEFAULT_MATERIAL_SPECS removed — authoritative materials come from Rust core via `scene` response
+export const DEFAULT_MATERIAL_SPECS: MaterialSpec[] = [
+  {
+    id: 'WoodPlanks',
+    name: 'WoodPlanks',
+    color: '#9C734B',
+    roughness: 0.78,
+    metalness: 0.04,
+    baseToughnessMpa: 44.0,
+    densityKgM3: 640,
+    saltSensitivity: 0.7,
+    uvSensitivity: 0.85,
+    bioReceptivity: 0.9,
+    category: 'materials',
+    description: 'Kiln-dried coastal timber planking subject to wet-dry checking and moss colonization.',
+  },
+  {
+    id: 'PineWood',
+    name: 'PineWood',
+    color: '#7E5A3A',
+    roughness: 0.82,
+    metalness: 0.02,
+    baseToughnessMpa: 41.0,
+    densityKgM3: 540,
+    saltSensitivity: 0.65,
+    uvSensitivity: 0.8,
+    bioReceptivity: 0.85,
+    category: 'materials',
+    description: 'Resinous coastal pine heartwood with moderate marine decay resistance.',
+  },
+  {
+    id: 'Sand',
+    name: 'Sand',
+    color: '#CBB88D',
+    roughness: 0.94,
+    metalness: 0.0,
+    baseToughnessMpa: 4.5,
+    densityKgM3: 1620,
+    saltSensitivity: 0.1,
+    uvSensitivity: 0.05,
+    bioReceptivity: 0.15,
+    category: 'materials',
+    description: 'Silica-carbonate shoreline sand grain bed modeled for DEM shear & moisture absorption.',
+  },
+  {
+    id: 'Stone',
+    name: 'Stone',
+    color: '#6E747E',
+    roughness: 0.88,
+    metalness: 0.05,
+    baseToughnessMpa: 92.0,
+    densityKgM3: 2650,
+    saltSensitivity: 0.18,
+    uvSensitivity: 0.08,
+    bioReceptivity: 0.52,
+    category: 'materials',
+    description: 'Basalt & coastal granite masonry resistant to UV and slow saline pitting.',
+  },
+  {
+    id: 'Clay',
+    name: 'Clay',
+    color: '#A96B4F',
+    roughness: 0.86,
+    metalness: 0.02,
+    baseToughnessMpa: 18.0,
+    densityKgM3: 1850,
+    saltSensitivity: 0.45,
+    uvSensitivity: 0.3,
+    bioReceptivity: 0.6,
+    category: 'materials',
+    description: 'Cohesive coastal clay soil bed with high water retention.',
+  },
+  {
+    id: 'Topsoil',
+    name: 'Topsoil',
+    color: '#516B43',
+    roughness: 0.95,
+    metalness: 0.0,
+    baseToughnessMpa: 9.0,
+    densityKgM3: 1320,
+    saltSensitivity: 0.35,
+    uvSensitivity: 0.15,
+    bioReceptivity: 0.98,
+    category: 'materials',
+    description: 'Organic coastal loam supporting flora germination and DEB microbial activity.',
+  },
+  {
+    id: 'CoastalMoss',
+    name: 'CoastalMoss',
+    color: '#4E7D44',
+    roughness: 0.96,
+    metalness: 0.0,
+    baseToughnessMpa: 6.5,
+    densityKgM3: 480,
+    saltSensitivity: 0.4,
+    uvSensitivity: 0.5,
+    bioReceptivity: 1.0,
+    category: 'organisms',
+    description: 'Halotolerant bryophyte mat colonizing shaded, humid timber and stone.',
+  },
+  {
+    id: 'CopperBronze',
+    name: 'CopperBronze',
+    color: '#B57B4C',
+    roughness: 0.38,
+    metalness: 0.86,
+    baseToughnessMpa: 210.0,
+    densityKgM3: 8800,
+    saltSensitivity: 0.55,
+    uvSensitivity: 0.05,
+    bioReceptivity: 0.08,
+    category: 'materials',
+    description: 'Marine-grade bronze alloy developing verdigris patina under saline mist.',
+  },
+  {
+    id: 'GalvanizedSteel',
+    name: 'GalvanizedSteel',
+    color: '#8D99A6',
+    roughness: 0.34,
+    metalness: 0.88,
+    baseToughnessMpa: 365.0,
+    densityKgM3: 7850,
+    saltSensitivity: 0.32,
+    uvSensitivity: 0.02,
+    bioReceptivity: 0.04,
+    category: 'materials',
+    description: 'Zinc-coated structural iron hoops and fasteners with electrochemical pitting model.',
+  },
+];
 
 export function getCoastalHeight(x: number, z: number): number {
   const dist = Math.hypot(x * 0.9, z * 0.95);
@@ -408,6 +535,64 @@ export function buildPaletteFromSchemas(
 
 // INITIAL_AGENT_PROPOSALS removed — authoritative proposals come from Rust core via `scene` response
 
-// computeEntityExposure removed — authoritative aging fields come from Rust core via `scene` response (toughness, strength, integrity, moss, fungi, etc.)
+export function computeEntityExposure(
+  entity: EntityNode,
+  materialSpecs: MaterialSpec[] = DEFAULT_MATERIAL_SPECS
+): {
+  toughnessMpa: number;
+  conditionPct: number;
+  causes: Array<{ label: string; effect: string; severity: 'info' | 'warn' | 'good' }>;
+} {
+  const spec =
+    materialSpecs.find((m) => m.id === entity.material) ?? DEFAULT_MATERIAL_SPECS[0];
+  const years = Math.max(0, entity.years);
+  const saltFactor = entity.saltMolKg * 2.2 * spec.saltSensitivity;
+  const uvFactor = entity.sunUv * 1.4 * spec.uvSensitivity;
+  const hydrationStress = Math.abs(entity.hydration - 0.35) * 0.9;
+  const bioPercent = entity.colonization ? entity.colonization.percent : 0;
+  const bioPenalty = (bioPercent / 100) * 0.16 * spec.bioReceptivity;
+
+  const decayRatio = Math.min(
+    0.72,
+    (years / 22) * (0.18 + saltFactor * 0.16 + uvFactor * 0.14 + hydrationStress * 0.1) +
+      bioPenalty
+  );
+  const toughnessMpa = Number(
+    Math.max(1.2, spec.baseToughnessMpa * (1 - decayRatio)).toFixed(1)
+  );
+  const conditionPct = Math.round(Math.max(15, Math.min(100, (1 - decayRatio * 1.15) * 100)));
+
+  const causes: Array<{ label: string; effect: string; severity: 'info' | 'warn' | 'good' }> = [
+    {
+      label: `Saline spray (${entity.saltMolKg.toFixed(2)} mol/kg)`,
+      effect:
+        spec.saltSensitivity > 0.35
+          ? `-${(saltFactor * years * 0.65).toFixed(1)}% surface fiber`
+          : 'Minimal mineral pitting',
+      severity: spec.saltSensitivity > 0.45 && entity.saltMolKg > 0.35 ? 'warn' : 'info',
+    },
+    {
+      label: `Sun/UV (${entity.sunUv.toFixed(2)}) + Wet-Dry (${entity.hydration.toFixed(2)})`,
+      effect:
+        uvFactor > 0.5
+          ? `Micro-checking ${(uvFactor * 4.2).toFixed(1)}%/yr`
+          : 'Photodegradation nominal',
+      severity: uvFactor > 0.65 ? 'warn' : 'info',
+    },
+    {
+      label: entity.colonization
+        ? `Biological colonization (${entity.colonization.organism})`
+        : 'Biological colonization',
+      effect: entity.colonization
+        ? `${entity.colonization.percent.toFixed(0)}% surface · +${(
+            entity.colonization.percent * 0.08
+          ).toFixed(1)}% moisture hold`
+        : 'Clean surface (0%)',
+      severity: entity.colonization ? 'good' : 'info',
+    },
+  ];
+
+  return { toughnessMpa, conditionPct, causes };
+}
 
 // buildInitialEntities removed — authoritative entities come from Rust core via `scene` response

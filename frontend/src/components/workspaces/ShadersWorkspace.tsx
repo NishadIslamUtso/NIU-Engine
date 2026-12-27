@@ -720,12 +720,12 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
 
       {/* Center: Toolbar + Node Graph Canvas + Bottom 3D Preview & WGSL Drawer */}
       <main className="bg-surface-container-lowest flex flex-col min-h-0 min-w-0 overflow-hidden flex-1">
-        <div className="h-8 bg-surface-container-low border-b border-outline-variant px-gutter-sm flex items-center justify-between gap-gutter-sm shrink-0 font-mono text-mono-sm">
-          <div className="flex items-center gap-gutter-xs overflow-x-auto no-scrollbar">
+        <div className="min-h-8 py-1 bg-surface-container-low border-b border-outline-variant px-gutter-sm flex flex-wrap items-center justify-between gap-x-gutter-sm gap-y-1 shrink-0 font-mono text-mono-sm">
+          <div className="flex flex-wrap items-center gap-gutter-xs">
             <button
               type="button"
               onClick={compileShaderGraph}
-              className="whitespace-nowrap px-gutter-sm py-0.5 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110"
+              className="shrink-0 whitespace-nowrap px-gutter-sm py-0.5 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110"
             >
               Compile WGSL
             </button>
@@ -733,7 +733,7 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
               type="button"
               onClick={applyToSelected}
               title={selectedEntity ? `Apply compiled material to ${selectedEntity.name}` : 'Select an entity first'}
-              className="whitespace-nowrap px-gutter-xs py-0.5 rounded-xs bg-surface-container border border-outline-variant text-on-surface hover:border-primary"
+              className="shrink-0 whitespace-nowrap px-gutter-xs py-0.5 rounded-xs bg-surface-container border border-outline-variant text-on-surface hover:border-primary"
             >
               Apply Material
             </button>
@@ -741,7 +741,7 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
               type="button"
               onClick={clearSelectedMaterial}
               title="Remove the compiled viewport material from the selected entity"
-              className="whitespace-nowrap px-gutter-xs py-0.5 rounded-xs bg-surface-container border border-outline-variant text-on-surface-variant hover:border-error"
+              className="shrink-0 whitespace-nowrap px-gutter-xs py-0.5 rounded-xs bg-surface-container border border-outline-variant text-on-surface-variant hover:border-error"
             >
               Clear Material
             </button>
@@ -750,7 +750,7 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
               onClick={() =>
                 setShaderGraph((s) => ({ ...s, liveSyncToScene: !s.liveSyncToScene }))
               }
-              className={`whitespace-nowrap px-gutter-xs py-0.5 rounded-xs border font-label text-label-sm ${
+              className={`shrink-0 whitespace-nowrap px-gutter-xs py-0.5 rounded-xs border font-label text-label-sm ${
                 shaderGraph.liveSyncToScene
                   ? 'bg-secondary-container border-primary/50 text-on-secondary-container'
                   : 'bg-surface-container border-outline-variant text-on-surface-variant'
@@ -764,7 +764,7 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
                 navigator.clipboard?.writeText(JSON.stringify(shaderGraph, null, 2)).catch(() => {});
                 notify('Copied Shader Agent JSON', 'success');
               }}
-              className="whitespace-nowrap px-gutter-xs py-0.5 rounded-xs bg-surface-container border border-outline-variant text-primary hover:border-primary"
+              className="shrink-0 whitespace-nowrap px-gutter-xs py-0.5 rounded-xs bg-surface-container border border-outline-variant text-primary hover:border-primary"
             >
               Copy Agent JSON
             </button>

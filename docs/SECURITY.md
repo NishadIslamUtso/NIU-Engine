@@ -75,12 +75,11 @@ present self-signed builds as commercially certified.
 
 - Inventory with licenses: `docs/LICENSES.md` (generated from cargo metadata).
 - Electron/Chromium and three.js are the main supply-chain surface;
-  `niu-shell` pins Electron 28. Update deliberately with a full retest
+  `shell/` pins Electron 32 (`^32.3.3`). Update deliberately with a full retest
   (protocol test + app launch), not automatically.
 
 ## Reporting
 
-Local project: report issues to the repo owner. The only network endpoint
-is the optional multiplayer host listener above (owner-enabled, trusted
-LAN); do not add telemetry without an explicit decision. This project has
-no GitHub remote (local-only); upload only when the owner decides.
+Report issues to the repository owner at https://github.com/NishadIslamUtso/NIU-Engine.
+The only network endpoint is the optional multiplayer host listener above
+(owner-enabled, trusted LAN); do not add telemetry without an explicit decision.

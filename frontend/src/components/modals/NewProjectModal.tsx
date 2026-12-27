@@ -4,9 +4,8 @@ import { NEW_PROJECT_TEMPLATES, NewProjectTemplate } from '../../data/projectTem
 
 export const NewProjectModal: React.FC = () => {
   const { showNewProjectModal, setShowNewProjectModal, createNewProject } = useNiuEngine();
-  if (!showNewProjectModal) return null;
-
   const [selectedTemplate, setSelectedTemplate] = useState<string>('empty');
+  if (!showNewProjectModal) return null;
 
   const template = NEW_PROJECT_TEMPLATES.find(t => t.id === selectedTemplate) || NEW_PROJECT_TEMPLATES[0];
 

@@ -47,6 +47,8 @@ class EngineHost {
     // target/<triple>/release once the core is built on that host.
     const root = path.join(__dirname, '..', '..', '..');
     const candidates = [
+      // Staged by `npm run stage:core` together with its Chrono/MSVC DLLs.
+      path.join(__dirname, '..', '..', 'resources', 'core', coreName),
       path.join(root, 'target', 'x86_64-pc-windows-msvc', 'release', coreName),
       path.join(root, 'target', 'release', coreName),
       path.join(root, 'target', 'debug', coreName),
@@ -62,7 +64,18 @@ class EngineHost {
     const coreArgs: string[] = [];
     if (NET_CLIENT) coreArgs.push(`--net-connect=${NET_CLIENT}`);
     else if (NET_HOST) coreArgs.push(`--net-host=${NET_HOST}`);
-    this.proc = spawn(exe, coreArgs, { stdio: ['pipe', 'pipe', 'pipe'] });
+    this.proc = spawn(exe, coreArgs, { stdio: ['pipe', 'pipe', 'pipe'], cwd: path.dirname(exe) });
+    console.log(`[niu] core: ${exe}`);
+    // Missing/unlaunchable core must not crash the shell (unhandled 'error'
+    // on a ChildProcess kills the main process before the window shows).
+    this.proc.on('error', (err) => {
+      console.error(`[niu] failed to start core (${exe}): ${err.message}`);
+      const resp: CoreResponse = { type: 'error', message: `niu-core failed to start: ${err.message}` };
+      for (const r of this.pending.splice(0)) r(resp);
+      this.proc = null;
+      this.rl = null;
+    });
+    this.proc.stdin?.on('error', () => { /* core exited; exit handler reports */ });
     this.proc.stderr?.on('data', (d: Buffer) => process.stderr.write(`[niu-core] ${d.toString()}`));
     this.rl = readline.createInterface({ input: this.proc.stdout! });
     this.rl.on('line', (line) => {
@@ -254,11 +267,14 @@ function assetsRoot(): string {
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
-// Disable GPU acceleration entirely — forces CPU rendering, works on any GPU/driver
-app.disableHardwareAcceleration();
-app.commandLine.appendSwitch('disable-gpu');
-app.commandLine.appendSwitch('disable-software-rasterizer');
-app.commandLine.appendSwitch('disable-features', 'VizDisplayCompositor,UseChromeOsDirectCompositor,SharedImage,CanvasOopRasterization');
+// GPU: keep hardware acceleration ON by default — the 3D viewport needs WebGL.
+// (Disabling the GPU *and* the software rasterizer leaves Chromium with no way
+// to draw WebGL/compositor output, which is what produced blank windows.)
+// Escape hatch for broken drivers: NIU_DISABLE_GPU=1 (or --disable-gpu) falls
+// back to CPU rendering; WebGL then runs on SwiftShader (slow but visible).
+if (process.env.NIU_DISABLE_GPU === '1' || process.argv.includes('--disable-gpu')) {
+  app.disableHardwareAcceleration();
+}
 app.on('second-instance', () => {
   const win = BrowserWindow.getAllWindows()[0];
   if (win) {
@@ -278,7 +294,7 @@ function createWindow(): BrowserWindow {
     // fullscreen: true,
     title: PLAYER_MODE ? 'NIU Player' : 'NIU Engine',
     backgroundColor: '#0F141A',
-    show: true,  // Ensure window is visible immediately
+    show: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -286,11 +302,17 @@ function createWindow(): BrowserWindow {
       sandbox: false,
     },
   });
-  // Force window visible and focused — Electron windows start hidden on some
-  // Windows GPU/driver combinations. win.show() alone is not always enough.
-  win.show();
-  win.focus();
-  if (win.isMinimized()) win.restore();
+  // Forward renderer console + crashes to the terminal so a blank window is
+  // never silent (run `npm start` from a terminal to see these).
+  win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
+    if (level >= 2) console.log(`[renderer] ${message} (${path.basename(sourceId || '')}:${line})`);
+  });
+  win.webContents.on('render-process-gone', (_e, details) => {
+    console.error(`[renderer] process gone: ${details.reason} (exit ${details.exitCode})`);
+  });
+  win.webContents.on('did-fail-load', (_e, code, desc, url) => {
+    console.error(`[renderer] failed to load ${url}: ${desc} (${code})`);
+  });
   const pushMaximized = () => {
     for (const w of BrowserWindow.getAllWindows()) {
       if (!w.webContents.isDestroyed()) w.webContents.send('niu:winMaximized', w.isMaximized());
@@ -605,8 +627,6 @@ const upsertIndex = (name: string, filePath: string, size: number): AssetIndexEn
     }
   });
   createWindow();
-  const win = BrowserWindow.getAllWindows()[0];
-  if (win) win.show();
   // Autosave: every 2 minutes, snapshot via the core to userData (previous
   // autosave kept as .bak). Recovery is explicit (Open dialog on the
   // autosave file) — never a silent load on startup.

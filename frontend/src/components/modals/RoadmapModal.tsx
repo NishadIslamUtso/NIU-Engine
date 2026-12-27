@@ -21,11 +21,11 @@ export const RoadmapModal: React.FC = () => {
         'Particle, Physics, Animate and Soft-Tissue screens show visual authoring previews (draggable nodes, poke/drop tests, rig playback). These previews are NOT the simulation: real Chrono rigid/DEM/FSI, Cantera/Reaktoro chemistry, and PD-muscle solving run in the Rust core and stream back through the bridge.',
     },
     {
-      phase: 'Native desktop backend (PLAN.md Phase 0+)',
-      status: 'After approval',
-      color: 'text-primary',
+      phase: 'Native desktop backend (Embedded Core)',
+      status: 'Active',
+      color: 'text-success',
       details:
-        'Electron main supervises niu-core over stdio JSON-lines (protocol v1, src/bridge/protocol.ts), owns native save/open dialogs, and streams authoritative scene snapshots. No HTTP ports. See FRONTEND_FIXES.md for the implementation contract.',
+        'Electron main supervises niu-core over stdio JSON-lines (protocol v1, src/bridge/protocol.ts), owns native save/open dialogs, and streams authoritative scene snapshots. No HTTP ports. Note: waken-chem FFI chemistry is currently gated behind an opt-in Cargo feature (inactive in default builds).',
     },
   ];
 
@@ -34,7 +34,7 @@ export const RoadmapModal: React.FC = () => {
       <div className="w-full max-w-xl rounded-xs border border-outline-variant bg-surface-container">
         <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container-low px-gutter-md py-gutter-sm">
           <span className="font-title text-title-sm text-on-surface">
-            NIU Engine â€” Status &amp; PLAN.md Roadmap
+            NIU Engine — Status &amp; PLAN.md Roadmap
           </span>
           <button
             type="button"

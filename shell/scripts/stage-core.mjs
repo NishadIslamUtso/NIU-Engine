@@ -1,5 +1,5 @@
 // Stage the niu-core binary (and Windows Chrono runtime DLLs) for the
-// CURRENT platform into niu-shell/resources/core/, where electron-builder
+// CURRENT platform into shell/resources/core/, where electron-builder
 // picks it up as extraResources. Run before every dist target so the
 // shipped core always matches the host platform being packaged.
 import { existsSync, mkdirSync, copyFileSync, readdirSync } from 'fs';

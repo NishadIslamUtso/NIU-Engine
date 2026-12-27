@@ -38,8 +38,7 @@ rigid-only builds need none of the CUDA/Chrono::DEM binaries.
 
 Adopted open-source assets (2026-12-18): the completion plan adopted
 Kenney CC0 audio packs (5 packs from kenney.nl / opengameart.org) and
-open-source libraries (three-gpu-pathtracer + three-mesh-bvh for the
-ray-tracing track). Rule: every adopted pack or library is listed in
+open-source libraries (`three-mesh-bvh`; `three-gpu-pathtracer` was removed on 2026-12-27 due to incompatibility with `three` 0.187). Rule: every adopted pack or library is listed in
 this file (or `docs/LICENSES.md` for code dependencies) with its source
 URL and licence before it is bundled. Nothing is bundled without a
 recorded licence.

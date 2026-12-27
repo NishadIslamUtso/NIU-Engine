@@ -3,6 +3,7 @@ import { useNiuEngine } from '../../state/useNiuEngine';
 import { PanelResizeRail } from '../ui/PanelResizeRail';
 import { audioManager } from '../../utils/audioManager';
 import { KENNEY_ESSENTIAL_MANIFEST } from '../../data/kenneyAudioManifest';
+import { SubLabNav } from './SubLabNav';
 
 export const AudioWorkspace: React.FC = () => {
   const { notify } = useNiuEngine();
@@ -85,7 +86,9 @@ export const AudioWorkspace: React.FC = () => {
   };
 
   return (
-    <div className="flex h-full w-full min-h-0 bg-surface-dim select-none" style={{ display: 'grid', gridTemplateColumns: `${sidebarWidth}px 1fr` }}>
+    <div className="flex h-full w-full min-h-0 flex-col bg-surface-dim select-none">
+      <SubLabNav />
+      <div className="min-h-0 flex-1 overflow-hidden" style={{ display: 'grid', gridTemplateColumns: `${sidebarWidth}px 5px 1fr` }}>
       {/* Left Sidebar: Sample Library */}
       <aside className="bg-surface-container-low border-r border-outline-variant flex flex-col min-h-0 overflow-hidden">
         <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between">
@@ -270,9 +273,9 @@ export const AudioWorkspace: React.FC = () => {
                       </button>
                     </div>
                   </div>
-                  <div className="flex-1 flex flex-col items-center justify-center gap-gutter-md">
-                    <div className="w-24 h-24 rounded-full border-4 border-current flex items-center justify-center" style={{ borderColor: busColors[bus].split(' ')[0] }}>
-                      <span className="font-mono text-mono-lg tabular-nums">{Math.round(state.volume * 100)}%</span>
+                  <div className="flex-1 flex flex-col items-center justify-center gap-gutter-sm">
+                    <div className={`w-20 h-20 rounded-full border-4 flex items-center justify-center ${busColors[bus]}`}>
+                      <span className="font-mono text-title-sm tabular-nums text-on-surface">{Math.round(state.volume * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -282,24 +285,18 @@ export const AudioWorkspace: React.FC = () => {
                       value={state.volume}
                       onChange={(e) => handleBusVolumeChange(bus, Number(e.target.value))}
                       className="w-full accent-primary"
-                      style={{ transform: 'rotate(-90deg) translateX(-50%)', transformOrigin: 'center' } as React.CSSProperties}
                     />
-                    <div className="flex gap-gutter-sm">
-                      {['music', 'sfx', 'ambience'].map((testBus) => (
-                        <button
-                          key={`test-${bus}-${testBus}`}
-                          type="button"
-                          onClick={() => playTestSound(
-                            testBus === 'music' ? 'kenney_music_peaceful' :
-                            testBus === 'sfx' ? 'kenney_rpg_pop' : 'kenney_music_ambient_forest',
-                            testBus as 'music' | 'sfx' | 'ambience'
-                          )}
-                          className="flex-1 px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-high border border-outline-variant text-on-surface hover:border-primary font-mono text-mono-xs"
-                        >
-                          Test {testBus}
-                        </button>
-                      ))}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => playTestSound(
+                        bus === 'music' ? 'kenney_music_peaceful' :
+                        bus === 'sfx' ? 'kenney_rpg_pop' : 'kenney_music_ambient_forest',
+                        bus
+                      )}
+                      className="w-full px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-high border border-outline-variant text-on-surface hover:border-primary font-mono text-mono-sm"
+                    >
+                      Test {bus}
+                    </button>
                   </div>
                 </section>
               );
@@ -342,6 +339,7 @@ export const AudioWorkspace: React.FC = () => {
           </section>
         </div>
       </main>
+      </div>
     </div>
   );
 };

@@ -1954,7 +1954,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       </div>
 
       {/* Viewport Display & Camera Bar */}
-      <div className="relative flex items-center justify-between gap-gutter-xs border-b border-outline-variant bg-surface-container-low px-gutter-sm py-gutter-2xs">
+      <div className="relative flex flex-wrap items-center justify-between gap-x-gutter-sm gap-y-1 border-b border-outline-variant bg-surface-container-low px-gutter-sm py-gutter-2xs">
         <div className="flex min-w-0 items-center gap-gutter-2xs">
           <span className="mr-gutter-2xs whitespace-nowrap font-label text-label-sm text-on-surface-variant">
             Display
@@ -1999,14 +1999,14 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             )}
           </div>
 
-          <div className="flex min-w-0 items-center gap-gutter-2xs overflow-x-auto no-scrollbar">
+          <div className="flex min-w-0 flex-wrap items-center gap-gutter-2xs">
             <button
               type="button"
               onClick={() => {
                 toggleDisplayFlag('realisticPbr');
                 setViewMode(displayFlags.realisticPbr ? 'lit' : 'realistic');
               }}
-              className={`whitespace-nowrap rounded-xs border px-gutter-xs py-gutter-2xs font-label text-label-sm ${
+              className={`shrink-0 whitespace-nowrap rounded-xs border px-gutter-xs py-gutter-2xs font-label text-label-sm ${
                 displayFlags.realisticPbr || viewMode === 'realistic'
                   ? 'border-primary/60 bg-surface-container-highest text-primary'
                   : 'border-outline-variant bg-surface-container text-on-surface-variant hover:border-primary hover:text-primary'
@@ -2029,7 +2029,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                 key={key}
                 type="button"
                 onClick={() => toggleDisplayFlag(key)}
-                className={`whitespace-nowrap rounded-xs border px-gutter-xs py-gutter-2xs font-label text-label-sm ${
+                className={`shrink-0 whitespace-nowrap rounded-xs border px-gutter-xs py-gutter-2xs font-label text-label-sm ${
                   displayFlags[key]
                     ? 'border-outline-variant bg-surface-container-highest text-on-surface'
                     : 'border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface'
@@ -2041,12 +2041,12 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-gutter-xs">
+        <div className="flex shrink-0 flex-wrap items-center gap-gutter-xs">
           <div className="relative">
             <button
               type="button"
               onClick={() => setShowSunPopover((v) => !v)}
-              className="whitespace-nowrap rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-gutter-2xs font-mono text-mono-sm text-on-surface-variant hover:border-primary hover:text-on-surface"
+              className="shrink-0 whitespace-nowrap rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-gutter-2xs font-mono text-mono-sm text-on-surface-variant hover:border-primary hover:text-on-surface"
             >
               Az {settings.sunAzimuthDeg}° · El {settings.sunElevationDeg}°
             </button>
@@ -2088,33 +2088,29 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             )}
           </div>
 
-          </div>
+          {/* WebGPU Toggle */}
+          {webgpuAvailable && (
+            <button
+              type="button"
+              onClick={() => setUseWebGPU((v) => !v)}
+              title={useWebGPU ? 'Switch to WebGL' : 'Switch to WebGPU'}
+              className={`shrink-0 whitespace-nowrap rounded-xs border px-gutter-xs py-gutter-2xs font-label text-label-sm ${
+                useWebGPU
+                  ? 'bg-primary-container text-on-primary-container border-primary/50'
+                  : 'bg-surface-container-lowest border-outline-variant text-on-surface-variant hover:border-primary'
+              }`}
+            >
+              {useWebGPU ? 'WebGPU' : 'WebGL'}
+            </button>
+          )}
 
-          {/* WebGPU & Path Tracer Controls (Step 8) */}
-          <div className="flex items-center gap-gutter-xs">
-            {webgpuAvailable && (
-              <button
-                type="button"
-                onClick={() => setUseWebGPU((v) => !v)}
-                title={useWebGPU ? 'Switch to WebGL' : 'Switch to WebGPU'}
-                className={`whitespace-nowrap rounded-xs border px-gutter-xs py-gutter-2xs font-label text-label-sm ${
-                  useWebGPU
-                    ? 'bg-primary-container text-on-primary-container border-primary/50'
-                    : 'bg-surface-container-lowest border-outline-variant text-on-surface-variant hover:border-primary'
-                }`}
-              >
-                {useWebGPU ? 'WebGPU' : 'WebGL'}
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center rounded-xs border border-outline-variant bg-surface-container-lowest">
+          <div className="flex shrink-0 items-center rounded-xs border border-outline-variant bg-surface-container-lowest">
             {(['Perspective', 'Top', 'Front', 'Side'] as CameraPreset[]).map((preset) => (
               <button
                 key={preset}
                 type="button"
                 onClick={() => setEffectivePreset(preset)}
-                className={`px-gutter-xs py-gutter-2xs font-label text-label-sm ${
+                className={`shrink-0 whitespace-nowrap px-gutter-xs py-gutter-2xs font-label text-label-sm ${
                   effectivePreset === preset
                     ? 'bg-primary-container text-on-primary-container'
                     : 'text-on-surface-variant hover:text-on-surface'
@@ -2125,12 +2121,12 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             ))}
           </div>
           {!panePreset && (
-            <div className="flex items-center gap-gutter-2xs">
+            <div className="flex shrink-0 items-center gap-gutter-2xs">
               <button
                 type="button"
                 title="Multi-viewport: split the editor into two viewports"
                 onClick={() => setDisplayFlags((f: any) => ({ ...f, splitView: !f.splitView }))}
-                className={`px-gutter-xs py-gutter-2xs rounded-xs border font-label text-label-sm ${
+                className={`shrink-0 whitespace-nowrap px-gutter-xs py-gutter-2xs rounded-xs border font-label text-label-sm ${
                   displayFlags.splitView
                     ? 'bg-secondary-container border-primary/50 text-on-secondary-container'
                     : 'bg-surface-container-lowest border-outline-variant text-on-surface-variant hover:text-on-surface'
@@ -2142,7 +2138,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                 type="button"
                 title="Post-processing bloom (Perspective panes; off = low-end safe)"
                 onClick={() => setDisplayFlags((f: any) => ({ ...f, postBloom: !f.postBloom }))}
-                className={`px-gutter-xs py-gutter-2xs rounded-xs border font-label text-label-sm ${
+                className={`shrink-0 whitespace-nowrap px-gutter-xs py-gutter-2xs rounded-xs border font-label text-label-sm ${
                   displayFlags.postBloom
                     ? 'bg-secondary-container border-primary/50 text-on-secondary-container'
                     : 'bg-surface-container-lowest border-outline-variant text-on-surface-variant hover:text-on-surface'
@@ -2162,7 +2158,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                       return { ...f, secondView: next };
                     })
                   }
-                  className="px-gutter-xs py-gutter-2xs rounded-xs border border-outline-variant bg-surface-container-lowest font-label text-label-sm text-on-surface-variant hover:text-on-surface"
+                  className="shrink-0 whitespace-nowrap px-gutter-xs py-gutter-2xs rounded-xs border border-outline-variant bg-surface-container-lowest font-label text-label-sm text-on-surface-variant hover:text-on-surface"
                 >
                   Pane 2: {(displayFlags.secondView ?? '2dTop') === '2dTop' ? '2D Top' : (displayFlags.secondView ?? '').charAt(0).toUpperCase() + (displayFlags.secondView ?? '').slice(1)}
                 </button>
@@ -2170,6 +2166,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             </div>
           )}
         </div>
+      </div>
 
       {/* 3D RENDERED VIEWPORT */}
       <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-surface-container-lowest">

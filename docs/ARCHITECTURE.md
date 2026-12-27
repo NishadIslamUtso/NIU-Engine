@@ -35,13 +35,13 @@ NIU is **not a Godot fork**. The existing Godot work (`godot/`, `godot-viewer`) 
 
 Electron shell → Rust application service → Rust core → simulation modules → solver adapters → replaceable renderer → export/build service.
 
-- `crates\niu-core\` — engine binary. Owns the world on a simulation thread; speaks **stdio JSON-lines** (protocol v1) to the shell. No HTTP, no ports.
-- `crates\waken-core\` — simulation core: world state, tick systems, editor command language (`help` via `EDITOR_HELP`), save v4 with in-place migration.
-- `crates\waken-chrono|waken-dem|waken-fsi|waken-chem\` — solver bridges (Chrono rigid/DEM, SPH fluids, Cantera/Reaktoro chemistry).
-- `niu-shell\` — Electron shell: supervises niu-core over stdio (FIFO-matched calls, native save/open dialogs, 2-minute autosave to userData), exposes `window.niu = {call, saveScene, loadScenePath}` via preload.
-- `FRONTEND\` — the React editor (renderer only; all simulation in Rust).
+- `engine-bin\` — engine binary (`niu-core`). Owns the world on a simulation thread; speaks **stdio JSON-lines** (protocol v1) to the shell. No HTTP, no ports.
+- `core\` — simulation core (`waken-core`): world state, tick systems, editor command language (`help` via `EDITOR_HELP`), save v3/v4 with in-place migration.
+- `solvers\chrono|dem|fsi|chem\` — solver bridges (Chrono rigid/DEM, SPH fluids, Cantera/Reaktoro chemistry; note `waken-chem` FFI is gated behind `#[cfg(feature = "chem")]`).
+- `shell\` — Electron shell (Electron 32): supervises niu-core over stdio (FIFO-matched calls, native save/open dialogs, 2-minute autosave to userData), exposes `window.niu` via preload.
+- `frontend\` — the React editor (renderer only; all simulation in Rust). Design tokens: `docs\DESIGN.md`.
 - `plugins\` — plugins (`<name>\plugin.json`): data-macro, WASM (sandboxed), and native (full-trust) command packs.
-- `godot\`, `crates\waken-godot\` — legacy Godot viewer/editor path (reference; the Electron shell is the product editor).
+- `godot-viewer\` — legacy Godot viewer/editor path (reference; the Electron shell is the product editor).
 - `certs\` — public code-signing certificate; private key stays in the owner store.
 - `data\` — scenarios, materials, species, recipes, patterns, asset registry.
 - `tools\` — workshop/bridge runners, build/test wrappers, diagnostics.

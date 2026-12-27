@@ -369,7 +369,7 @@ export const BottomDock: React.FC<{
                 </div>
               </div>
               <div className="text-success">
-                [bridge] Ready · Scene hash: {deterministicHash()} · Tick {simTick} · Seed:{' '}
+                [bridge] Ready · Scene hash: {deterministicHash} · Tick {simTick} · Seed:{' '}
                 {settings.splitMixSeed} (SplitMix)
               </div>
               {bridgeStatus.lastError && (

@@ -36,7 +36,7 @@ export class ErrorBoundary extends Component<Props, State> {
       if (this.props.fallback) return this.props.fallback;
       return (
         <div
-          className="flex h-screen w-screen flex-col items-center justify-center bg-surface-dim text-on-surface"
+          className="flex h-full min-h-0 w-full flex-col items-center justify-center bg-surface-dim text-on-surface"
           role="alert"
           aria-live="polite"
         >

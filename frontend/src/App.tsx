@@ -28,14 +28,14 @@ import { VisualScriptingWorkspace } from './components/workspaces/VisualScriptin
 import { NiuEngineProvider, useNiuEngine } from './state/useNiuEngine';
 import { WorkspaceId } from './types/niu';
 
-const MODE_TABS: Array<{ id: WorkspaceId; label: string; icon: string }> = [
+const MODE_TABS: Array<{ id: WorkspaceId; label: string; title?: string; icon: string }> = [
   { id: '3d', label: '3D', icon: 'view_in_ar' },
   { id: 'shaders', label: 'Shaders', icon: 'gradient' },
   { id: 'animate', label: 'Animate', icon: 'animation' },
-  { id: 'visualscripting', label: 'Visual Script', icon: 'account_tree' },
+  { id: 'visualscripting', label: 'Visual', title: 'Visual Scripting', icon: 'account_tree' },
   { id: 'script', label: 'Script', icon: 'code' },
-  { id: 'assets', label: 'AssetLib', icon: 'inventory_2' },
-  { id: 'debugger', label: 'Debugger', icon: 'bug_report' },
+  { id: 'assets', label: 'Assets', title: 'Asset Library', icon: 'inventory_2' },
+  { id: 'debugger', label: 'Debug', title: 'Debugger', icon: 'bug_report' },
   { id: 'settings', label: 'Settings', icon: 'tune' },
 ];
 
@@ -64,6 +64,8 @@ const WorkbenchShell: React.FC = () => {
     undo,
     redo,
     simState,
+    simTick,
+    deterministicHash,
     startSim,
     pauseSim,
     stopSim,
@@ -185,11 +187,11 @@ const WorkbenchShell: React.FC = () => {
     window.addEventListener('pointerup', onUp);
   };
 
-  const downloadSave = async () => {
+  const downloadSave = () => {
     // Browser-preview convenience only: downloads the last Rust-shaped scene snapshot.
     // Authoritative saving is bridge save_scene via the Electron native dialog.
-    const json = await exportRustSceneSnapshot();
-    const blob = new Blob([json.output ?? json.data ?? ''], { type: 'application/json' });
+    const json = exportRustSceneSnapshot();
+    const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -259,6 +261,7 @@ const WorkbenchShell: React.FC = () => {
       { label: 'Voxel & Procedural Workshop', action: () => setActiveWorkspace('voxel') },
       { label: 'Detailed Item & Entity View', action: () => setActiveWorkspace('items') },
       { label: 'Medical & Conditions Lab', dividerBefore: true, action: () => setActiveWorkspace('medical') },
+      { label: 'Spatial Audio & Weather Lab', action: () => setActiveWorkspace('audio') },
       { label: 'Agent Emotion Viewer', action: () => setActiveWorkspace('emotion') },
       { label: 'Agent Bodily State Viewer', action: () => setActiveWorkspace('bodily') },
       { label: 'AI Agent & Automation Bridge', action: () => setActiveWorkspace('agent') },
@@ -269,14 +272,15 @@ const WorkbenchShell: React.FC = () => {
     ],
   };
 
-  const renderModeTab = (ws: { id: WorkspaceId; label: string; icon: string }) => {
+  const renderModeTab = (ws: { id: WorkspaceId; label: string; title?: string; icon: string }) => {
     const active = activeWorkspace === ws.id;
     return (
       <button
         key={ws.id}
         type="button"
+        title={ws.title ?? ws.label}
         onClick={() => setActiveWorkspace(ws.id)}
-        className={`inline-flex h-full items-center gap-gutter-2xs whitespace-nowrap border-t-2 px-gutter-xs ${
+        className={`inline-flex h-full shrink-0 items-center gap-gutter-2xs whitespace-nowrap border-t-2 px-gutter-sm ${
           active
             ? 'border-x border-x-outline-variant border-t-primary bg-surface-container text-primary'
             : 'border-t-transparent text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
@@ -285,7 +289,7 @@ const WorkbenchShell: React.FC = () => {
         <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
           {ws.icon}
         </span>
-        <span className="font-label text-label-sm">{ws.label}</span>
+        <span className="font-label text-label-sm whitespace-nowrap">{ws.label}</span>
       </button>
     );
   };
@@ -309,7 +313,7 @@ const WorkbenchShell: React.FC = () => {
   };
   const getWinApi = () => (window as unknown as { niu?: WinApi }).niu;
   const [winMaximized, setWinMaximized] = useState(false);
-  const [winFullscreen, setWinFullscreen] = useState(() => typeof window !== 'undefined' && !!(window as unknown as { niu?: unknown }).niu);
+  const [winFullscreen, setWinFullscreen] = useState(false);
   useEffect(() => {
     const api = getWinApi();
     if (!api) return;
@@ -457,13 +461,6 @@ const WorkbenchShell: React.FC = () => {
         if (openMenu) setOpenMenu(null);
       }}
     >
-      <div style={{position:'fixed',top:0,left:0,right:0,bottom:0,background:'#00ff00',color:'#000000',zIndex:999999,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',fontFamily:'sans-serif'}}>
-        <div style={{fontSize:'48px',fontWeight:'bold'}}>REACT RENDERING</div>
-        <div style={{fontSize:'18px'}}>If you see this, React is mounting successfully.</div>
-      </div>
-      <div className="fixed top-0 left-0 z-50 p-2 bg-error text-on-error font-mono text-xs border-b border-error/50">
-        NIU ENGINE — APP LOADED (diagnostic banner, remove after testing)
-      </div>
       <input
         ref={fileLoadRef}
         type="file"
@@ -601,16 +598,13 @@ const WorkbenchShell: React.FC = () => {
           </nav>
         </div>
 
-        {/* Center: Flat Godot-Style 7 Mode Tabs (Single-Window Switcher) */}
+        {/* Center: Flat Godot-Style Mode Tabs (Single-Window Switcher) */}
         <div className="toolbar-scroll flex h-full min-w-0 shrink items-center">
           {MODE_TABS.map(renderModeTab)}
         </div>
 
-        {/* Right: Tier Badge + Undo/Redo + Play Transport + Snapshot */}
+        {/* Right: Undo/Redo + Play Transport + Save + Window Controls */}
         <div className="flex shrink-0 items-center gap-gutter-xs">
-          <span className="mr-gutter-xs hidden font-mono text-mono-sm text-on-surface-variant xl:inline">
-            Tier: {settings.deviceTier === 'standard' ? 'Standard' : settings.deviceTier} · {bridgeStatus.mode}
-          </span>
           {(netInfo?.host || netInfo?.client) && (
             <span
               className="hidden max-w-[220px] truncate rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-label text-label-sm text-primary md:inline"
@@ -743,12 +737,14 @@ const WorkbenchShell: React.FC = () => {
             </div>
 
             <div className="flex min-h-0 min-w-0 overflow-hidden">
-              <ErrorBoundary>
-                <SceneViewport3D
-                  onToggleLeftDock={() => setLeftCollapsed((v) => !v)}
-                  onToggleRightDock={() => setRightCollapsed((v) => !v)}
-                />
-              </ErrorBoundary>
+              <div className="min-w-0 flex-1">
+                <ErrorBoundary>
+                  <SceneViewport3D
+                    onToggleLeftDock={() => setLeftCollapsed((v) => !v)}
+                    onToggleRightDock={() => setRightCollapsed((v) => !v)}
+                  />
+                </ErrorBoundary>
+              </div>
               {displayFlags.splitView && (
                 <div className="min-w-0 flex-1 border-l border-outline-variant">
                 <ErrorBoundary>
@@ -989,25 +985,40 @@ const WorkbenchShell: React.FC = () => {
       <RoadmapModal />
       <NewProjectModal />
 
+      {/* Bottom Engine Status Strip (keeps top header uncluttered at 1440×900) */}
+      <footer className="flex h-6 shrink-0 select-none items-center justify-between border-t border-outline-variant bg-surface-container-lowest px-gutter-sm font-mono text-[11px] text-on-surface-variant">
+        <div className="flex items-center gap-gutter-md">
+          <span className="inline-flex items-center gap-1.5 text-on-surface">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                bridgeStatus.mode === 'Embedded Core' ? 'bg-success' : 'bg-warning'
+              }`}
+              aria-hidden="true"
+            />
+            {bridgeStatus.mode}
+          </span>
+          <span className="tabular-nums">Tier: {settings.deviceTier === 'standard' ? 'Standard' : settings.deviceTier}</span>
+          <span className="tabular-nums">Tick: {simTick}</span>
+          <span className="tabular-nums">Entities: {world.entities.length}</span>
+        </div>
+        <div className="flex items-center gap-gutter-md">
+          <span className="tabular-nums">State: {simState}</span>
+          <span>Protocol v1</span>
+          <span className="hidden sm:inline tabular-nums">Hash: {deterministicHash}</span>
+        </div>
+      </footer>
+
       {/* Notices are written to the Output log only — nothing is announced over the viewport screen. */}
     </div>
   );
 };
 
 export default function App() {
-  try {
-    console.log('[NIU APP] render start');
-    const result = (
+  return (
       <NiuEngineProvider>
         <ErrorBoundary fallback={<div className="flex h-screen w-screen items-center justify-center bg-surface-dim text-on-surface"><div className="max-w-md p-6 text-center"><span className="material-symbols-outlined text-[48px] text-error" aria-hidden="true">error</span><h1 className="font-headline text-headline-md text-on-surface">NIU Engine failed to load</h1><p className="font-body text-body-sm text-on-surface-variant">Check the terminal for error details</p></div></div>}>
           <WorkbenchShell />
         </ErrorBoundary>
       </NiuEngineProvider>
-    );
-    console.log('[NIU APP] render end');
-    return result;
-  } catch (e) {
-    console.error('[NIU APP] render threw:', e);
-    throw e;
-  }
+  );
 }

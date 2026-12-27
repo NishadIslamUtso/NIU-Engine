@@ -2,7 +2,7 @@
 
 **Purpose:** track what was fixed/audited, what's complete, what's still open. Never overwrite older entries.
 
-**Local only:** no GitHub remote; nothing pushed. Owner will decide on GitHub.
+**GitHub:** Remote `origin` → `https://github.com/NishadIslamUtso/NIU-Engine` (branch `main`).
 
 ---
 

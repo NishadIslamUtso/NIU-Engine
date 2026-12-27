@@ -4,7 +4,7 @@ The Electron shell supervises `niu-core.exe` as a child process and talks to it
 over **stdio JSON-lines**: UTF-8, one JSON object per line, exactly one response
 per request, responses in strict request order (FIFO). No HTTP server, no port.
 Core logs go to stderr only; stdout carries protocol frames exclusively.
-Mirrors: `frontend/.../src/bridge/protocol.ts` (renderer types),
+Mirrors: `frontend/src/bridge/protocol.ts` (renderer types),
 `engine-bin/src/main.rs` (Request/Response enums — source of truth).
 
 ## Versions

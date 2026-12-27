@@ -18,7 +18,7 @@ tier tuning from these numbers are tracked in `PLAN.md` §8.
 | Host RAM | 7.8 GB |
 | OS | Windows 11 |
 | Core binary | niu-core **debug** build (unoptimized; release will differ) |
-| Shell | Electron 28, FRONTEND React editor (three.js WebGL viewport) |
+| Shell | Electron 28 at measurement time (upgraded to Electron 32 by 2026-12-27), `frontend/` React editor (three.js WebGL viewport) |
 
 ## Renderer frame rate (in-app, CDP rAF count over 5 s)
 

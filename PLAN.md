@@ -1,8 +1,11 @@
 # NIU Engine — Product and Engineering Plan
 
-**Status:** Updated 2026-12-23. This file is the single source of truth for product direction.
+**Status:** Updated 2026-12-27. This file is the single source of truth for product direction.
 **Current work plan:** `COMPLETION_PLAN_2026-12-23.md` (work log, append-only, dated) lists everything done with proofs per step.
-**Local only:** no GitHub remote; any upload happens only when the owner decides.
+**Design system:** `docs/DESIGN.md` (Stitch UI v2, project `9004826840906216926`).
+**GitHub repository:** https://github.com/NishadIslamUtso/NIU-Engine (branch `main`).
+
+> **2026-12-27 stabilization note:** Electron GPU acceleration restored (with `NIU_DISABLE_GPU=1` fallback), full `useNiuEngine` bridge restored, `NewProjectModal` Rules-of-Hooks bug fixed, `AudioWorkspace` added to `NIU` menu, `SubLabNav` expanded to all 14 sub-labs, header/viewport clipping fixed, and bottom status strip added. Open technical caveats: `waken-chem` FFI in `core/src/lib.rs` is gated behind `#[cfg(feature = "chem")]` (inactive until declared/enabled in `core/Cargo.toml`), local Rust recompilation requires MSVC Build Tools (`link.exe`) or MinGW-w64 (`g++.exe`), frontend `vitest` needs `jsdom` configured, and `shell/dist/win-unpacked/` installer has not yet been rebuilt.
 
 ---
 

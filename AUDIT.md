@@ -9,7 +9,7 @@ or `missing`. `Verified` requires test steps, build/version, machine profile,
 result, and artifact/log path. A compile, mockup, or screenshot is **not**
 verification.
 
-**Local only:** no GitHub remote; nothing pushed. Owner will decide on GitHub.
+**GitHub:** Remote `origin` → `https://github.com/NishadIslamUtso/NIU-Engine` (branch `main`).
 
 ---
 
@@ -257,7 +257,7 @@ reflect current UI state after the one-app consolidation (Vite dev loop removed
 
 State: implemented. Save v4 with in-place migration (v1→v4). Hash verification
 via `save_hash` on canonical JSON. Editor commands: save_scene, load_scene.
-2-minute autosave to userData in niu-shell.
+2-minute autosave to userData in `shell/`.
 
 ---
 
@@ -385,9 +385,13 @@ The following were removed to clean up the repository:
 
 ||
 
-## 18. Not touched
+## 18. 2026-12-27 Stabilization & Verification Update
 
-- GitHub — no remote, no push, no commits (owner instruction: "don't touch github before i tell you to")
-- Cross-platform builds — Windows only per owner instruction
-- Weak-device hardware — not available, `WEAK_FACTOR = 1.0` means weak-device column equals host measurement
-- Any file outside `C:\hermes\Workspace\Waken World\engine` — read-only reference
+- **Electron & GPU recovery (`shell/src/main/main.ts`)**: Re-enabled hardware acceleration by default (with `NIU_DISABLE_GPU=1` software fallback), removed duplicate `shell/src/main/preload.ts` and stale `shell/frontend/`, added `recoverAutosave` to `shell/src/preload/preload.ts`, added renderer console/crash forwarding, and prioritized `shell/resources/core/niu-core.exe`.
+- **Frontend state & UI overhaul (`frontend/src/`)**: Removed green/red diagnostic overlays; restored the full `NiuEngineProvider` bridge in `frontend/src/state/useNiuEngine.tsx` (replacing the 789-line stub); fixed the `NewProjectModal` Rules-of-Hooks bug; added `AudioWorkspace` to the `NIU` menu; expanded `SubLabNav.tsx` to all 14 sub-labs; fixed top-header clipping and 3D viewport toolbar wrapping; added bottom status strip; aligned with Stitch UI v2 (`docs/DESIGN.md`, project `9004826840906216926`).
+- **Known technical caveats**:
+  - `waken-chem` FFI in `core/src/lib.rs` is gated behind `#[cfg(feature = "chem")]`, and `core/Cargo.toml` does not yet define a `chem` feature (so `tick_chemistry()` is a compiled no-op in default builds).
+  - Recompiling Rust from source locally requires MSVC Build Tools (`link.exe`) or MinGW-w64 (`g++.exe`) on PATH; the prebuilt `shell/resources/core/niu-core.exe` + Chrono DLLs run and pass protocol checks.
+  - `frontend` `vitest` suite requires `jsdom` + Vitest environment config (not currently installed in `frontend/package.json`).
+  - `shell/dist/win-unpacked/` installer was not rebuilt in this pass.
+- **GitHub**: Remote `origin` → `https://github.com/NishadIslamUtso/NIU-Engine` (branch `main`).
