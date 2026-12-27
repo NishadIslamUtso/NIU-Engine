@@ -457,6 +457,9 @@ const WorkbenchShell: React.FC = () => {
         if (openMenu) setOpenMenu(null);
       }}
     >
+      <div className="fixed top-0 left-0 z-50 p-2 bg-error text-on-error font-mono text-xs border-b border-error/50">
+        NIU ENGINE — APP LOADED (diagnostic banner, remove after testing)
+      </div>
       <input
         ref={fileLoadRef}
         type="file"
@@ -990,7 +993,9 @@ const WorkbenchShell: React.FC = () => {
 export default function App() {
   return (
     <NiuEngineProvider>
-      <WorkbenchShell />
+      <ErrorBoundary fallback={<div className="flex h-screen w-screen items-center justify-center bg-surface-dim text-on-surface"><div className="max-w-md p-6 text-center"><span className="material-symbols-outlined text-[48px] text-error" aria-hidden="true">error</span><h1 className="font-headline text-headline-md text-on-surface">NIU Engine failed to load</h1><p className="font-body text-body-sm text-on-surface-variant">Check the terminal for error details</p></div></div>}>
+        <WorkbenchShell />
+      </ErrorBoundary>
     </NiuEngineProvider>
   );
 }

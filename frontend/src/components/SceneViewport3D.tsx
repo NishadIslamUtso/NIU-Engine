@@ -510,6 +510,17 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     const handleContextLost = (ev: Event) => {
       ev.preventDefault();
     };
+    if (!renderer) {
+      // WebGL failed — show error UI instead of crashing
+      container.innerHTML = `
+        <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;width:100%;background:#0F141A;color:#DFE2EC;font-family:sans-serif;">
+          <div style="font-size:48px;margin-bottom:8px;">&#xe000;</div>
+          <div style="font-size:18px;font-weight:600;margin-bottom:4px;">WebGL not available</div>
+          <div style="font-size:14px;color:#A8ABB4;">The 3D viewport could not initialize. The rest of the editor still works.</div>
+        </div>
+      `;
+      return;
+    }
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
 
     const scene = new THREE.Scene();
@@ -1140,8 +1151,10 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     return () => {
       cancelAnimationFrame(rafId);
       ro.disconnect();
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      if (renderer) {
+        renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+        renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      }
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       transform.removeEventListener('dragging-changed', onDraggingChanged);
