@@ -1,0 +1,44 @@
+import React from 'react';
+import { useNiuEngine } from '../../state/useNiuEngine';
+import { WorkspaceId } from '../../types/niu';
+
+const SUB_LABS: Array<{ id: WorkspaceId; label: string }> = [
+  { id: '3d', label: '← 3D Scene' },
+  { id: 'animate', label: 'Animate' },
+  { id: 'physics', label: 'Physics' },
+  { id: 'softtissue', label: 'SoftTissue' },
+  { id: 'particles', label: 'Particles' },
+  { id: 'voxel', label: 'Voxel' },
+  { id: 'items', label: 'Items' },
+  { id: 'agent', label: 'Agent' },
+  { id: 'plugins', label: 'Plugins' },
+];
+
+export const SubLabNav: React.FC = () => {
+  const { activeWorkspace, setActiveWorkspace } = useNiuEngine();
+
+  return (
+    <div className="h-6 shrink-0 bg-surface-container-lowest border-b border-outline-variant px-gutter-sm flex items-center gap-gutter-xs overflow-x-auto no-scrollbar select-none">
+      <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-variant shrink-0 mr-1">
+        NIU Sub-Lab
+      </span>
+      {SUB_LABS.map((lab) => {
+        const active = activeWorkspace === lab.id;
+        return (
+          <button
+            key={lab.id}
+            type="button"
+            onClick={() => setActiveWorkspace(lab.id)}
+            className={`whitespace-nowrap px-gutter-xs py-0.5 rounded-xs font-label text-[11px] leading-tight transition-colors ${
+              active
+                ? 'bg-secondary-container text-on-secondary-container'
+                : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
+            }`}
+          >
+            {lab.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+};

@@ -292,21 +292,12 @@ function createWindow(): BrowserWindow {
   // One app, always: load the built frontend embedded in the package.
   // (No dev-server/web mode — the desktop app is the whole product.)
   if (app.isPackaged) {
-    void win.loadFile(path.join(process.resourcesPath, 'frontend', 'index.html'));
-  } else {
-    void win.loadFile(
-      path.join(
-        __dirname,
-        '..',
-        '..',
-        '..',
-        'FRONTEND',
-        'untitled-dec-13-2026-7-12-42-pm',
-        'dist',
-        'index.html',
-      ),
-    );
-  }
+      void win.loadFile(path.join(process.resourcesPath, 'frontend', 'index.html'));
+    } else {
+      void win.loadFile(
+        path.join(__dirname, '..', 'frontend', 'dist', 'index.html')
+      );
+    }
   return win;
 }
 

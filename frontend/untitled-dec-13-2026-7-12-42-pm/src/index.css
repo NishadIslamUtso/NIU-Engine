@@ -1,0 +1,325 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #9ECAFF;
+  --color-on-primary: #003258;
+  --color-primary-container: #3A7AB9;
+  --color-on-primary-container: #FFFFFF;
+  --color-secondary: #98CBFF;
+  --color-on-secondary: #003354;
+  --color-secondary-container: #004A77;
+  --color-on-secondary-container: #CFE5FF;
+  --color-tertiary: #7FB2E5;
+  --color-on-tertiary: #0A2A4A;
+  --color-tertiary-container: #2B4A6B;
+  --color-on-tertiary-container: #CFE5FF;
+  --color-error: #FF897D;
+  --color-on-error: #410002;
+  --color-error-container: #93000A;
+  --color-on-error-container: #FFDAD6;
+  --color-success: #63B85A;
+  --color-on-success: #062609;
+  --color-success-container: #1E4D22;
+  --color-on-success-container: #C8F5C4;
+  /* Warnings: muted steel (no orange/amber anywhere). */
+  --color-warning: #A9BED4;
+  --color-on-warning: #0A2A4A;
+  --color-warning-container: #2B4A6B;
+  --color-on-warning-container: #CFE5FF;
+  --color-background: #0F141A;
+  --color-on-background: #DFE2EC;
+  --color-surface: #181C23;
+  --color-surface-dim: #0F141A;
+  --color-surface-bright: #31353C;
+  --color-surface-container-lowest: #0A0E15;
+  --color-surface-container-low: #181C23;
+  --color-surface-container: #1C2027;
+  --color-surface-container-high: #262A31;
+  --color-surface-container-highest: #31353C;
+  --color-on-surface: #DFE2EC;
+  --color-surface-variant: #2B3139;
+  --color-on-surface-variant: #A8ABB4;
+  --color-outline: #717781;
+  --color-outline-variant: #363C45;
+  --color-axis-x: #E05A5A;
+  --color-axis-y: #63B85A;
+  --color-axis-z: #4E8FE8;
+
+  /* Emotion valence colors */
+  --color-emotion-positive: #63B85A;
+  --color-emotion-negative: #FF897D;
+  --color-emotion-neutral: #A9BED4;
+
+  --radius-none: 0px;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+
+  --spacing-gutter-2xs: 2px;
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 12px;
+  --spacing-gutter-lg: 16px;
+  --spacing-gutter-xl: 24px;
+
+  --font-headline: "Red Hat Text", sans-serif;
+  --font-title: "Red Hat Text", sans-serif;
+  --font-body: "Lato", sans-serif;
+  --font-label: "Lato", sans-serif;
+  --font-mono: "Spline Sans Mono", monospace;
+
+  --text-headline-md: 16px;
+  --text-headline-md--line-height: 22px;
+  --text-headline-md--letter-spacing: -0.1px;
+  --text-headline-md--font-weight: 600;
+
+  --text-headline-sm: 13px;
+  --text-headline-sm--line-height: 18px;
+  --text-headline-sm--font-weight: 600;
+
+  --text-title-sm: 12px;
+  --text-title-sm--line-height: 16px;
+  --text-title-sm--letter-spacing: 0.1px;
+  --text-title-sm--font-weight: 600;
+
+  --text-body-md: 13px;
+  --text-body-md--line-height: 18px;
+  --text-body-md--font-weight: 400;
+
+  --text-body-sm: 12px;
+  --text-body-sm--line-height: 16px;
+  --text-body-sm--font-weight: 400;
+
+  --text-label-md: 12px;
+  --text-label-md--line-height: 16px;
+  --text-label-md--letter-spacing: 0.1px;
+  --text-label-md--font-weight: 600;
+
+  --text-label-sm: 11px;
+  --text-label-sm--line-height: 14px;
+  --text-label-sm--letter-spacing: 0.2px;
+  --text-label-sm--font-weight: 500;
+
+  --text-mono-sm: 11px;
+  --text-mono-sm--line-height: 15px;
+  --text-mono-sm--font-weight: 400;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #0F141A;
+    color: #DFE2EC;
+    font-family: "Lato", sans-serif;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  input,
+  select,
+  textarea,
+  button {
+    font-family: inherit;
+  }
+
+  /* App-shell containment: flex/grid items may shrink below content size so panels
+     never force the layout wider than the screen. Intentional minimums use min-w-*
+     utilities, which live in the utilities layer and win over this base rule. */
+  *,
+  *::before,
+  *::after {
+    min-width: 0;
+  }
+
+  input[type="text"],
+  input[type="search"],
+  input[type="number"],
+  select,
+  textarea {
+    appearance: none;
+    -webkit-appearance: none;
+    outline: none;
+  }
+
+  input[type="text"]:focus,
+  input[type="search"]:focus,
+  input[type="number"]:focus,
+  select:focus,
+  textarea:focus {
+    outline: none;
+    border-color: #9ECAFF;
+  }
+
+  select {
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%23A8ABB4' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
+    background-position: right 0.35rem center;
+    background-repeat: no-repeat;
+    background-size: 1.1em 1.1em;
+    padding-right: 1.4rem;
+  }
+
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type="number"] {
+    -moz-appearance: textfield;
+  }
+
+  input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 13px;
+    height: 13px;
+    border-radius: 2px;
+    background-color: #0A0E15;
+    border: 1px solid #363C45;
+    display: inline-grid;
+    place-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  input[type="checkbox"]:checked {
+    background-color: #3A7AB9;
+    border-color: #9ECAFF;
+  }
+
+  input[type="checkbox"]:checked::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    background-color: #FFFFFF;
+    clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+  }
+
+  input[type="range"] {
+    appearance: none;
+    -webkit-appearance: none;
+    height: 4px;
+    background: #262A31;
+    border-radius: 2px;
+    border: 1px solid #363C45;
+    cursor: pointer;
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    background: #9ECAFF;
+    border: 1px solid #003258;
+    cursor: pointer;
+  }
+
+  input[type="range"]::-moz-range-thumb {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    background: #9ECAFF;
+    border: 1px solid #003258;
+    cursor: pointer;
+  }
+
+  ::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #181C23;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #363C45;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #4B525E;
+  }
+}
+
+.material-symbols-outlined {
+  font-family: "Material Symbols Outlined";
+  font-weight: normal;
+  font-style: normal;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+  font-size: inherit;
+}
+
+/* Icon sizing: the material-symbols package rule (24px, unlayered) would otherwise
+   beat Tailwind size utilities. These unlayered, higher-specificity rules make the
+   text-[Npx] size classes on icon spans actually apply. */
+.material-symbols-outlined.text-\[10px\] { font-size: 10px; }
+.material-symbols-outlined.text-\[11px\] { font-size: 11px; }
+.material-symbols-outlined.text-\[12px\] { font-size: 12px; }
+.material-symbols-outlined.text-\[13px\] { font-size: 13px; }
+.material-symbols-outlined.text-\[14px\] { font-size: 14px; }
+.material-symbols-outlined.text-\[15px\] { font-size: 15px; }
+.material-symbols-outlined.text-\[16px\] { font-size: 16px; }
+.material-symbols-outlined.text-\[18px\] { font-size: 18px; }
+.material-symbols-outlined.text-\[20px\] { font-size: 20px; }
+.material-symbols-outlined.text-\[24px\] { font-size: 24px; }
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Compact toolbar rows scroll horizontally instead of overlapping the screen edge. */
+.toolbar-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.toolbar-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Dock/workspace fill areas scroll vertically inside their pane, never over neighbors. */
+.fill-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* Canvases must never force their containers wider than the screen (intrinsic attr width). */
+canvas {
+  max-width: 100%;
+}
+
+/* Frameless window: editor top bar is the drag region; every
+   interactive child opts out so clicks still land. */
+.app-topbar {
+  -webkit-app-region: drag;
+}
+.app-topbar button,
+.app-topbar input,
+.app-topbar select,
+.app-topbar a,
+.app-topbar [data-nodrag] {
+  -webkit-app-region: no-drag;
+}

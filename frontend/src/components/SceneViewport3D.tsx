@@ -8,7 +8,6 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { WebGPURenderer } from 'three/webgpu';
-import { WebGPUPathTracer } from 'three-gpu-pathtracer/webgpu';
 import { StorageArrayTexture, StorageTexture, RedFormat, RedIntegerFormat, FloatType, UnsignedIntType } from 'three/webgpu';
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import { CHUNK_SIZE_M, sampleTerrainHeight } from '../data/initialWorld';
@@ -1188,57 +1187,6 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       threeRef.current = null;
     };
   }, []);
-
-  // Initialize GPU Path Tracer (Step 8b) in a separate effect to avoid async issues
-  useEffect(() => {
-    if (!webgpuAvailable) return;
-    
-    const width = viewportWidthRef.current;
-    const height = viewportHeightRef.current;
-    const scene = sceneRef.current;
-    const perspCam = perspCamRef.current;
-    
-    if (!scene || !perspCam) return;
-    
-    let mounted = true;
-    const initPathTracer = async () => {
-      try {
-        const gpuRenderer = new WebGPURenderer({ antialias: true });
-        await gpuRenderer.init();
-        if (!mounted) return;
-        
-        const pathTracer = new WebGPUPathTracer(gpuRenderer);
-        pathTracer.maxSamples = pathTracerSamples;
-        pathTracer.frameBudget = 250000;
-        
-        // Build MeshBVH for all meshes in the scene for faster raycasting
-        scene.traverse((obj: THREE.Object3D) => {
-          if (obj.type === 'Mesh') {
-            const mesh = obj as THREE.Mesh;
-            if (!mesh.geometry.boundsTree) mesh.geometry.computeBoundsTree();
-            if (mesh.material) {
-              const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-              mats.forEach(m => { m.side = THREE.DoubleSide; });
-            }
-          }
-        });
-          
-        if (!mounted) return;
-          
-        pathTracerRef.current = pathTracer;
-        pathTracerSceneRef.current = scene;
-        pathTracerCameraRef.current = perspCam;
-        pathTracerRendererRef.current = gpuRenderer;
-      } catch (error) {
-        console.warn('Failed to initialize path tracer:', error);
-      }
-    };
-    initPathTracer();
-    
-    return () => {
-      mounted = false;
-    };
-  }, [webgpuAvailable]);
 
   // Sync Terrain Geometry & Shading Mode
   useEffect(() => {
