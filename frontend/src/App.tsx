@@ -998,10 +998,11 @@ export default function App() {
   try {
     console.log('[NIU APP] render start');
     const result = (
-      <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: '#00ff00', color: '#000000', zIndex: 999999, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', fontFamily: 'sans-serif' }}>
-        <div style={{ fontSize: '48px', fontWeight: 'bold' }}>REACT IS RENDERING</div>
-        <div style={{ fontSize: '18px' }}>If you see this, React commits to DOM successfully.</div>
-      </div>
+      <NiuEngineProvider>
+        <ErrorBoundary fallback={<div className="flex h-screen w-screen items-center justify-center bg-surface-dim text-on-surface"><div className="max-w-md p-6 text-center"><span className="material-symbols-outlined text-[48px] text-error" aria-hidden="true">error</span><h1 className="font-headline text-headline-md text-on-surface">NIU Engine failed to load</h1><p className="font-body text-body-sm text-on-surface-variant">Check the terminal for error details</p></div></div>}>
+          <WorkbenchShell />
+        </ErrorBoundary>
+      </NiuEngineProvider>
     );
     console.log('[NIU APP] render end');
     return result;

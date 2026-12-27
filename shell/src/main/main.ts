@@ -273,6 +273,7 @@ function createWindow(): BrowserWindow {
     // fullscreen: true,
     title: PLAYER_MODE ? 'NIU Player' : 'NIU Engine',
     backgroundColor: '#0F141A',
+    show: true,  // Ensure window is visible immediately
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
