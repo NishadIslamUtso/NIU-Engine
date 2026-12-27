@@ -283,10 +283,14 @@ function createWindow(): BrowserWindow {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true,
+      sandbox: false,
     },
   });
-  if (PLAYER_MODE) win.setMenuBarVisibility(false);
+  // Force window visible and focused — Electron windows start hidden on some
+  // Windows GPU/driver combinations. win.show() alone is not always enough.
+  win.show();
+  win.focus();
+  if (win.isMinimized()) win.restore();
   const pushMaximized = () => {
     for (const w of BrowserWindow.getAllWindows()) {
       if (!w.webContents.isDestroyed()) w.webContents.send('niu:winMaximized', w.isMaximized());

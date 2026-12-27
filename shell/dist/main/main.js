@@ -632,7 +632,11 @@ electron_1.app.whenReady().then(() => {
     });
     createWindow();
     const win = electron_1.BrowserWindow.getAllWindows()[0];
-    if (win) win.show();
+    if (win) {
+        win.show();
+        win.focus();
+        if (win.isMinimized()) win.restore();
+    }
     // Autosave: every 2 minutes, snapshot via the core to userData (previous
     // autosave kept as .bak). Recovery is explicit (Open dialog on the
     // autosave file) — never a silent load on startup.
