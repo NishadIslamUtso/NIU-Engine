@@ -295,7 +295,7 @@ function createWindow(): BrowserWindow {
       void win.loadFile(path.join(process.resourcesPath, 'frontend', 'index.html'));
     } else {
       void win.loadFile(
-        path.join(__dirname, '..', 'frontend', 'dist', 'index.html')
+        path.join(__dirname, '..', '..', '..', 'frontend', 'dist', 'index.html')
       );
     }
   return win;
