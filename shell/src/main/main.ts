@@ -254,6 +254,11 @@ function assetsRoot(): string {
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
+// Disable GPU acceleration entirely — forces CPU rendering, works on any GPU/driver
+app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('disable-gpu');
+app.commandLine.appendSwitch('disable-software-rasterizer');
+app.commandLine.appendSwitch('disable-features', 'VizDisplayCompositor,UseChromeOsDirectCompositor,SharedImage,CanvasOopRasterization');
 app.on('second-instance', () => {
   const win = BrowserWindow.getAllWindows()[0];
   if (win) {
