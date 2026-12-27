@@ -28,4 +28,14 @@ if (!rootEl) {
 } else {
   console.log('[NIU BOOT] mounting React app');
   createRoot(rootEl).render(<App />);
+  // Check if React committed anything to the DOM
+  setTimeout(() => {
+    const children = rootEl.children.length;
+    const html = rootEl.innerHTML.substring(0, 200);
+    console.log('[NIU DOM CHECK] rootEl children:', children, 'innerHTML:', html);
+    if (children === 0) {
+      console.error('[NIU DOM CHECK] React did not commit any DOM nodes to #root!');
+      rootEl.innerHTML = '<div style="position:fixed;top:0;left:0;right:0;bottom:0;background:#ff0000;color:#fff;z-index:999999;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:sans-serif;"><div style="font-size:48px;font-weight:bold;">REACT DOM COMMIT FAILED</div><div style="font-size:18px;">React mounted but did not commit DOM nodes to #root</div></div>';
+    }
+  }, 1000);
 }
