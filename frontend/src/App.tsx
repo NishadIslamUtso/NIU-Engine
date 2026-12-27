@@ -457,6 +457,10 @@ const WorkbenchShell: React.FC = () => {
         if (openMenu) setOpenMenu(null);
       }}
     >
+      <div style={{position:'fixed',top:0,left:0,right:0,bottom:0,background:'#00ff00',color:'#000000',zIndex:999999,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',fontFamily:'sans-serif'}}>
+        <div style={{fontSize:'48px',fontWeight:'bold'}}>REACT RENDERING</div>
+        <div style={{fontSize:'18px'}}>If you see this, React is mounting successfully.</div>
+      </div>
       <div className="fixed top-0 left-0 z-50 p-2 bg-error text-on-error font-mono text-xs border-b border-error/50">
         NIU ENGINE — APP LOADED (diagnostic banner, remove after testing)
       </div>
