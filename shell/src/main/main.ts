@@ -269,9 +269,8 @@ function createWindow(): BrowserWindow {
     // Frameless: the app draws its own title bar + window controls in
     // the editor top bar (single visible window, no OS chrome).
     frame: false,
-    // True fullscreen: covers the Windows taskbar/appbar (owner request).
-    // Exit/restore via the in-app fullscreen button or F11.
-    fullscreen: true,
+    // Fullscreen disabled on some GPU/driver combos; use in-app F11 instead.
+    // fullscreen: true,
     title: PLAYER_MODE ? 'NIU Player' : 'NIU Engine',
     backgroundColor: '#0F141A',
     webPreferences: {
@@ -596,6 +595,8 @@ const upsertIndex = (name: string, filePath: string, size: number): AssetIndexEn
     }
   });
   createWindow();
+  const win = BrowserWindow.getAllWindows()[0];
+  if (win) win.show();
   // Autosave: every 2 minutes, snapshot via the core to userData (previous
   // autosave kept as .bak). Recovery is explicit (Open dialog on the
   // autosave file) — never a silent load on startup.
