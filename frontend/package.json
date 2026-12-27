@@ -6,7 +6,7 @@
   "description": "NIU Engine editor renderer for Electron. Rendering/editor chrome only - all simulation and world authority is Rust.",
   "scripts": {
     "dev": "vite --port=3000 --host=127.0.0.1",
-    "build": "vite build && node scripts/postbuild.js",
+    "build": "vite build && node scripts/postbuild.cjs",
     "preview": "vite preview --port=3000",
     "typecheck": "tsc --noEmit"
   },
