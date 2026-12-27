@@ -15,7 +15,7 @@
 - `README.md` and `dist/waken-engine/README.md`: replaced `COMPLETION_PLAN_2026-12-16.md` references → `PLAN.md`.
 - `docs/NIU_PROTOCOL.md`, `docs/SECURITY.md`, `docs/PHASE0_MEASUREMENTS.md`, `docs/WAKEN_3D_ASSET_INVENTORY.md`, `docs/waken_ui_spec.md`, `core/README.md`, `biodecay/README.md`, `NOTICES.md`, `docs/EDITOR_AUDIT.md`, `docs/DEB_AUDIT.md`: replaced all `COMPLETION_PLAN_2026-12-16.md` references → `PLAN.md`.
 - `docs/DEB_AUDIT.md` & `docs/EDITOR_AUDIT.md`: added historical audit snapshot banners.
-- `FRONTEND/untitled-dec-13-2026-7-12-42-pm/public/assets/aistudio/PLAN_85a96fe1.md`: replaced stale duplicate of old PLAN.md with condensed version.
+- `frontend/untitled-dec-13-2026-7-12-42-pm/` — legacy AI Studio frontend copy; deleted 2026-12-27 (all work consolidated into `frontend/`)
 - Removed all `COMPLETION_PLAN_2026-12-16.md` references from project `.md` files (zero remain).
 
 **Build config:**
@@ -85,4 +85,6 @@
 || 2026-12-24 | Backend query commands | Added `agent_emotions id=<id>`, `agent_bodily id=<id>`, `agent_regulation id=<id>` editor commands to `apply_editor_command` in `core/src/lib.rs` ||
 || 2026-12-24 | Frontend emotion panel | Created `FRONTEND/untitled-dec-13-2026-7-12-42-pm/src/components/workspaces/EmotionWorkspace.tsx` — per-agent emotion viewer with valence/intensity/target bars, added to WorkspaceId type and NIU dock nav ||
 || 2026-12-24 | Frontend bodily state panel | Created `FRONTEND/untitled-dec-13-2026-7-12-42-pm/src/components/workspaces/BodilyWorkspace.tsx` — per-agent bodily state viewer (hunger, thirst, willpower, blood, health, etc.) with danger color coding, added to WorkspaceId type and NIU dock nav ||
-|| 2026-12-24 | CSS emotion colors | Added `--color-emotion-positive`, `--color-emotion-negative`, `--color-emotion-neutral` to `FRONTEND/untitled-dec-13-2026-7-12-42-pm/src/index.css` ||
+||| 2026-12-24 | CSS emotion colors | Added `--color-emotion-positive`, `--color-emotion-negative`, `--color-emotion-neutral` to `FRONTEND/untitled-dec-13-2026-7-12-42-pm/src/index.css` ||
+||| 2026-12-27 | Legacy folders deleted | `crates/` (legacy duplicate of core/engine-bin/solvers), `frontend/untitled-dec-13-2026-7-12-42-pm/` (legacy AI Studio frontend copy), `shell/src/renderer/` (legacy three.js renderer prototype), root `src/` (vestigial root package), `vendor-external/` (junk), `nul` (junk file) deleted; all work consolidated into canonical `core/`, `engine-bin/`, `solvers/`, `frontend/` ||
+||| 2026-12-27 | three-gpu-pathtracer removed | GPU path-tracing renderer removed from `SceneViewport3D.tsx` — incompatible with three.js 0.187, caused `TypeError: e is not a function` blanking the renderer viewport ||

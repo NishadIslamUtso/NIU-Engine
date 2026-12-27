@@ -14,8 +14,7 @@ commits are pinned in `vendor/README.md`.
 | Boost headers | Build dependency for Cantera (`tools/boost_1_85_0`) | Boost Software License 1.0 |
 | CUDA toolkit 12.8 | Extracted (not installed) under `tools/cuda-root` for Chrono::DEM nvcc builds | NVIDIA CUDA toolkit licence (see `tools/cuda-root`) |
 | Kenney CC0 audio packs (kenney.nl / opengameart.org) | 5 CC0 audio packs for engine audio system (Master/Music/SFX/Ambience mixer) | CC0 1.0 Universal, `vendor-external/kenney-audio/LICENSE` |
-| three-gpu-pathtracer | WebGPU path-tracing renderer in `SceneViewport3D` (`GPUPathTracer` component) | MIT, `vendor-external/three-gpu-pathtracer/LICENSE` |
-| three-mesh-bvh | BVH acceleration for ray-tracing in WebGPU viewport | MIT, `vendor-external/three-mesh-bvh/LICENSE` |
+|| three-mesh-bvh | BVH acceleration for ray-tracing in WebGPU viewport | MIT, `vendor-external/three-mesh-bvh/LICENSE` ||
 
 Local patches on top of upstream (recorded in `PLAN.md` §14; this project
 has no git/GitHub remote, so vendor trees are patched in place locally):

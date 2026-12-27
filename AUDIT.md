@@ -43,16 +43,15 @@ engine/
 │   ├── species.json             # Master species defs (DEB-audited)
 │   ├── materials.json           # Master materials
 │   └── recipes.json             # Master recipes
-├── crates/
-│   ├── niu-core/                # Engine binary + stdio protocol
-│   ├── waken-core/              # Simulation core (no game content)
-│   ├── waken-chrono|dem|fsi|chem/  # Solver bridges
-│   └── waken-godot/             # Legacy Godot viewer (reference only)
-├── niu-shell/                   # Electron shell
-├── FRONTEND/                    # React editor (renderer only)
-├── plugins/                     # Plugin packs (data/WASM/native)
-├── tools/                       # Build/test/diagnostic scripts
-└── certs/                       # Public code-signing cert only
+├── core/                # Simulation core (no game content)
+├── engine-bin/          # Engine binary + stdio protocol
+├── solvers/             # Solver bridges (chrono, dem, fsi, chem)
+├── godot-viewer/        # Legacy Godot viewer (reference only)
+├── shell/               # Electron shell
+├── frontend/            # React editor (renderer only)
+├── plugins/             # Plugin packs (data/WASM/native)
+├── tools/               # Build/test/diagnostic scripts
+└── certs/               # Public code-signing cert only
 ```
 
 | Item | Path | State | Evidence |
@@ -78,15 +77,15 @@ engine/
 | data/materials.json | data/materials.json | implemented | master materials (2860 bytes) |
 | data/recipes.json | data/recipes.json | implemented | master recipes (176 bytes) |
 | data/packs/waken_village/ | data/packs/waken_village/ | implemented | shipped village scenario pack |
-| engine-bin/ | engine-bin/ | implemented | engine binary + stdio protocol |
-| core/ | core/ | implemented | simulation core |
-| crates/waken-chrono/ | crates/waken-chrono/ | implemented | Chrono rigid/DEM bridge |
-| crates/waken-dem/ | crates/waken-dem/ | implemented | Chrono DEM bridge |
-| crates/waken-fsi/ | crates/waken-fsi/ | implemented | SPH fluids bridge |
-| crates/waken-chem/ | crates/waken-chem/ | implemented | Cantera/Reaktoro chemistry |
-| godot-viewer/ | godot-viewer/ | implemented | legacy Godot viewer (reference) |
-| niu-shell/ | niu-shell/ | implemented | Electron shell |
-| FRONTEND/ | FRONTEND/ | implemented | React editor (renderer only) |
+|| core/ | core/ | implemented | simulation core ||
+|| engine-bin/ | engine-bin/ | implemented | engine binary + stdio protocol ||
+|| solvers/chrono/ | solvers/chrono/ | implemented | Chrono rigid/DEM bridge ||
+|| solvers/dem/ | solvers/dem/ | implemented | Chrono DEM bridge ||
+|| solvers/fsi/ | solvers/fsi/ | implemented | SPH fluids bridge ||
+|| solvers/chem/ | solvers/chem/ | implemented | Cantera/Reaktoro chemistry ||
+|| godot-viewer/ | godot-viewer/ | implemented | legacy Godot viewer (reference) ||
+|| shell/ | shell/ | implemented | Electron shell ||
+|| frontend/ | frontend/ | implemented | React editor (renderer only) ||
 | plugins/ | plugins/ | implemented | example-terrace-pack, example-wasm, example-native |
 | tools/ | tools/ | implemented | build/test/diagnostic scripts |
 | certs/ | certs/ | implemented | public code-signing cert only |
@@ -370,7 +369,23 @@ private key stays in owner store. Release binaries signed via
 
 ---
 
-## 17. Not touched
+## 17. Deleted features (2026-12-27)
+
+The following were removed to clean up the repository:
+
+| Feature | File(s) | Reason |
+|---------|---------|--------|
+| `crates/` directory | `crates/niu-core/`, `crates/waken-core/`, `crates/waken-chrono/`, `crates/waken-dem/`, `crates/waken-fsi/`, `crates/waken-chem/`, `crates/waken-godot/` | Legacy duplicate of `core/`, `engine-bin/`, `solvers/` — all solver logic now lives in `core/` and `solvers/` |
+| `frontend/untitled-dec-13-2026-7-12-42-pm/` | `frontend/untitled-dec-13-2026-7-12-42-pm/` | Legacy AI Studio frontend copy; all work consolidated into `frontend/` |
+| `shell/src/renderer/` | `shell/src/renderer/index.html`, `shell/src/renderer/main.ts` | Legacy three.js renderer prototype; unused |
+| Root `src/` directory | `src/main.rs` | Vestigial root package; unused |
+| `three-gpu-pathtracer` path tracing | `frontend/src/components/SceneViewport3D.tsx` | Incompatible with three.js 0.187 — caused `TypeError: e is not a function` and blanked the renderer viewport |
+| `vendor-external/` | `vendor-external/` | Junk directory; deleted |
+| `nul` file | `nul` | Junk file; deleted |
+
+||
+
+## 18. Not touched
 
 - GitHub — no remote, no push, no commits (owner instruction: "don't touch github before i tell you to")
 - Cross-platform builds — Windows only per owner instruction

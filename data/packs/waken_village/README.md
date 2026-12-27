@@ -1,7 +1,7 @@
 # waken-village content pack
 
 The Waken village as pure data on top of the generalized engine core
-(`crates/waken-core`). The core contains no scenario-specific world:
+(# `core/`). The core contains no scenario-specific world:
 terrain, materials, species, recipes, structures, agents and markets
 all arrive as JSON here (or via any other scenario file with the same
 shape — see `data/minimal.json` for a different world on the same core).

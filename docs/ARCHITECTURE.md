@@ -261,10 +261,12 @@ A feature is not complete because a panel exists or a model animates. It must:
 | `docs/waken_ui_spec.md` | Editor UI spec |
 | `docs/LICENSES.md` | Auto-generated from cargo metadata |
 | `data/packs/<name>/` | Shipped scenario packs (waken_village, era_*, cc0_samples) |
-| `crates/` | Engine crates (zero Waken-specific code) |
-| `niu-shell/` | Electron shell |
-| `FRONTEND/` | React editor (renderer only) |
-| `plugins/` | Plugin packs with plugin.json |
-| `tools/` | Build/test/diagnostic scripts (not shipped) |
-| `certs/` | Public code-signing cert only |
+|| `core/` | Simulation core (no game content) ||
+|| `engine-bin/` | Engine binary + stdio protocol ||
+|| `solvers/` | Solver bridges (chrono, dem, fsi, chem) ||
+|| `shell/` | Electron shell ||
+|| `frontend/` | React editor (renderer only) ||
+|| `plugins/` | Plugin packs with plugin.json ||
+|| `tools/` | Build/test/diagnostic scripts (not shipped) ||
+|| `certs/` | Public code-signing cert only ||
 

@@ -55,7 +55,7 @@ sophisticated level. It is production-ready for simulation-style games
 cargo build --manifest-path crates\niu-core\Cargo.toml --target x86_64-pc-windows-msvc
 
 # 2. Frontend (build once; rebuild after frontend changes)
-Set-Location frontend\untitled-dec-13-2026-7-12-42-pm
+Set-Location frontend
 npm install; npm run build
 
 # 3. Shell

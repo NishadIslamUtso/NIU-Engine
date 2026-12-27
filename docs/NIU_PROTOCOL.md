@@ -178,13 +178,13 @@ are persisted in appended save-row fields). Full text: `EDITOR_HELP` in
 1. Core: `cargo build --manifest-path engine-bin/Cargo.toml`
    (on this host, MinGW-w64 must be on PATH for the C++ solver crates:
    `$env:PATH = "C:\mingw64\bin;" + $env:PATH` in PowerShell).
-2. Frontend: in `frontend/untitled-dec-13-2026-7-12-42-pm/` —
-   `npm install`, `npm run build` (Electron-ready `dist/`).
+2. Frontend: in `frontend/` —
+  `npm install`, `npm run build` (Electron-ready `dist/`).
 3. Shell: in `shell/` — `npm install`, `npm run build:main`, `npm start`
-   (loads the built frontend from `../frontend/untitled-dec-13-2026-7-12-42-pm/dist`;
-   packaged builds load `resources/frontend`). Other override: `NIU_CORE_PATH`.
+  (loads the built frontend from `../frontend/dist`;
+  packaged builds load `resources/frontend`). Other override: `NIU_CORE_PATH`.
 4. Packaged: electron-builder extraResources ships `niu-core.exe` +
-   the frontend `dist/` (see `niu-shell/package.json`).
+  the frontend `dist/` (see `shell/package.json`).
 
 There is no dev-server mode in the shipped app: the shell always loads the
 built frontend (`--dev` / `NIU_DEV_URL` / Vite on 127.0.0.1:3000 were removed
