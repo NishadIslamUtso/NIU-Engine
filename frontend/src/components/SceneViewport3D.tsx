@@ -275,13 +275,6 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
   // WebGPU & Path Tracing state (Step 8)
   const [useWebGPU, setUseWebGPU] = useState(false);
   const [webgpuAvailable, setWebgpuAvailable] = useState(false);
-  const [pathTracerMode, setPathTracerMode] = useState(false);
-  const [pathTracerSamples, setPathTracerSamples] = useState(64);
-  const [pathTracerProgress, setPathTracerProgress] = useState(0);
-  const pathTracerRef = useRef<WebGPUPathTracer | null>(null);
-  const pathTracerSceneRef = useRef<THREE.Scene | null>(null);
-  const pathTracerCameraRef = useRef<THREE.Camera | null>(null);
-  const pathTracerRendererRef = useRef<WebGPURenderer | null>(null);
   useEffect(() => {
     const tick = () => {
       const ctx = threeRef.current;
@@ -1128,29 +1121,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         }
       });
 
-      // Path Tracer rendering (Step 8b)
-      if (pathTracerMode && pathTracerRef.current && pathTracerSceneRef.current && pathTracerCameraRef.current && pathTracerRendererRef.current) {
-        const pathTracer = pathTracerRef.current;
-        const pathTracerScene = pathTracerSceneRef.current;
-        const pathTracerCamera = pathTracerCameraRef.current;
-        const gpuRenderer = pathTracerRendererRef.current;
-        
-        // Update camera to match current view
-        pathTracer.setCamera(pathTracerCamera);
-        pathTracer.maxSamples = pathTracerSamples;
-        
-        // Render one sample
-        pathTracer.renderSample();
-        
-        // Update progress (async readback, don't await)
-        if (pathTracerSamples > 0) {
-          pathTracer.getSampleCountsAsync().then(counts => {
-            setPathTracerProgress(counts.finished);
-          }).catch(() => {});
-        }
-        
-        // The path tracer renders to canvas automatically via renderSample()
-      } else if (postBloomRef.current && ctx.activeCam === ctx.perspCam) {
+      if (postBloomRef.current && ctx.activeCam === ctx.perspCam) {
         ctx.composer.render();
       } else {
         ctx.renderer.render(ctx.scene, ctx.activeCam);
@@ -2113,44 +2084,6 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               >
                 {useWebGPU ? 'WebGPU' : 'WebGL'}
               </button>
-            )}
-            {useWebGPU && webgpuAvailable && (
-              <button
-                type="button"
-                onClick={() => setPathTracerMode((v) => !v)}
-                title={pathTracerMode ? 'Exit Path Tracer' : 'Enter Path Tracer'}
-                className={`whitespace-nowrap rounded-xs border px-gutter-xs py-gutter-2xs font-label text-label-sm ${
-                  pathTracerMode
-                    ? 'bg-error-container text-on-error-container border-error/50'
-                    : 'bg-surface-container-lowest border-outline-variant text-on-surface-variant hover:border-primary'
-                }`}
-              >
-                {pathTracerMode ? 'Path Tracer' : 'Path Tracer'}
-              </button>
-            )}
-            {pathTracerMode && (
-              <div className="flex items-center gap-gutter-xs">
-                <span className="text-on-surface-variant font-mono text-mono-xs">Samples:</span>
-                <input
-                  type="range"
-                  min={1}
-                  max={256}
-                  value={pathTracerSamples}
-                  onChange={(e) => setPathTracerSamples(Number(e.target.value))}
-                  className="accent-primary w-32"
-                />
-                <span className="font-mono text-mono-xs text-on-surface-variant w-16 text-right">
-                  {pathTracerSamples}
-                </span>
-                {pathTracerProgress > 0 && pathTracerProgress < 1 && (
-                  <div className="w-24 h-2 bg-surface-container rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-primary transition-all duration-300"
-                      style={{ width: `${pathTracerProgress * 100}%` }}
-                    />
-                  </div>
-                )}
-              </div>
             )}
           </div>
 
