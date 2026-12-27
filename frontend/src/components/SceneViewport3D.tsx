@@ -471,33 +471,41 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     checkWebGPU();
 
     // Create WebGL renderer as default (WebGPU will be created on demand)
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    const gl = renderer.getContext();
+    let renderer: THREE.WebGLRenderer | null = null;
+    let gl: WebGLRenderingContext | null = null;
     let isSoftwareGl = false;
+    let webglInitError: string | null = null;
     try {
-      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-      if (dbg) {
-        const rendererStr = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
-        isSoftwareGl = /SwiftShader|llvmpipe|Software|Mesa/i.test(rendererStr);
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      gl = renderer.getContext();
+      try {
+        const dbg = gl!.getExtension('WEBGL_debug_renderer_info');
+        if (dbg) {
+          const rendererStr = String(gl!.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+          isSoftwareGl = /SwiftShader|llvmpipe|Software|Mesa/i.test(rendererStr);
+        }
+      } catch {
+        isSoftwareGl = false;
       }
-    } catch {
-      isSoftwareGl = false;
+      if (renderer) {
+        renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(width, height);
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.05;
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFShadowMap;
+        renderer.domElement.style.display = 'block';
+        renderer.domElement.style.width = '100%';
+        renderer.domElement.style.height = '100%';
+        container.appendChild(renderer.domElement);
+        renderer.domElement.style.display = 'block';
+        renderer.domElement.style.maxWidth = '100%';
+      }
+    } catch (e) {
+      webglInitError = e instanceof Error ? e.message : 'WebGL renderer creation failed';
+      console.error('[SceneViewport3D] WebGL init failed:', webglInitError);
     }
-
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(width, height);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
-    // Apply renderer settings from core
-    renderer.domElement.style.display = 'block';
-    renderer.domElement.style.width = '100%';
-    renderer.domElement.style.height = '100%';
-    container.appendChild(renderer.domElement);
-    renderer.domElement.style.display = 'block';
-    renderer.domElement.style.maxWidth = '100%';
 
     const handleContextLost = (ev: Event) => {
       ev.preventDefault();

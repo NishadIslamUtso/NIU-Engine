@@ -1,5 +1,6 @@
 ﻿import React, { useEffect, useRef, useState } from 'react';
 import { SceneViewport3D } from './components/SceneViewport3D';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { BottomDock } from './components/docks/BottomDock';
 import { LeftDock } from './components/docks/LeftDock';
 import { RightDock } from './components/docks/RightDock';
@@ -735,14 +736,15 @@ const WorkbenchShell: React.FC = () => {
             </div>
 
             <div className="flex min-h-0 min-w-0 overflow-hidden">
-              <div className="min-w-0 flex-1">
+              <ErrorBoundary>
                 <SceneViewport3D
                   onToggleLeftDock={() => setLeftCollapsed((v) => !v)}
                   onToggleRightDock={() => setRightCollapsed((v) => !v)}
                 />
-              </div>
+              </ErrorBoundary>
               {displayFlags.splitView && (
                 <div className="min-w-0 flex-1 border-l border-outline-variant">
+                <ErrorBoundary>
                   <SceneViewport3D
                     key={`pane2-${displayFlags.secondView ?? '2dTop'}`}
                     panePreset={
@@ -763,6 +765,7 @@ const WorkbenchShell: React.FC = () => {
                     }
                     lockRotate={displayFlags.secondView === '2dTop'}
                   />
+                </ErrorBoundary>
                 </div>
               )}
             </div>
