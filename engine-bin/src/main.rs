@@ -1691,6 +1691,16 @@ fn load_optional_data_packs(world: &mut World, scenario_path: Option<&std::path:
         }
     }
     let ext_mat = data_dir.join("materials_extended.json");
+    let sp_prof = data_dir.join("species_profiles.json");
+    if sp_prof.exists() {
+        match fs::read_to_string(&sp_prof) {
+            Ok(text) => match world.load_species_profiles_json(&text) {
+                Ok(n) => eprintln!("Loaded {} species cognition profiles from {}", n, sp_prof.display()),
+                Err(e) => eprintln!("Warning: failed to load {}: {}", sp_prof.display(), e),
+            },
+            Err(e) => eprintln!("Warning: failed to read {}: {}", sp_prof.display(), e),
+        }
+    }
     if ext_mat.exists() {
         match fs::read_to_string(&ext_mat) {
             Ok(text) => match world.load_materials_json(&text) {

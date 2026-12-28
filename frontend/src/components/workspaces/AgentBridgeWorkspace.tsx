@@ -387,6 +387,38 @@ export const AgentBridgeWorkspace: React.FC = () => {
                 </button>
               </div>
             )}
+            <div className="grid grid-cols-3 gap-1">
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await runBridgeCommands(['economy_stats']);
+                  setCliResults((prev) => [{ cmd: 'economy_stats', ok: Boolean(res[0]?.ok), out: res[0]?.output ?? '' }, ...prev]);
+                }}
+                className="rounded-xs border border-outline-variant bg-surface-container px-1.5 py-0.5 font-label text-label-sm text-primary hover:border-primary"
+              >
+                Economy Stats
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await runBridgeCommands(['politics_stats']);
+                  setCliResults((prev) => [{ cmd: 'politics_stats', ok: Boolean(res[0]?.ok), out: res[0]?.output ?? '' }, ...prev]);
+                }}
+                className="rounded-xs border border-outline-variant bg-surface-container px-1.5 py-0.5 font-label text-label-sm text-primary hover:border-primary"
+              >
+                Politics Stats
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await runBridgeCommands(['hold_election']);
+                  setCliResults((prev) => [{ cmd: 'hold_election', ok: Boolean(res[0]?.ok), out: res[0]?.output ?? '' }, ...prev]);
+                }}
+                className="rounded-xs border border-primary/50 bg-secondary-container px-1.5 py-0.5 font-label text-label-sm text-on-secondary-container hover:brightness-110"
+              >
+                Hold Election
+              </button>
+            </div>
             <div className="flex items-center gap-1">
               <input
                 type="text"

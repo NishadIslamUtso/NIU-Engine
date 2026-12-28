@@ -294,3 +294,13 @@
 - Verified live in Electron (`verify-v13.cjs`): `ok: true`, `frozenWhilePaused: true` (`dy: 0, dxz: 0, walkBlend: 0`), `49–51 FPS` idle / `36 FPS` running, `Tick 2550 → 2559`, live `npc_species 11335 canine` command verified, `consoleErrors: []`, `pageErrors: []`.
 - Visually inspected `v13_trash_dump_dry.png` and `v13_agent_bridge.png`.
 - Honest open scope: full 1,290-card `npc-engine/` catalogue is not merged verbatim yet; 3D rigs remain stylized CC0 Quaternius assets; native C++ Chrono/Cantera SDKs and local LLM (`ollama`) remain external.
+
+## v14 Completed & Verified (2026-12-28)
+- Implemented runtime `SpeciesCognitionProfile` (auto-loaded from `data/species_profiles.json` in `engine-bin/src/main.rs`), enforcing `metabolic_rate`, `needs_weights`, and `allowed_actions` inside `agent_physiology()` and Utility AI.
+- Implemented learned Utility-AI scoring (`score_utility_action`, `choose_utility_action`, `utility_scores <aid>`) driven by species-weighted urges, Big Five/traits, `implicit_values`, `skills`, emergent `morals`, and `economy.tax_rate`, wired into `tick_agents()` for `LOD >= 2` non-scripted agents.
+- Implemented `SupplyChainEconomy` (12 itemized commodities with chained production, scarcity pricing cascading into `Market`, wage taxes into `treasury_coins`) and `CivicGovernance` (crime -> pending court cases -> `"court_trial"` restitution/moral shifts, democratic faction elections every 300 ticks or via `hold_election` enacting tax/law policies), serialized/migrated cleanly in saves and exposed via `economy_stats`, `politics_stats`, `hold_election`, `set_tax`, `file_case`.
+- Verified **`132 passed; 0 failed`** (`cargo test --lib --quiet`, 3.33s) and built/staged release `shell/resources/core/niu-core.exe` (44.04s).
+- Added 1-click `Economy Stats`, `Politics Stats`, and `Hold Election` controls in `AgentBridgeWorkspace.tsx`.
+- Built frontend (`4.93s`), repackaged Electron, and verified live with `verify-v14.cjs`: `ok: true`, `pausedAgentCheck.frozenWhilePaused: true` (`dy: 0`), `runningFps: 39`, `Tick 2550 → 2559`, `economyLive: true`, `politicsLive: true`, `electionLive: true`, `consoleErrors: []`, `pageErrors: []`.
+- Visually inspected `v14_economy_politics.png`.
+- Remaining external-only items: optional native C++ Chrono/Cantera SDKs, local LLM server (`ollama`/`llama.cpp`), and bespoke AAA/Sifu-sculpted 3D asset packs.

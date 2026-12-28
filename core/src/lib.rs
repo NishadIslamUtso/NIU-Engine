@@ -3803,7 +3803,118 @@ pub struct World {
         pub agent_lod: BTreeMap<u64, u8>,
         /// Per-agent autonomy mode ("free", "scripted", "authored").
         pub agent_mode: BTreeMap<u64, String>,
+        /// Loaded taxonomy species cognition profiles (id -> profile).
+        pub species_profiles: BTreeMap<String, SpeciesCognitionProfile>,
+        /// Itemized multi-resource supply-chain economy (stocks, scarcity prices, taxes, treasury).
+        pub economy: SupplyChainEconomy,
+        /// Faction governance, enacted laws, elections, and court trial queue.
+        pub governance: CivicGovernance,
     }
+
+/// Data-driven taxonomy cognition profile (matches `data/species_profiles.json`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SpeciesCognitionProfile {
+    pub id: String,
+    pub cognition_tier: u8,
+    pub needs_weights: BTreeMap<String, f64>,
+    pub allowed_actions: Vec<String>,
+    pub moral_prior_range: [f64; 2],
+    pub metabolic_rate: f64,
+}
+
+impl SpeciesCognitionProfile {
+    pub fn defaults() -> BTreeMap<String, Self> {
+        let mut m = BTreeMap::new();
+        let mut make = |id: &str, tier: u8, nw: &[(&str, f64)], acts: &[&str], mp: [f64; 2], met: f64| {
+            m.insert(id.to_string(), Self {
+                id: id.to_string(),
+                cognition_tier: tier,
+                needs_weights: nw.iter().map(|(k, v)| ((*k).to_string(), *v)).collect(),
+                allowed_actions: acts.iter().map(|s| (*s).to_string()).collect(),
+                moral_prior_range: mp,
+                metabolic_rate: met,
+            });
+        };
+        make("human", 3, &[("hunger",1.0),("thirst",1.0),("sleep",1.0),("social",0.9),("curiosity",0.8),("territory",0.5)],
+             &["eat","drink","rest","work","craft","trade","socialize","explore","heal","improvise","steal","build","learn","invent","argue"], [0.40,0.60], 1.0);
+        make("livestock", 1, &[("hunger",1.2),("thirst",1.1),("sleep",0.9),("social",0.6),("curiosity",0.25),("territory",0.35)],
+             &["eat","drink","rest","graze","flee","herd","mate","defend"], [0.45,0.55], 0.95);
+        make("canine", 2, &[("hunger",1.1),("thirst",1.0),("sleep",0.95),("social",0.95),("curiosity",0.7),("territory",0.9)],
+             &["eat","drink","rest","hunt","pack_follow","guard","bark","fight","flee","play","explore"], [0.42,0.58], 1.15);
+        make("feline", 2, &[("hunger",1.05),("thirst",0.85),("sleep",1.35),("social",0.35),("curiosity",0.9),("territory",0.95)],
+             &["eat","drink","rest","stalk","hunt","groom","fight","flee","climb","play","explore"], [0.40,0.55], 1.05);
+        make("rodent", 1, &[("hunger",1.35),("thirst",0.95),("sleep",0.9),("social",0.5),("curiosity",0.85),("territory",0.4)],
+             &["eat","drink","rest","scavenge","hide","flee","gnaw","breed","steal"], [0.45,0.55], 1.40);
+        make("avian", 2, &[("hunger",1.25),("thirst",0.9),("sleep",0.95),("social",0.75),("curiosity",0.8),("territory",0.7)],
+             &["eat","drink","rest","forage","flock","fly","sing","flee","nest","explore"], [0.45,0.55], 1.35);
+        make("aquatic", 1, &[("hunger",1.0),("thirst",0.0),("sleep",0.6),("social",0.55),("curiosity",0.4),("territory",0.5)],
+             &["eat","rest","swim","school","spawn","flee"], [0.48,0.52], 0.70);
+        make("insect", 0, &[("hunger",1.1),("thirst",0.5),("sleep",0.4),("social",0.8),("curiosity",0.3),("territory",0.3)],
+             &["forage","carry","swarm","rest","flee","pollinate"], [0.50,0.50], 0.55);
+        make("mythic", 3, &[("hunger",0.5),("thirst",0.5),("sleep",0.6),("social",0.7),("curiosity",1.0),("territory",1.1)],
+             &["eat","drink","rest","hunt","channel_flux","fly","guard","socialize","learn","invent","fight","flee","explore","improvise"], [0.35,0.65], 0.85);
+        m
+    }
+}
+
+/// Itemized multi-resource supply-chain economy (ore -> ingot -> tool, timber -> plank, grain -> flour -> bread, herb -> medicine).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SupplyChainEconomy {
+    pub stocks: BTreeMap<String, f64>,
+    pub prices: BTreeMap<String, f64>,
+    pub tax_rate: f64,
+    pub treasury_coins: f64,
+    pub base_wage: f64,
+}
+
+impl Default for SupplyChainEconomy {
+    fn default() -> Self {
+        let seeded: &[(&str, f64, f64)] = &[
+            ("iron_ore", 120.0, 2.0),
+            ("iron_ingot", 60.0, 5.0),
+            ("iron_tool", 35.0, 12.0),
+            ("timber", 180.0, 1.5),
+            ("plank", 100.0, 3.5),
+            ("grain", 220.0, 1.2),
+            ("flour", 120.0, 2.4),
+            ("bread", 90.0, 3.2),
+            ("herb", 80.0, 2.2),
+            ("medicine", 40.0, 8.0),
+            ("mud_brick", 260.0, 0.8),
+            ("cloth", 70.0, 4.5),
+        ];
+        let mut stocks = BTreeMap::new();
+        let mut prices = BTreeMap::new();
+        for (k, s, p) in seeded {
+            stocks.insert((*k).to_string(), *s);
+            prices.insert((*k).to_string(), *p);
+        }
+        Self { stocks, prices, tax_rate: 0.08, treasury_coins: 150.0, base_wage: 2.0 }
+    }
+}
+
+/// Faction governance, enacted laws, elections, and court trials.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CivicGovernance {
+    pub ruling_faction: String,
+    pub active_laws: Vec<String>,
+    /// (offender_id, charge, tick_filed)
+    pub pending_cases: Vec<(u64, String, u64)>,
+    pub elections_held: u64,
+    pub trials_held: u64,
+}
+
+impl Default for CivicGovernance {
+    fn default() -> Self {
+        Self {
+            ruling_faction: "Civic Reformers".into(),
+            active_laws: vec!["no_steal".into(), "no_hit".into()],
+            pending_cases: Vec::new(),
+            elections_held: 0,
+            trials_held: 0,
+        }
+    }
+}
 
 /// A spatial chunk covering a region of the world grid.
 /// Chunks are used for LOD, streaming, and parallel processing.
@@ -3902,6 +4013,9 @@ impl World {
             agent_backstory: BTreeMap::new(),
             agent_lod: BTreeMap::new(),
             agent_mode: BTreeMap::new(),
+            species_profiles: SpeciesCognitionProfile::defaults(),
+            economy: SupplyChainEconomy::default(),
+            governance: CivicGovernance::default(),
         }
     }
     pub fn spawn(&mut self, pos: [f64; 3]) -> EntityId {
@@ -5006,6 +5120,228 @@ impl World {
             if let Some(sg) = g.subgoals.first_mut() {
                 sg.met = a.food >= 2.0 && a.thirst < 50.0;
             }
+        }
+    }
+
+    pub fn load_species_profiles_json(&mut self, json: &str) -> Result<usize, String> {
+        let v: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("species_profiles: {}", e))?;
+        let arr = v.get("profiles").and_then(|x| x.as_array()).ok_or("species_profiles: missing profiles array")?;
+        let mut count = 0usize;
+        for item in arr {
+            let prof: SpeciesCognitionProfile = serde_json::from_value(item.clone())
+                .map_err(|e| format!("species_profiles entry: {}", e))?;
+            self.species_profiles.insert(prof.id.clone(), prof);
+            count += 1;
+        }
+        Ok(count)
+    }
+
+    pub fn agent_allows_action(&self, aid: EntityId, action: &str) -> bool {
+        let sp = self.agent_species.get(&aid.0).map(|s| s.as_str()).unwrap_or("human");
+        match self.species_profiles.get(sp) {
+            Some(prof) => prof.allowed_actions.iter().any(|a| a == action),
+            None => true,
+        }
+    }
+
+    pub fn score_utility_action(&self, aid: EntityId, a: &Agent, action: &str) -> f64 {
+        if !self.agent_allows_action(aid, action) {
+            return f64::NEG_INFINITY;
+        }
+        let sp = self.agent_species.get(&aid.0).map(|s| s.as_str()).unwrap_or("human");
+        let nw = |k: &str| -> f64 {
+            self.species_profiles.get(sp)
+                .and_then(|p| p.needs_weights.get(k).copied())
+                .unwrap_or(1.0)
+        };
+        let tr = |k: &str, def: f64| -> f64 {
+            self.agent_traits.get(&(aid.0, k.to_string())).copied().unwrap_or(def).clamp(0.0, 1.0)
+        };
+        let pers = self.persons.get(&aid.0);
+        let learned = pers.and_then(|p| p.implicit_values.get(action).copied()).unwrap_or(0.0) as f64;
+        let skill = pers.and_then(|p| p.skills.get(action).copied()).unwrap_or(0.0) as f64;
+        let moral = |k: &str| -> f64 {
+            pers.and_then(|p| p.personality.morals.get(k).copied()).unwrap_or(0.5) as f64
+        };
+        let base = match action {
+            "eat" => a.hunger * 1.15 * nw("hunger") + if a.food > 0.2 { 15.0 } else { -20.0 },
+            "drink" => a.thirst * 1.15 * nw("thirst"),
+            "rest" => a.sleep_pressure * 1.05 * nw("sleep") + (100.0 - a.health) * 0.4,
+            "heal" => (if a.ill > 0.1 { 75.0 } else { 0.0 }) + (100.0 - a.health) * 0.7 + moral("care") * 12.0,
+            "work" => 22.0 + tr("conscientiousness", 0.5) * 24.0 + self.economy.tax_rate * 25.0 - a.sleep_pressure * 0.2,
+            "trade" => 14.0 + a.goods * 2.5 + tr("greed", 0.3) * 18.0,
+            "craft" => 16.0 + tr("openness", 0.5) * 16.0 + tr("conscientiousness", 0.5) * 14.0,
+            "socialize" => a.social_need * 0.9 * nw("social") + tr("extraversion", 0.5) * 18.0 + moral("care") * 8.0,
+            "explore" => a.curiosity * 0.9 * nw("curiosity") + tr("openness", 0.5) * 18.0,
+            "improvise" => 10.0 + tr("openness", 0.5) * 26.0 + a.curiosity * 0.2,
+            "steal" => {
+                let desperation = if a.hunger > 70.0 && a.coins < 2.0 { 38.0 } else { 0.0 };
+                desperation + tr("greed", 0.3) * 32.0 - moral("fairness") * 40.0 - moral("authority") * 25.0 - tr("conscientiousness", 0.5) * 18.0
+            }
+            _ => 10.0,
+        };
+        base + learned * 28.0 + skill * 18.0
+    }
+
+    pub fn choose_utility_action(&self, aid: EntityId, a: &Agent) -> (String, f64) {
+        let candidates = ["eat", "drink", "rest", "work", "trade", "craft", "socialize", "explore", "heal", "improvise", "steal"];
+        let mut best = ("rest".to_string(), f64::NEG_INFINITY);
+        for act in candidates {
+            let s = self.score_utility_action(aid, a, act);
+            if s > best.1 {
+                best = (act.to_string(), s);
+            }
+        }
+        best
+    }
+
+    pub fn hold_election(&mut self) -> String {
+        let mut votes: BTreeMap<String, f64> = BTreeMap::new();
+        for (aid, a) in self.agents() {
+            if a.age < ADULT_AGE || a.health <= 0.0 { continue; }
+            let fac = self.agent_faction.get(&aid.0).cloned().unwrap_or_else(|| "Civic Reformers".into());
+            // High tax swings voters toward lower-tax factions (Merchant League / Agrarian Guild)
+            let target = if self.economy.tax_rate > 0.14 && self.rng.next_f64() < 0.35 {
+                "Merchant League".into()
+            } else {
+                fac
+            };
+            *votes.entry(target).or_insert(0.0) += 1.0;
+        }
+        let winner = votes.into_iter()
+            .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.0.cmp(&b.0)))
+            .map(|(k, _)| k)
+            .unwrap_or_else(|| "Civic Reformers".into());
+        self.governance.ruling_faction = winner.clone();
+        self.governance.elections_held += 1;
+        match winner.as_str() {
+            "Merchant League" => {
+                self.economy.tax_rate = 0.05;
+                self.governance.active_laws = vec!["no_steal".into(), "free_trade".into()];
+            }
+            "Civic Reformers" => {
+                self.economy.tax_rate = 0.10;
+                self.governance.active_laws = vec!["no_steal".into(), "no_hit".into(), "clinic_subsidy".into()];
+            }
+            "Agrarian Guild" => {
+                self.economy.tax_rate = 0.06;
+                self.governance.active_laws = vec!["no_steal".into(), "grain_subsidy".into()];
+            }
+            _ => {
+                self.economy.tax_rate = 0.08;
+                self.governance.active_laws = vec!["no_steal".into(), "no_hit".into(), "strict_curfew".into()];
+            }
+        }
+        let _ = self.events.push(self.clock.tick, vec![], "election",
+            &format!("{} won election (tax={:.0}%)", winner, self.economy.tax_rate * 100.0), None);
+        winner
+    }
+
+    pub fn tick_economy_and_politics(&mut self, _dt: f64) {
+        let tick = self.clock.tick;
+        if tick == 0 || tick % 20 != 0 { return; }
+
+        let agents = self.agents();
+        let count_job = |j: u8| -> f64 {
+            agents.iter().filter(|(_, a)| a.age >= ADULT_AGE && a.job == j).count() as f64
+        };
+        let farmers = count_job(JOB_FARMER).max(0.5);
+        let loggers = count_job(JOB_LUMBERJACK).max(0.5);
+        let builders = count_job(JOB_BUILDER).max(0.5);
+        let herbalists = count_job(JOB_HERBALIST).max(0.5);
+        let cooks = count_job(JOB_COOK).max(0.5);
+
+        let econ = &mut self.economy;
+        let get_s = |m: &BTreeMap<String, f64>, k: &str| m.get(k).copied().unwrap_or(0.0);
+        // Supply-chain transforms: ore -> ingot -> tool, timber -> plank, grain -> flour -> bread, herb -> medicine, mud_brick
+        let ore_add = builders * 0.4;
+        *econ.stocks.entry("iron_ore".into()).or_insert(0.0) += ore_add;
+        let ore_use = get_s(&econ.stocks, "iron_ore").min(builders * 0.35);
+        *econ.stocks.entry("iron_ore".into()).or_insert(0.0) -= ore_use;
+        *econ.stocks.entry("iron_ingot".into()).or_insert(0.0) += ore_use * 0.7;
+        let ing_use = get_s(&econ.stocks, "iron_ingot").min(builders * 0.2);
+        *econ.stocks.entry("iron_ingot".into()).or_insert(0.0) -= ing_use;
+        *econ.stocks.entry("iron_tool".into()).or_insert(0.0) += ing_use * 0.65;
+
+        *econ.stocks.entry("timber".into()).or_insert(0.0) += loggers * 0.8;
+        let t_use = get_s(&econ.stocks, "timber").min(loggers * 0.5);
+        *econ.stocks.entry("timber".into()).or_insert(0.0) -= t_use;
+        *econ.stocks.entry("plank".into()).or_insert(0.0) += t_use * 0.85;
+
+        *econ.stocks.entry("grain".into()).or_insert(0.0) += farmers * 1.2;
+        let g_use = get_s(&econ.stocks, "grain").min(cooks * 0.9);
+        *econ.stocks.entry("grain".into()).or_insert(0.0) -= g_use;
+        *econ.stocks.entry("flour".into()).or_insert(0.0) += g_use * 0.8;
+        let f_use = get_s(&econ.stocks, "flour").min(cooks * 0.85);
+        *econ.stocks.entry("flour".into()).or_insert(0.0) -= f_use;
+        *econ.stocks.entry("bread".into()).or_insert(0.0) += f_use * 1.1;
+
+        *econ.stocks.entry("herb".into()).or_insert(0.0) += herbalists * 0.5;
+        let h_use = get_s(&econ.stocks, "herb").min(herbalists * 0.4);
+        *econ.stocks.entry("herb".into()).or_insert(0.0) -= h_use;
+        *econ.stocks.entry("medicine".into()).or_insert(0.0) += h_use * 0.75;
+
+        *econ.stocks.entry("mud_brick".into()).or_insert(0.0) += builders * 0.9;
+
+        // Population consumption keeps prices dynamic
+        let pop = agents.len() as f64;
+        for (k, c) in [("bread", pop * 0.06), ("iron_tool", pop * 0.004), ("medicine", pop * 0.005), ("plank", pop * 0.01)] {
+            let e = econ.stocks.entry(k.into()).or_insert(0.0);
+            *e = (*e - c).max(0.0);
+        }
+
+        // Dynamic scarcity pricing -> cascades into Market prices
+        let bases: &[(&str, f64, f64)] = &[
+            ("iron_ore", 100.0, 2.0), ("iron_ingot", 55.0, 5.0), ("iron_tool", 30.0, 12.0),
+            ("timber", 150.0, 1.5), ("plank", 85.0, 3.5), ("grain", 180.0, 1.2),
+            ("flour", 100.0, 2.4), ("bread", 80.0, 3.2), ("herb", 70.0, 2.2),
+            ("medicine", 35.0, 8.0), ("mud_brick", 200.0, 0.8), ("cloth", 60.0, 4.5),
+        ];
+        for (k, target, base_p) in bases {
+            let stock = get_s(&econ.stocks, k).max(1.0);
+            let p = (base_p * (target / stock)).clamp(base_p * 0.4, base_p * 4.0);
+            econ.prices.insert((*k).to_string(), (p * 100.0).round() / 100.0);
+        }
+        // Taxes collected on total adult wages
+        let workers = agents.iter().filter(|(_, a)| a.age >= ADULT_AGE && a.job != JOB_NONE).count() as f64;
+        let gross_wages = workers * econ.base_wage * 0.1;
+        let tax = gross_wages * econ.tax_rate;
+        econ.treasury_coins += tax;
+        let bread_p = econ.prices.get("bread").copied().unwrap_or(2.0);
+        let tool_p = econ.prices.get("iron_tool").copied().unwrap_or(10.0);
+
+        for (mid, mut mkt) in self.markets() {
+            mkt.food_price = (bread_p * 0.7).clamp(0.8, 12.0);
+            mkt.goods_price = (tool_p * 0.35).clamp(1.0, 18.0);
+            self.set_market(mid, mkt);
+        }
+
+        // Resolve up to 2 pending court trials
+        for _ in 0..2 {
+            if self.governance.pending_cases.is_empty() { break; }
+            let (def_id, charge, _filed) = self.governance.pending_cases.remove(0);
+            let aid = EntityId(def_id);
+            let mut fine = 0.0;
+            if let Some(mut def) = self.agent(aid) {
+                fine = def.coins.min(5.0);
+                def.coins -= fine;
+                self.set_agent(aid, def);
+            }
+            self.economy.treasury_coins += fine;
+            self.governance.trials_held += 1;
+            if let Some(p) = self.persons.get_mut(&def_id) {
+                let am = p.personality.morals.entry("authority".into()).or_insert(0.5);
+                *am = (*am + 0.04).clamp(0.0, 1.0);
+                let fm = p.personality.morals.entry("fairness".into()).or_insert(0.5);
+                *fm = (*fm + 0.03).clamp(0.0, 1.0);
+            }
+            let _ = self.events.push(tick, vec![def_id], "court_trial",
+                &format!("convicted of {} (restitution {:.1} coins)", charge, fine), None);
+        }
+
+        // Periodic democratic faction election every 300 ticks
+        if tick % 300 == 0 && !agents.is_empty() {
+            let _ = self.hold_election();
         }
     }
 
@@ -7518,14 +7854,19 @@ impl World {
         if a.blood < 0.4 { a.health -= (0.4 - a.blood) * 2.0 * dt; }
         if a.cut < 0.1 { a.blood = (a.blood + 0.03 * dt).min(1.0); }
         recompute_injury(&mut a);
-        a.hunger = (a.hunger + 1.0 * dt).min(100.0);
+        let sp_prof = self.agent_species.get(&aid.0).and_then(|k| self.species_profiles.get(k));
+        let met = sp_prof.map(|p| p.metabolic_rate).unwrap_or(1.0);
+        let hw = sp_prof.and_then(|p| p.needs_weights.get("hunger").copied()).unwrap_or(1.0);
+        let tw = sp_prof.and_then(|p| p.needs_weights.get("thirst").copied()).unwrap_or(1.0);
+        let sw = sp_prof.and_then(|p| p.needs_weights.get("sleep").copied()).unwrap_or(1.0);
+        a.hunger = (a.hunger + 1.0 * met * hw * dt).min(100.0);
         if a.hunger >= 100.0 { a.health -= 1.0 * dt; }
         // Well-fed: regenerate health when not starving
         if a.hunger < 80.0 && a.health < 100.0 {
             a.health = (a.health + 1.0 * dt).min(100.0);
         }
-        // Thirst: builds over time, faster when hot/working.
-        a.thirst = (a.thirst + 0.8 * dt).min(100.0);
+        // Thirst: builds over time, faster when hot/working (0 for aquatic species).
+        a.thirst = (a.thirst + 0.8 * met * tw * dt).min(100.0);
         if a.thirst >= 100.0 { a.health -= 0.5 * dt; }
         // Circadian rhythm: sleep pressure builds during day, recovers at night (18:00..06:00).
         let is_night = self.calendar.is_night(tick_now);
@@ -7535,7 +7876,7 @@ impl World {
             a.sleep_pressure = (a.sleep_pressure - recovery_rate * dt).max(0.0);
         } else {
             // Wake pressure: builds during day
-            a.sleep_pressure = (a.sleep_pressure + 2.0 * dt).min(100.0);
+            a.sleep_pressure = (a.sleep_pressure + 2.0 * met * sw * dt).min(100.0);
         }
         // Thermoregulation: comfort range 15-25°C. (Per-agent parcel scan removed for O(A) scaling.)
         let has_shelter = self.cell_pos.values().next().is_some()
@@ -9050,6 +9391,17 @@ pub fn tick_agents(&mut self, dt: f64) {
                 };
                 self.agent_class.insert(aid.0, cls.into());
 
+                // Learned Utility-AI decision brain for LOD >= 2 free/authored agents
+                let is_scripted = self.agent_mode.get(&aid.0).map(|m| m == "scripted").unwrap_or(false);
+                if adetail >= 1.5 && !is_scripted {
+                    let (best_act, _score) = self.choose_utility_action(aid, &a);
+                    if let Some(p) = self.persons.get_mut(&aid.0) {
+                        p.last_act = best_act.clone();
+                    }
+                    if best_act == "improvise" && self.rng.next_f64() < 0.05 * dt.min(1.0) {
+                        let _ = self.events.push(tick_now, vec![aid.0], "improvised_action", "agent improvised with local object", None);
+                    }
+                }
                 self.tick_agent_behavior(aid, &mut a, dt);
                 self.tick_person_mind(aid, &a, dt);
                 self.set_agent(aid, a);
@@ -10844,6 +11196,7 @@ pub fn tick_agents(&mut self, dt: f64) {
         self.tick_biology(dt);
         self.tick_cohorts(dt);
         self.tick_agents(dt);
+        self.tick_economy_and_politics(dt);
         self.tick_beliefs(dt);
         self.tick_muscles(dt);
         self.tick_parcels(dt);
@@ -11556,6 +11909,8 @@ pub fn tick_agents(&mut self, dt: f64) {
             "agent_backstory": self.agent_backstory,
             "agent_lod": self.agent_lod,
             "agent_mode": self.agent_mode,
+            "economy": self.economy,
+            "governance": self.governance,
         });
         // Save hash verification: hash canonical re-parsed Value so float formatting matches from_json exactly.
         let save_str_raw = serde_json::to_string(&save_obj).unwrap();
@@ -11657,6 +12012,8 @@ pub fn tick_agents(&mut self, dt: f64) {
             obj.entry("agent_backstory").or_insert_with(|| serde_json::json!({}));
             obj.entry("agent_lod").or_insert_with(|| serde_json::json!({}));
             obj.entry("agent_mode").or_insert_with(|| serde_json::json!({}));
+            obj.entry("economy").or_insert_with(|| serde_json::to_value(SupplyChainEconomy::default()).unwrap());
+            obj.entry("governance").or_insert_with(|| serde_json::to_value(CivicGovernance::default()).unwrap());
             obj.insert("save_version".into(), serde_json::json!(Self::SAVE_VERSION));
             obj.insert("format_version".into(), serde_json::json!(Self::SAVE_VERSION));
         }
@@ -11909,6 +12266,12 @@ pub fn tick_agents(&mut self, dt: f64) {
         }
         if let Some(val) = v.get("agent_mode") {
             if let Ok(parsed) = serde_json::from_value::<BTreeMap<u64, String>>(val.clone()) { w.agent_mode = parsed; }
+        }
+        if let Some(val) = v.get("economy") {
+            if let Ok(parsed) = serde_json::from_value::<SupplyChainEconomy>(val.clone()) { w.economy = parsed; }
+        }
+        if let Some(val) = v.get("governance") {
+            if let Ok(parsed) = serde_json::from_value::<CivicGovernance>(val.clone()) { w.governance = parsed; }
         }
         if let Some(arr) = v.get("hidden_entities").and_then(|x| x.as_array()) {
             for t in arr {
@@ -13844,6 +14207,43 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
         world.agent_class.insert(aid.0, a[4].to_string());
         world.set_rank(aid, Rank { rank: rk, superior: 0 });
         return Ok(format!("ok: npc {} civic updated (rank={})", aid.0, rk));
+    }
+    if cmd == "economy_stats" {
+        return Ok(serde_json::to_string(&world.economy).unwrap_or_else(|_| "{}".into()));
+    }
+    if cmd == "politics_stats" {
+        return Ok(serde_json::to_string(&world.governance).unwrap_or_else(|_| "{}".into()));
+    }
+    if cmd == "hold_election" {
+        let winner = world.hold_election();
+        return Ok(format!("ok: election winner={} tax_rate={:.2} laws={:?}", winner, world.economy.tax_rate, world.governance.active_laws));
+    }
+    if cmd == "set_tax" {
+        need(2)?;
+        let rate = f(1)?.clamp(0.0, 0.40);
+        world.economy.tax_rate = rate;
+        return Ok(format!("ok: tax_rate={:.2}", rate));
+    }
+    if cmd == "file_case" {
+        need(3)?;
+        let aid = u64a(1)?;
+        let charge = a[2..].join(" ");
+        if world.governance.pending_cases.len() < 64 {
+            world.governance.pending_cases.push((aid, charge.clone(), world.clock.tick));
+        }
+        return Ok(format!("ok: filed case against {} ({})", aid, charge));
+    }
+    if cmd == "utility_scores" {
+        need(2)?;
+        let aid = EntityId(u64a(1)?);
+        let ag = world.agent(aid).ok_or("utility_scores: unknown agent id")?;
+        let mut rows: Vec<(String, f64)> = ["eat","drink","rest","work","trade","craft","socialize","explore","heal","improvise","steal"]
+            .iter()
+            .map(|act| ((*act).to_string(), world.score_utility_action(aid, &ag, act)))
+            .filter(|(_, s)| s.is_finite())
+            .collect();
+        rows.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        return Ok(serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into()));
     }
     if cmd == "affordances" {
         need(2)?;
@@ -18640,6 +19040,68 @@ mod tests {
     }
 
     #[test]
+    fn species_profile_enforces_metabolism_and_actions() {
+        let mut w = World::new(2001);
+        let c = w.spawn_cell(0, 0, 2.0, MAT_GRASS);
+        let fish = w.spawn_agent(c, 10.0, 95.0).unwrap();
+        let rodent = w.spawn_agent(c, 10.0, 95.0).unwrap();
+        apply_editor_command(&mut w, &format!("npc_species {} aquatic", fish.0)).unwrap();
+        apply_editor_command(&mut w, &format!("npc_species {} rodent", rodent.0)).unwrap();
+        assert!(!w.agent_allows_action(fish, "craft"));
+        assert!(w.agent_allows_action(fish, "swim"));
+        w.tick_agents(1.0);
+        assert!(w.agent(fish).unwrap().thirst < 1.0, "aquatic species should have zero thirst gain");
+        assert!(w.agent(rodent).unwrap().hunger > w.agent(fish).unwrap().hunger, "rodent metabolism > aquatic");
+    }
+
+    #[test]
+    fn learned_utility_ai_adapts_from_outcomes() {
+        let mut w = World::new(2002);
+        let c = w.spawn_cell(0, 0, 2.0, MAT_GRASS);
+        let a = w.spawn_agent(c, 15.0, 90.0).unwrap();
+        let ag = w.agent(a).unwrap();
+        let before = w.score_utility_action(a, &ag, "craft");
+        w.ensure_person(a);
+        if let Some(p) = w.persons.get_mut(&a.0) {
+            p.implicit_values.insert("craft".into(), 0.9);
+            p.skills.insert("craft".into(), 0.8);
+        }
+        let after = w.score_utility_action(a, &ag, "craft");
+        assert!(after > before + 30.0, "learned value + skill must boost utility score ({before} -> {after})");
+    }
+
+    #[test]
+    fn itemized_supply_chain_shortage_raises_prices() {
+        let mut w = World::new(2003);
+        let c = w.spawn_cell(0, 0, 2.0, MAT_GRASS);
+        let _m = w.spawn_market(c).unwrap();
+        let base_tool_p = w.economy.prices["iron_tool"];
+        w.economy.stocks.insert("iron_tool".into(), 2.0);
+        w.clock.tick = 20;
+        w.tick_economy_and_politics(1.0);
+        assert!(w.economy.prices["iron_tool"] > base_tool_p * 2.0, "severe shortage must spike price");
+    }
+
+    #[test]
+    fn faction_election_changes_tax_and_court_resolves_trial() {
+        let mut w = World::new(2004);
+        let c = w.spawn_cell(0, 0, 2.0, MAT_GRASS);
+        for _ in 0..4 {
+            let v = w.spawn_agent(c, 10.0, 95.0).unwrap();
+            w.agent_faction.insert(v.0, "Merchant League".into());
+        }
+        let def = w.spawn_agent(c, 10.0, 95.0).unwrap();
+        if let Some(mut d) = w.agent(def) { d.coins = 20.0; w.set_agent(def, d); }
+        w.governance.pending_cases.push((def.0, "theft".into(), 1));
+        w.clock.tick = 300;
+        w.tick_economy_and_politics(1.0);
+        assert_eq!(w.governance.ruling_faction, "Merchant League");
+        assert!((w.economy.tax_rate - 0.05).abs() < 1e-6);
+        assert_eq!(w.governance.trials_held, 1);
+        assert!(w.agent(def).unwrap().coins < 20.0, "court restitution deducted from offender");
+    }
+
+    #[test]
     fn muscle_pulls_displaced_segment_back() {
         let (mut w, ids) = cell_world();
         let body = w.spawn_character_body(ids[1], 42, 70.0).unwrap();
@@ -18918,6 +19380,9 @@ impl World {
                 self.adjust_trust(oid, aid.0, -0.25);
                 let _ = self.events.push(self.clock.tick, vec![aid.0, oid.0], "crime",
                     &format!("theft committed ({:.1} coins, {:.1} food)", stolen_coins, stolen_food), None);
+                if self.governance.pending_cases.len() < 64 {
+                    self.governance.pending_cases.push((aid.0, "theft".into(), self.clock.tick));
+                }
             }
             // Watch Patrol / high-rank guard detects recent violation & arrests/fines
             let is_guard = self.agent_team.get(&aid.0).map(|t| t == "Watch Patrol").unwrap_or(false)
