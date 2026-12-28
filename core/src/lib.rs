@@ -2594,6 +2594,44 @@ pub const PREGNANCY_TICKS: u64 = 280;
 /// Minimum age (ticks) at which an agent can conceive.
 pub const FERTILITY_AGE: f64 = 600.0;
 
+/// Physical object affordances derived from material properties (never hardcoded scripts):
+/// any item can be swung, thrown as a ball, shaped into bricks, eaten, dug with, or played with.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ObjectAffordances {
+    pub mass_kg: f64,
+    pub rigidity: f64,
+    pub malleability: f64,
+    pub throwable: bool,
+    pub can_swing: bool,
+    pub can_dig: bool,
+    pub can_shape_brick: bool,
+    pub edible: bool,
+    pub playable: bool,
+}
+
+pub fn compute_affordances(item_name: &str) -> ObjectAffordances {
+    let l = item_name.trim().to_lowercase();
+    let is_mud_or_clay = l.contains("mud") || l.contains("clay");
+    let is_rigid_long = l.contains("stick") || l.contains("branch") || l.contains("club") || l.contains("plank") || l.contains("shovel") || l.contains("hoe") || l.contains("sword") || l.contains("pole");
+    let is_food = l.contains("apple") || l.contains("berry") || l.contains("bread") || l.contains("fish") || l.contains("fruit") || l.contains("grain") || l.contains("food");
+    let is_heavy = l.contains("boulder") || l.contains("log") || l.contains("anvil") || l.contains("wardrobe");
+    let is_sandal = l.contains("sandal") || l.contains("shoe") || l.contains("boot");
+    let mass_kg = if is_heavy { 40.0 } else if is_mud_or_clay { 2.5 } else if is_rigid_long { 1.4 } else if is_sandal { 0.35 } else if is_food { 0.22 } else { 1.0 };
+    let rigidity = if is_mud_or_clay { 0.15 } else if is_food { 0.35 } else if is_sandal { 0.45 } else { 0.85 };
+    let malleability = if is_mud_or_clay { 0.92 } else if l.contains("sand") || l.contains("dirt") { 0.65 } else if is_food { 0.4 } else { 0.08 };
+    ObjectAffordances {
+        mass_kg,
+        rigidity,
+        malleability,
+        throwable: mass_kg <= 12.0,
+        can_swing: mass_kg <= 15.0 && (rigidity >= 0.35 || is_sandal),
+        can_dig: rigidity >= 0.55 || is_mud_or_clay || l.contains("hand"),
+        can_shape_brick: is_mud_or_clay,
+        edible: is_food,
+        playable: mass_kg <= 6.0 || is_mud_or_clay || l.contains("sand"),
+    }
+}
+
 pub fn terrain_mat_token(mat: u8) -> &'static str {
     match mat {
         MAT_DIRT => "dirt",
@@ -4536,6 +4574,146 @@ impl World {
             }
             _ => "empty".into(),
         }
+    }
+
+    pub fn shape_brick(&mut self, actor: EntityId, gx: i32, gz: i32) -> Result<f64, String> {
+        if self.agent(actor).is_none() { return Err("shape_brick: actor is not an agent".into()); }
+        let mut used_inv = false;
+        if let Some(inv) = self.agent_inventory.get_mut(&actor.0) {
+            for k in ["mud", "clay"] {
+                if let Some(v) = inv.get_mut(k) {
+                    if *v >= 0.25 - 1e-9 {
+                        *v = (*v - 0.25).max(0.0);
+                        if *v <= 1e-9 { inv.remove(k); }
+                        used_inv = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if !used_inv {
+            let cid = *self.cell_pos.get(&(gx, gz)).ok_or("shape_brick: unknown cell")?;
+            let mat = self.cell(cid).ok_or("shape_brick: missing cell")?.material;
+            if !matches!(mat, MAT_MUD | MAT_CLAY | MAT_DIRT) {
+                return Err(format!("shape_brick: cell material {} cannot form mud bricks (need mud/clay/dirt)", terrain_mat_token(mat)));
+            }
+            let dug = self.dig(cid, 0.25)?;
+            if dug < 0.05 { return Err("shape_brick: bedrock reached".into()); }
+        }
+        let inv = self.agent_inventory.entry(actor.0).or_default();
+        let entry = inv.entry("mud_brick".into()).or_insert(0.0);
+        *entry += 1.0;
+        let total = *entry;
+        let tick = self.clock.tick;
+        let _ = self.events.push(
+            tick,
+            vec![actor.0],
+            "shaped_brick",
+            &format!("shaped a mud brick at ({},{}) (total {:.0})", gx, gz, total),
+            None,
+        );
+        Ok(total)
+    }
+
+    pub fn build_from_bricks(&mut self, actor: EntityId, gx: i32, gz: i32, kind: &str) -> Result<EntityId, String> {
+        if self.agent(actor).is_none() { return Err("build_from_bricks: actor is not an agent".into()); }
+        let k = kind.trim().to_lowercase();
+        let (cost, size, mass, model): (f64, [f64; 3], f64, &str) = match k.as_str() {
+            "wall" => (2.0, [2.4, 1.6, 0.45], 600.0, ""),
+            "bunker" => (5.0, [3.2, 1.6, 2.8], 2400.0, ""),
+            "hut" | "house" => (6.0, [6.0, 5.0, 5.5], 12000.0, "hut.glb"),
+            other => return Err(format!("build_from_bricks: unknown structure '{}' (wall|hut|bunker)", other)),
+        };
+        let have = self.agent_inventory.get(&actor.0).and_then(|m| m.get("mud_brick")).copied().unwrap_or(0.0);
+        if have < cost - 1e-9 {
+            return Err(format!("build_from_bricks: {} needs {:.0} mud_brick, has {:.0}", k, cost, have));
+        }
+        let cid = *self.cell_pos.get(&(gx, gz)).ok_or("build_from_bricks: unknown cell")?;
+        if let Some(inv) = self.agent_inventory.get_mut(&actor.0) {
+            if let Some(v) = inv.get_mut("mud_brick") {
+                *v = (*v - cost).max(0.0);
+                if *v <= 1e-9 { inv.remove("mud_brick"); }
+            }
+        }
+        if k == "bunker" {
+            let _ = self.dig(cid, 0.4);
+        }
+        let (wx, wz) = self.cell_center(gx, gz);
+        let gy = self.ground_height_at(wx, wz);
+        let mut p = Parcel::box_(size, mass, 0.9);
+        p.fixed = true;
+        let id = self.spawn_parcel_pose([wx, gy + size[1] * 0.5, wz], QUAT_IDENTITY, p);
+        if !model.is_empty() {
+            self.set_parcel_model(id, model);
+        }
+        self.name_overrides.insert(id.0, format!("brick_{}", k));
+        let tick = self.clock.tick;
+        let _ = self.events.push(
+            tick,
+            vec![actor.0, id.0],
+            "built_from_bricks",
+            &format!("built {} from {:.0} mud bricks at ({},{})", k, cost, gx, gz),
+            None,
+        );
+        Ok(id)
+    }
+
+    pub fn improvise_action(&mut self, actor: EntityId, item_name: &str, action: &str) -> Result<String, String> {
+        let mut a = self.agent(actor).ok_or("improvise_action: actor is not an agent")?;
+        let aff = compute_affordances(item_name);
+        let act = action.trim().to_lowercase();
+        let tick = self.clock.tick;
+        let msg = match act.as_str() {
+            "throw" | "use_as_ball" => {
+                if !aff.throwable {
+                    return Err(format!("improvise_action: {} ({:.1} kg) is too heavy to throw", item_name, aff.mass_kg));
+                }
+                let speed = (18.0 / aff.mass_kg.max(0.2).sqrt()).clamp(3.0, 26.0);
+                a.curiosity = (a.curiosity - 8.0).max(0.0);
+                a.social_need = (a.social_need - 6.0).max(0.0);
+                format!("threw {} as a projectile/ball ({:.1} m/s)", item_name, speed)
+            }
+            "swing" => {
+                if !aff.can_swing {
+                    return Err(format!("improvise_action: {} cannot be swung safely", item_name));
+                }
+                a.curiosity = (a.curiosity - 6.0).max(0.0);
+                format!("swung {} like an improvised tool/weapon (rigidity {:.2})", item_name, aff.rigidity)
+            }
+            "play_mud" => {
+                if !aff.playable {
+                    return Err(format!("improvise_action: {} is not playable", item_name));
+                }
+                a.social_need = (a.social_need - 10.0).max(0.0);
+                a.fear = (a.fear - 6.0).max(0.0);
+                format!("played with {} (stress reduced)", item_name)
+            }
+            "dig_hole" => {
+                if !aff.can_dig {
+                    return Err(format!("improvise_action: {} cannot dig soil", item_name));
+                }
+                let pos = self.position(actor).unwrap_or([0.0, 0.0, 0.0]);
+                let (gx, gz) = self.pos_to_cell(pos[0], pos[2]);
+                if let Some(&cid) = self.cell_pos.get(&(gx, gz)) {
+                    let dug = self.dig(cid, 0.2)?;
+                    format!("dug a {:.2} m hole at ({},{}) using {}", dug, gx, gz, item_name)
+                } else {
+                    format!("tried digging with {} (no cell underfoot)", item_name)
+                }
+            }
+            "eat" => {
+                if !aff.edible {
+                    return Err(format!("improvise_action: {} is not edible", item_name));
+                }
+                a.hunger = (a.hunger - 14.0).max(0.0);
+                a.health = (a.health + 2.0).min(100.0);
+                format!("ate {}", item_name)
+            }
+            other => return Err(format!("improvise_action: unknown action '{}' (throw|use_as_ball|swing|play_mud|dig_hole|eat)", other)),
+        };
+        self.set_agent(actor, a);
+        let _ = self.events.push(tick, vec![actor.0], "improvised_action", &msg, None);
+        Ok(format!("ok: {}", msg))
     }
 
     pub fn ensure_person(&mut self, aid: EntityId) {
@@ -8537,6 +8715,17 @@ pub fn tick_agents(&mut self, dt: f64) {
                         if let Some(&tcid) = by_pos.get(&(cgx + step_x, cgz + step_z)) {
                             let tc = cells_by_id[&tcid];
                             let _ = move_toward(self, pos, tc.gx, tc.gz, tc.ground_h, move_factor(&a) * dt);
+                        }
+                        if openness > 0.72 && self.rng.next_f64() < 0.03 * dt.min(1.0) {
+                            let (gx, gz) = self.pos_to_cell(pos[0], pos[2]);
+                            self.set_agent(aid, a.clone());
+                            let r = if self.rng.next_f64() < 0.5 {
+                                self.improvise_action(aid, "stick", "swing").map(|_| ())
+                            } else {
+                                self.shape_brick(aid, gx, gz).map(|_| ())
+                            };
+                            let _ = r;
+                            if let Some(updated) = self.agent(aid) { a = updated; }
                         }
                     } else {
                         // Work utility: gather from sturdy plants above minimum biomass so flora can recover
@@ -13240,6 +13429,24 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
         need(2)?;
         return world.person_summary_json(EntityId(u64a(1)?));
     }
+    if cmd == "affordances" {
+        need(2)?;
+        return Ok(serde_json::to_string(&compute_affordances(&a[1..].join(" "))).unwrap_or_else(|_| "{}".into()));
+    }
+    if cmd == "shape_brick" {
+        need(4)?;
+        let total = world.shape_brick(EntityId(u64a(1)?), i32a(2)?, i32a(3)?)?;
+        return Ok(format!("ok: mud_brick count={:.0}", total));
+    }
+    if cmd == "build_from_bricks" {
+        need(5)?;
+        let id = world.build_from_bricks(EntityId(u64a(1)?), i32a(2)?, i32a(3)?, &a[4])?;
+        return Ok(format!("ok: built {} id={}", a[4], id.0));
+    }
+    if cmd == "improvise_action" {
+        need(4)?;
+        return world.improvise_action(EntityId(u64a(1)?), &a[2], &a[3]);
+    }
     if cmd == "set_pollution" {
         need(4)?; let id = cell(world, i32a(1)?, i32a(2)?)?;
         let amt = f(3)?.clamp(0.0, 10.0);
@@ -17835,6 +18042,43 @@ mod tests {
         assert_eq!(w2.cell_size_m, 1.0);
         assert_eq!(w2.day_length_irl_sec, 1800.0);
         assert!(w2.agent(a).is_some());
+    }
+
+    #[test]
+    fn mud_to_brick_to_bunker_chain() {
+        let mut w = World::new(515);
+        let c1 = w.spawn_cell(0, 0, 2.0, MAT_MUD);
+        let c2 = w.spawn_cell(1, 0, 2.0, MAT_DIRT);
+        let actor = w.spawn_agent(c1, 15.0, 95.0).unwrap();
+        for _ in 0..5 {
+            w.shape_brick(actor, 0, 0).unwrap();
+        }
+        assert!(w.agent_inventory_summary(actor).contains("mud_brick:5.000"));
+        assert!((w.cell(c1).unwrap().ground_h - 0.75).abs() < 1e-6);
+        let bid = w.build_from_bricks(actor, 1, 0, "bunker").unwrap();
+        assert!(w.parcel(bid).is_some());
+        assert!((w.cell(c2).unwrap().ground_h - 1.6).abs() < 1e-6);
+        assert!(w.events.events.values().any(|ev| ev.kind == "shaped_brick"));
+        assert!(w.events.events.values().any(|ev| ev.kind == "built_from_bricks"));
+    }
+
+    #[test]
+    fn universal_affordance_actions_work_on_any_item() {
+        let mut w = World::new(616);
+        let c = w.spawn_cell(0, 0, 2.0, MAT_DIRT);
+        let actor = w.spawn_agent(c, 40.0, 90.0).unwrap();
+        assert!(compute_affordances("stick").can_swing);
+        assert!(compute_affordances("apple").edible && compute_affordances("apple").throwable);
+        assert!(compute_affordances("sandal").throwable && compute_affordances("sandal").can_swing);
+        assert!(compute_affordances("mud").can_shape_brick && compute_affordances("mud").playable);
+        assert!(w.improvise_action(actor, "stick", "swing").unwrap().contains("improvised tool"));
+        assert!(w.improvise_action(actor, "apple", "use_as_ball").unwrap().contains("ball"));
+        assert!(w.improvise_action(actor, "sandal", "throw").unwrap().contains("threw"));
+        assert!(w.improvise_action(actor, "mud", "play_mud").unwrap().contains("played"));
+        assert!(w.improvise_action(actor, "stick", "dig_hole").unwrap().contains("hole"));
+        assert!(w.improvise_action(actor, "apple", "eat").unwrap().contains("ate"));
+        assert!((w.cell(c).unwrap().ground_h - 1.8).abs() < 1e-6);
+        assert!(w.improvise_action(actor, "boulder", "throw").is_err());
     }
 
     #[test]

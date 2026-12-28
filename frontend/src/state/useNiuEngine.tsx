@@ -769,9 +769,9 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         rot: [0, 0, 0],
         limitLabel: 'Swing (-15° .. 25°)',
         segmentMassKg: 2.1,
-        capsuleRadiusM: 0.055,
-        lengthM: 0.16,
-        offset: [-0.05, 0.11, 0],
+        capsuleRadiusM: 0.048,
+        lengthM: 0.12,
+        offset: [-0.04, 0.10, 0],
       },
       {
         id: 'bone_06',
@@ -785,9 +785,9 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         rot: [0, 0, 0],
         limitLabel: 'Ball (-60° .. 145°)',
         segmentMassKg: 2.4,
-        capsuleRadiusM: 0.055,
-        lengthM: 0.44,
-        offset: [-0.15, -0.02, 0],
+        capsuleRadiusM: 0.048,
+        lengthM: 0.42,
+        offset: [-0.11, -0.03, 0],
       },
       {
         id: 'bone_07',
@@ -801,9 +801,9 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         rot: [0, 0, 0],
         limitLabel: 'Hinge X (-45° .. 115°)',
         segmentMassKg: 6.8,
-        capsuleRadiusM: 0.09,
+        capsuleRadiusM: 0.08,
         lengthM: 0.42,
-        offset: [-0.11, -0.04, 0],
+        offset: [-0.085, -0.04, 0],
       },
       {
         id: 'bone_08',
@@ -849,9 +849,9 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         rot: [0, 0, 0],
         limitLabel: 'Hinge X (-45° .. 115°)',
         segmentMassKg: 6.8,
-        capsuleRadiusM: 0.09,
+        capsuleRadiusM: 0.08,
         lengthM: 0.42,
-        offset: [0.11, -0.04, 0],
+        offset: [0.085, -0.04, 0],
       },
       {
         id: 'bone_11',
@@ -897,9 +897,9 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         rot: [0, 0, 0],
         limitLabel: 'Swing (-25° .. 15°)',
         segmentMassKg: 2.1,
-        capsuleRadiusM: 0.055,
-        lengthM: 0.16,
-        offset: [0.05, 0.11, 0],
+        capsuleRadiusM: 0.048,
+        lengthM: 0.12,
+        offset: [0.04, 0.10, 0],
       },
       {
         id: 'bone_14',
@@ -913,9 +913,9 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         rot: [0, 0, 0],
         limitLabel: 'Ball (-60° .. 145°)',
         segmentMassKg: 2.4,
-        capsuleRadiusM: 0.055,
-        lengthM: 0.44,
-        offset: [0.15, -0.02, 0],
+        capsuleRadiusM: 0.048,
+        lengthM: 0.42,
+        offset: [0.11, -0.03, 0],
       },
       // AssetFurnace-structure completion (28-bone rig): Chest between Spine_02 and
       // Neck/Clavicles; forearm→hand→finger chains; toe bones. Lengths from the AF rig.
@@ -1159,7 +1159,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     if (rigLoadedRef.current) return;
     rigLoadedRef.current = true;
     try {
-      const raw = localStorage.getItem('niu-rig-v3');
+      const raw = localStorage.getItem('niu-rig-v4');
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<RigState>;
         if (parsed && Array.isArray(parsed.bones) && parsed.bones.length) {
@@ -1179,7 +1179,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
   }, []);
   useEffect(() => {
     try {
-      localStorage.setItem('niu-rig-v3', JSON.stringify(rigState));
+      localStorage.setItem('niu-rig-v4', JSON.stringify(rigState));
     } catch {
       /* storage unavailable */
     }

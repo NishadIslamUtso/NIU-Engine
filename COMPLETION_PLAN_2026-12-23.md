@@ -245,3 +245,30 @@
 - Native C++ Project Chrono rigid-body/DEM/SPH GPU and Cantera/Reaktoro SDKs are optional external dependencies (pure-Rust solvers run by default).
 - No local LLM server (`ollama`/`llama.cpp`) is installed on this PC yet — NPC talk uses real **Offline Cognitive** synthesis + Windows SAPI TTS until an endpoint is running.
 - `tick_agents` ×256 full-mind cost measures `30.4 ms/op` (honest replacement for older unverified `5.8 ms` estimates).
+
+---
+
+## 2026-12-28 — v11: Paused NPC freeze, narrowed skeleton, live material weathering, atmospheric fog/lighting, 14 Voxel Workshop templates & universal affordances (mud→brick→bunker)
+
+### What changed
+- **Paused NPC freeze & lighting (`frontend/src/components/SceneViewport3D.tsx`):**
+  - Filtered `/death|die|fall|hit|attack/i` out of `idleClip` selection in GLB `AnimationMixer` so animals never play death/fall clips while idle.
+  - Froze `mxEntry.mixer.update(dtSec)`, `RigTrack` deltas, and `humanBones` cleanly whenever `simState !== 'running'` (verified `dy: 0`, `dxz: 0`, `walkBlend: 0`).
+  - Tuned atmospheric `THREE.FogExp2` (`0.000045 → 0.00085` on macro worlds) and warmer sunlight/hemisphere contrast (`dirLight: 2.05`, `hemiLight: 0.68`).
+- **Narrowed human skeleton (`frontend/src/state/useNiuEngine.tsx`):**
+  - Slimmed `Clavicle_L/R` (`±0.04`, `lengthM: 0.12`), `UpperArm_L/R` (`±0.11`, shoulder half-width `0.15 m`), `Thigh_L/R` (`±0.085`), bumped `niu-rig-v3 → niu-rig-v4`.
+- **Live material coloring & visual weathering (`frontend/src/utils/meshFactory.ts`, `frontend/src/components/SceneViewport3D.tsx`):**
+  - Added cached `applyEntityMaterialAndWeathering()` applying material albedo/roughness, decay darkening (`condition < 92`), wet dampening (`hydration > 0.55`), biological moss (`colonization.percent >= 10`), and salt/UV discoloration (`saltMolKg > 0.4` / `sunUv > 0.75`).
+  - Added `condition`, `hydration`, `colonization`, and `saltMolKg` buckets to `visualKey` for live updates.
+- **14 Voxel Workshop templates (`frontend/src/components/workspaces/VoxelWorkshopWorkspace.tsx`):**
+  - Expanded `TEMPLATES` from 2 to 14 procedural material-built assemblies (`Harbor Lantern Post`, `Mooring Bollard`, `Mud Brick`, `Mud-Brick Wall`, `Mud-Brick House`, `Dugout Bunker`, `Timber Wardrobe`, `Wooden Table`, `Wooden Chair`, `Wooden Bed`, `Village Well`, `Wooden Cart`, `Improvised Stick / Club`, `Campfire Hearth`), tightened part heights for `0.75` base box geometry, and fixed template `entityName` sync.
+- **Universal affordances & mud→brick→bunker chain (`core/src/lib.rs`):**
+  - Added `ObjectAffordances`, `compute_affordances(item_name)`, `shape_brick`, `build_from_bricks` (`wall`/`hut`/`bunker`), `improvise_action` (`throw`/`use_as_ball`/`swing`/`play_mud`/`dig_hole`/`eat`), and `apply_editor_command` verbs (`affordances`, `shape_brick`, `build_from_bricks`, `improvise_action`).
+  - Wired occasional emergent brick-shaping and stick-swinging for idle creative villagers (`openness > 0.72`).
+  - Added unit tests `mud_to_brick_to_bunker_chain` and `universal_affordance_actions_work_on_any_item`.
+
+### Verification (Windows 11, RTX 3050)
+- **Rust core tests:** **`122 passed; 0 failed`** (`tools/build_release_core.ps1` built & staged `niu-core.exe`).
+- **Frontend checks:** `tsc --noEmit` (`0`), `vitest` (`6/6`), `vite build` (`0`), `electron-builder --win --dir` (`0`).
+- **Live Electron (`verify-v11.cjs`):** `pausedAgentCheck.frozenWhilePaused: true` (`dy: 0, dxz: 0, walkBlend: 0`), `voxelTemplates: 14/14`, **`47 FPS` idle HUD / `28 FPS` running**, `549` calls / `400,422` tris, `lodCounts: { buildings: 78, trees: 153, agents: 156 }`, `Tick 2550 → 2558`, `consoleErrors: []`, `pageErrors: []`.
+- Inspected `v11_3d_weathering.png`, `v11_animate_slim.png`, `v11_voxel_wardrobe.png`, `v11_voxel_mudhouse.png`.

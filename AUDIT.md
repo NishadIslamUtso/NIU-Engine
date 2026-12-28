@@ -487,3 +487,17 @@ The following were removed to clean up the repository:
 | Visual Scripting & NPC LLM/SAPI Voice | verified | Real `flow.loop`/`flow.wait` + `onAction` bridge; `npcVoiceLlm.ts` + live `Offline Cognitive · SAPI` reply confirmed in `v10_npc_talk.png` |
 | Live Electron sweep (`verify-v10.cjs`) | verified | `runningFps: 34`, `Tick 2550 → 2558`, `consoleErrors: []`, `pageErrors: []` |
 | External-only limits | open | AAA human scan packs, optional native C++ Chrono/Cantera SDKs, installing Ollama/llama.cpp for live local LLM |
+
+---
+
+## 2026-12-28 — v11 Live Verification
+
+| Area | Status | Evidence |
+|------|--------|----------|
+| Paused NPCs freeze (no falling/walking) | verified | `idleClip` excludes death/fall/hit/attack; mixers, `RigTrack`, and `humanBones` freeze when paused (`dy: 0, dxz: 0, walkBlend: 0`) |
+| Narrowed human skeleton | verified | Shoulders `±0.15 m`, hips `±0.085 m` (`niu-rig-v4`); confirmed in `v11_animate_slim.png` |
+| Live material coloring & weathering | verified | Cached `applyEntityMaterialAndWeathering()` (material, decay, dampening, moss, salt/UV) + `visualKey` buckets |
+| Atmospheric fog & lighting | verified | `FogExp2(0.00085)` + warm sun (`2.05`) / hemi (`0.68`); confirmed in `v11_3d_weathering.png` (`47 FPS` idle HUD) |
+| 14 Voxel Workshop templates | verified | `14/14` templates present (bricks, mud house, bunker, wardrobe, furniture, cart, well, club, hearth) |
+| Universal affordances & mud→brick→bunker | verified | `compute_affordances`, `shape_brick`, `build_from_bricks`, `improvise_action` + **`122/122` Rust tests** |
+| External-only limits | open | AAA scans / full procedural mesh-from-elements compiler (beyond Voxel templates), native C++ Chrono/Cantera SDKs, local LLM server install |

@@ -1556,7 +1556,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       // Delta-applied per frame so core-synced transforms stay authoritative.
       {
         const tracks = stLoop.rigState.tracks ?? [];
-        if (tracks.length > 0) {
+        if (stLoop.simState === 'running' && tracks.length > 0) {
           const tNow = stLoop.rigState.time;
           const interp = (keys: Array<{ t: number; v: number }>, t: number): number => {
             if (keys.length === 0) return 0;
@@ -1799,39 +1799,44 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         if (distSq > maxAnimDistSq) return;
 
         // Drive embedded GLB AnimationMixers (animals: Cow, Horse, Dog, Deer, Sheep, Snake, Fish, Rat, Frog)
+        // Freeze cleanly when simulation is paused so animals never keep falling/moving while paused.
         const mxEntry = mixersRef.current.get(id);
         if (mxEntry) {
-          const wantMode: 'walk' | 'idle' = speedXZ > 0.04 ? 'walk' : 'idle';
-          if (wantMode !== mxEntry.mode) {
-            mxEntry.mode = wantMode;
-            const fromAct = wantMode === 'walk' ? mxEntry.idleAction : mxEntry.walkAction;
-            const toAct = wantMode === 'walk' ? mxEntry.walkAction : mxEntry.idleAction;
-            if (toAct) {
-              toAct.reset().fadeIn(0.25).play();
-              if (fromAct && fromAct !== toAct) fromAct.fadeOut(0.25);
+          if (stLoop.simState === 'running') {
+            const wantMode: 'walk' | 'idle' = speedXZ > 0.04 ? 'walk' : 'idle';
+            if (wantMode !== mxEntry.mode) {
+              mxEntry.mode = wantMode;
+              const fromAct = wantMode === 'walk' ? mxEntry.idleAction : mxEntry.walkAction;
+              const toAct = wantMode === 'walk' ? mxEntry.walkAction : mxEntry.idleAction;
+              if (toAct) {
+                toAct.reset().fadeIn(0.25).play();
+                if (fromAct && fromAct !== toAct) fromAct.fadeOut(0.25);
+              }
             }
+            mxEntry.mixer.update(dtSec);
+          } else if (!mxEntry.idleAction?.isRunning()) {
+            mxEntry.mixer.update(0);
           }
-          mxEntry.mixer.update(dtSec);
         }
 
         // Drive natural bind-pose-relative quaternion skeletal pose on rigged Human NPCs
-        // Full kinetic chain: Hips, Abdomen/Torso/Chest, Shoulders, UpperArms, ForeArms,
-        // Hands (phase-lagged wrist follow-through), Legs, Knees, Ankles, Neck & Head.
+        // Freeze cleanly in a grounded, relaxed standing pose whenever simState !== 'running'.
         const hb = grp.userData?.humanBones as Record<string, HumanBoneBinding> | null | undefined;
         if (hb) {
+          const isRunning = stLoop.simState === 'running';
           const seedOff = Number(grp.userData?.animPhase ?? 0);
           const ph = tSec * 5.2 + seedOff;
-          const isWalking = speedXZ > 0.04 || stLoop.simState === 'running';
-          const targetW = speedXZ > 0.04 ? 1.0 : stLoop.simState === 'running' ? 0.55 : 0.0;
+          const isWalking = isRunning && speedXZ > 0.04;
+          const targetW = !isRunning ? 0.0 : speedXZ > 0.04 ? 1.0 : 0.45;
           const prevW = Number(grp.userData.walkBlend ?? 0);
-          const walkW = prevW + (targetW - prevW) * 0.1;
+          const walkW = isRunning ? prevW + (targetW - prevW) * 0.1 : 0.0;
           grp.userData.walkBlend = walkW;
-          const s = Math.sin(ph);
-          const c = Math.cos(ph);
-          const sLag = Math.sin(ph - 0.65);
-          const cLag = Math.cos(ph - 0.65);
-          const breathe = Math.sin(tSec * 1.8 + seedOff);
-          const idleSway = Math.sin(tSec * 1.05 + seedOff * 1.3);
+          const s = isRunning ? Math.sin(ph) : 0;
+          const c = isRunning ? Math.cos(ph) : 0;
+          const sLag = isRunning ? Math.sin(ph - 0.65) : 0;
+          const cLag = isRunning ? Math.cos(ph - 0.65) : 0;
+          const breathe = isRunning ? Math.sin(tSec * 1.8 + seedOff) : 0;
+          const idleSway = isRunning ? Math.sin(tSec * 1.05 + seedOff * 1.3) : 0;
 
           const poseAxis = (key: string, axis: 'localRight' | 'localFwd' | 'localUp', ang: number) => {
             const e = hb[key];
@@ -2485,7 +2490,11 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       const isSelectedNode = selectedIds.includes(ent.id) || ent.id === world.selectedId;
       const isLargeWorld = (world.terrain.cellSizeM || 1) > 1;
       const useProxy = !isLargeWorld && displayFlags.proxies && isOutOfActiveChunk && !isSelectedNode;
-      const visualKey = `${ent.partKind}|${ent.sourcePath}|${ent.material}|${isWire}|${useProxy}|${glbVersion}`;
+      const condB = Math.round((ent.condition ?? 100) / 10) * 10;
+      const hydB = Math.round((ent.hydration ?? 0.3) * 5) / 5;
+      const mossB = Math.round(((ent.colonization?.percent ?? 0) as number) / 10) * 10;
+      const saltB = Math.round((ent.saltMolKg ?? 0) * 2) / 2;
+      const visualKey = `${ent.partKind}|${ent.sourcePath}|${ent.material}|${isWire}|${useProxy}|${glbVersion}|${condB}|${hydB}|${mossB}|${saltB}`;
       const existing = ctx.entityMap.get(ent.id);
 
       // Compute grounded Y without overriding manual Y-axis elevation!
@@ -2560,12 +2569,17 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         const mixer = new THREE.AnimationMixer(clonedChild!);
         const pickClip = (re: RegExp) => anims.find((c) => re.test(c.name)) ?? null;
         const walkClip = pickClip(/walk|run|gallop|swim|move|slither/i);
-        const idleClip = pickClip(/idle|eat|stand/i) ?? anims[0];
+        // Never pick Death / Fall / Hit / Attack clips as the idle pose (fixes animals "falling" when paused!)
+        const idleClip =
+          pickClip(/idle|eat|stand/i) ??
+          anims.find((c) => !/death|die|fall|hit|attack/i.test(c.name)) ??
+          anims[0];
         const walkAction = walkClip ? mixer.clipAction(walkClip) : null;
         const idleAction = idleClip ? mixer.clipAction(idleClip) : null;
         if (idleAction) {
           idleAction.time = animPhase % Math.max(0.1, idleClip.duration);
           idleAction.play();
+          mixer.update(0);
         }
         mixersRef.current.set(ent.id, { mixer, walkAction, idleAction, mode: 'idle' });
       }
@@ -2767,12 +2781,12 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           ? '#c49d80'
           : '#8db3d6';
     ctx.scene.background = new THREE.Color(skyColor);
-    ctx.scene.fog = displayFlags.fog
-      ? new THREE.FogExp2(fogColor, isLargeWorld ? 0.000045 : (realistic ? 0.008 : 0.012))
+    ctx.scene.fog = displayFlags.fog && viewMode !== 'wireframe' && viewMode !== 'moisture' && viewMode !== 'heat' && viewMode !== 'pollution'
+      ? new THREE.FogExp2(fogColor, isLargeWorld ? (realistic ? 0.00085 : 0.00065) : (realistic ? 0.008 : 0.012))
       : null;
-    ctx.dirLight.color.set(isNight ? '#9db8e0' : isTwilight ? '#e8b082' : '#fff1d9');
-    ctx.hemiLight.intensity = isNight ? 0.35 : realistic ? 0.62 : 0.55;
-    ctx.dirLight.intensity = isNight ? 0.55 : isTwilight ? 1.55 : realistic ? 1.85 : 1.75;
+    ctx.dirLight.color.set(isNight ? '#9db8e0' : isTwilight ? '#e8b082' : '#fff0d2');
+    ctx.hemiLight.intensity = isNight ? 0.35 : realistic ? 0.68 : 0.58;
+    ctx.dirLight.intensity = isNight ? 0.55 : isTwilight ? 1.65 : realistic ? 2.05 : 1.85;
 
     ctx.transform.setTranslationSnap(settings.snapEnabled ? settings.snapStepM : null);
     ctx.transform.setRotationSnap(

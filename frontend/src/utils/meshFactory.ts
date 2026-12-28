@@ -212,6 +212,92 @@ const MEDIEVAL_OUTFIT_PALETTES = [
   '#5d4d5b', '#7b6f52', '#4c5e61', '#6e4742',
   '#5a6642', '#7d7463', '#49526b', '#634f38',
 ];
+const weatheredMatCache = new Map<string, THREE.MeshStandardMaterial>();
+
+function applyEntityMaterialAndWeathering(
+  root: THREE.Object3D,
+  entity: EntityNode,
+  materialSpecs: MaterialSpec[]
+): void {
+  if (entity.partKind === 'agent' || entity.partKind === 'plant') return;
+  const spec = materialSpecs.find(
+    (m) => m.id === entity.material || m.name.toLowerCase() === (entity.material || '').toLowerCase()
+  );
+  const condBucket = Math.round((entity.condition ?? 100) / 10) * 10;
+  const hydBucket = Math.round((entity.hydration ?? 0.3) * 5) / 5;
+  const mossBucket = Math.round(((entity.colonization?.percent ?? 0) as number) / 10) * 10;
+  const saltBucket = Math.round((entity.saltMolKg ?? 0) * 2) / 2;
+  const uvHigh = (entity.sunUv ?? 0.5) > 0.75;
+  const isCustomMat = Boolean(
+    spec &&
+      entity.material &&
+      !['WoodPlanks', 'PineWood'].includes(entity.material) &&
+      (entity.partKind === 'primitive' || entity.partKind === 'prop' || entity.partKind === 'rock' || entity.partKind === 'structure')
+  );
+  const needsWeather = condBucket < 92 || hydBucket > 0.55 || mossBucket >= 10 || saltBucket > 0.4 || uvHigh;
+  if (!isCustomMat && !needsWeather) return;
+
+  const targetCol = spec ? new THREE.Color(spec.color) : null;
+  const mossCol = new THREE.Color('#466636');
+  const saltCol = new THREE.Color('#d6d4cc');
+
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    let changed = false;
+    const next = mats.map((rawMat) => {
+      const sm = rawMat as THREE.MeshStandardMaterial;
+      if (!sm || !('roughness' in sm) || !sm.color) return rawMat;
+      const mn = (sm.name || '').toLowerCase();
+      if (/glass|window|glow|flame|fire|water|leaf|leaves|grass|cloth|fabric/.test(mn)) return rawMat;
+      const key = `${sm.uuid}|${entity.material}|${condBucket}|${hydBucket}|${mossBucket}|${saltBucket}|${uvHigh ? 1 : 0}`;
+      const cached = weatheredMatCache.get(key);
+      if (cached) {
+        changed = true;
+        return cached;
+      }
+      const cloned = sm.clone();
+      if (isCustomMat && targetCol) {
+        cloned.color.lerp(targetCol, entity.partKind === 'structure' ? 0.45 : 0.65);
+        if (spec) {
+          cloned.roughness = spec.roughness;
+          cloned.metalness = spec.metalness;
+        }
+      }
+      // Decay darkening & roughening
+      if (condBucket < 92) {
+        const d = Math.max(0, Math.min(1, (100 - condBucket) / 100));
+        cloned.color.multiplyScalar(1 - d * 0.34);
+        cloned.roughness = Math.min(0.98, cloned.roughness + d * 0.25);
+      }
+      // Dampening: darker wet albedo & lower roughness sheen
+      if (hydBucket > 0.55) {
+        const w = Math.max(0, Math.min(1, (hydBucket - 0.5) * 1.4));
+        cloned.color.multiplyScalar(1 - w * 0.22);
+        cloned.roughness = Math.max(0.28, cloned.roughness - w * 0.28);
+      }
+      // Biological moss colonization
+      if (mossBucket >= 10) {
+        cloned.color.lerp(mossCol, Math.min(0.55, mossBucket / 120));
+        cloned.roughness = Math.min(0.98, cloned.roughness + 0.12);
+      }
+      // Chemical salt crust / UV bleaching discoloration
+      if (saltBucket > 0.4 || uvHigh) {
+        const s = Math.min(0.32, (saltBucket > 0.4 ? (saltBucket - 0.4) * 0.25 : 0) + (uvHigh ? 0.12 : 0));
+        cloned.color.lerp(saltCol, s);
+      }
+      cloned.needsUpdate = true;
+      weatheredMatCache.set(key, cloned);
+      changed = true;
+      return cloned;
+    });
+    if (changed) {
+      mesh.material = Array.isArray(mesh.material) ? next : next[0];
+    }
+  });
+}
+
 const outfitMatCache = new Map<string, THREE.MeshStandardMaterial>();
 
 function getTintedOutfitMaterial(src: THREE.MeshStandardMaterial, hex: string): THREE.MeshStandardMaterial {
@@ -906,6 +992,9 @@ export function buildEntityMeshGroup(
     sideBoulder.rotation.set(0.4, 0.8, 0.2);
     group.add(sideBoulder);
   }
+
+  // Optional live material recoloring + visual decay, dampening, moss & chemical weathering
+  applyEntityMaterialAndWeathering(group, entity, materialSpecs);
 
   // Optional biological moss overlay patch on colonized objects
   if (hasMoss) {
