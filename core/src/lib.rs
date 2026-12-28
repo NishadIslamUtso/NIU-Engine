@@ -4267,6 +4267,13 @@ impl World {
     pub fn spawn_parcel(&mut self, pos: [f64; 3], parcel: Parcel) -> EntityId {
         let id = self.spawn(pos);
         self.ecs.entity_from_id(id.0).set(parcel);
+        if !parcel.fixed && !self.cell_pos.is_empty() {
+            let g = self.ground_height_at(pos[0], pos[2]);
+            let half_h = if parcel.radius > 0.0 { parcel.radius } else { parcel.size[1] * 0.5 };
+            if pos[1] > g + half_h + 0.05 {
+                self.parcel_vel.insert(id.0, [0.0, 0.0, 0.0]);
+            }
+        }
         id
     }
     pub fn set_parcel(&mut self, id: EntityId, parcel: Parcel) {
@@ -9351,28 +9358,97 @@ pub fn tick_agents(&mut self, dt: f64) {
                             "hauled refuse to village trash dump", None);
                     }
                 }
-                // Occupation daily routine steering (macro village or explicit workplace, only when idle & fed/hydrated)
+                // Purposeful villager daily routine (macro village or explicit workplace, when not critically dying)
                 let (_, _, tod) = self.calendar.date(tick_now);
                 let hour = (tod as f64 / self.calendar.ticks_per_day.max(1) as f64) * 24.0;
                 let has_routine = self.cell_size_m > 1.0 || self.agent_work_pos.contains_key(&aid.0);
-                if has_routine && a.goal == GOAL_IDLE && a.hunger < 45.0 && a.thirst < 45.0 && a.health > 30.0 {
-                    let target_xz = if (7.0..16.0).contains(&hour) {
-                        self.agent_work_pos.get(&aid.0).copied()
-                    } else if hour >= 20.0 || hour < 6.0 {
-                        self.position(EntityId(a.home_cell)).map(|p| [p[0], p[2]])
-                    } else { None };
+                let is_scripted = self.agent_mode.get(&aid.0).map(|m| m == "scripted").unwrap_or(false);
+                if has_routine && adetail >= 1.0 && !is_scripted && a.hunger < 82.0 && a.thirst < 82.0 && a.health > 25.0 {
+                    let market_xz = _market_cache.as_ref().map(|(_, mp, _)| [mp[0], mp[2]]);
+                    let work_xz = self.agent_work_pos.get(&aid.0).copied();
+                    let home_xz = self.position(EntityId(a.home_cell)).map(|p| [p[0], p[2]]);
+                    let (target_xz, routine_label) = if (6.0..8.0).contains(&hour) {
+                        (home_xz, if a.job == JOB_COOK { "cooking" } else { "morning_meal" })
+                    } else if (8.0..13.5).contains(&hour) {
+                        let lbl = match a.job {
+                            JOB_LUMBERJACK => "cut_wood",
+                            JOB_COOK => "cooking",
+                            JOB_FARMER => "farming",
+                            JOB_HERDER => "herding",
+                            JOB_FISHER => "fishing",
+                            JOB_HERBALIST => "healing",
+                            JOB_TRADER => "selling_at_market",
+                            JOB_BUILDER => "building",
+                            _ => "working",
+                        };
+                        (work_xz.or(home_xz), lbl)
+                    } else if (13.5..17.5).contains(&hour) {
+                        if a.goods >= 1.5 || a.food >= 4.0 || a.job == JOB_TRADER {
+                            (market_xz.or(work_xz), "selling_at_market")
+                        } else if a.hunger > 55.0 || a.fear > 45.0 {
+                            (home_xz, "tensed")
+                        } else {
+                            (market_xz.or(home_xz), "socializing")
+                        }
+                    } else if (17.5..20.5).contains(&hour) {
+                        (home_xz, "returning_home")
+                    } else {
+                        (home_xz, "sleeping")
+                    };
                     if let Some([tx, tz]) = target_xz {
                         let mut p = self.position(aid).unwrap_or([0.0, 0.0, 0.0]);
                         let dx = tx - p[0];
                         let dz = tz - p[2];
                         let dist = (dx * dx + dz * dz).sqrt();
-                        if dist > 1.5 {
-                            let step = (1.6 * move_factor(&a) * dt).min(dist);
+                        if dist > 2.0 {
+                            let speed = if routine_label == "sleeping" { 1.1 } else { 1.85 };
+                            let step = (speed * move_factor(&a) * dt).min(dist);
                             p[0] += (dx / dist) * step;
                             p[2] += (dz / dist) * step;
                             p[1] = self.ground_height_at(p[0], p[2]);
                             self.set_position(aid, p);
+                        } else if tick_now % 45 == (aid.0 % 45) {
+                            match routine_label {
+                                "cooking" => {
+                                    a.food = (a.food + 0.6).min(12.0);
+                                    let _ = self.events.push(tick_now, vec![aid.0], "cooked", "villager cooked a meal", None);
+                                }
+                                "cut_wood" => {
+                                    a.goods = (a.goods + 0.5).min(15.0);
+                                    let _ = self.events.push(tick_now, vec![aid.0], "cut_wood", "lumberjack cut timber", None);
+                                }
+                                "selling_at_market" => {
+                                    if a.goods >= 1.0 {
+                                        a.goods -= 0.5;
+                                        a.coins += self.economy.prices.get("iron_tool").copied().unwrap_or(6.0) * 0.25;
+                                        let _ = self.events.push(tick_now, vec![aid.0], "trade", "villager sold goods at market", None);
+                                    }
+                                }
+                                "tensed" => {
+                                    let _ = self.events.push(tick_now, vec![aid.0], "tensed", "villager appeared tense and stressed", None);
+                                }
+                                "socializing" => {
+                                    if a.age >= ADULT_AGE && (a.partner_id == 0 || a.partner_id == u64::MAX) {
+                                        if let Some(rel) = self.relations(aid) {
+                                            if let Some((&other_id, &tr)) = rel.trust.iter().find(|(_, &t)| t > 0.35) {
+                                                if tr > 0.35 && other_id != aid.0 && self.agent(EntityId(other_id)).map(|oa| oa.age >= ADULT_AGE && (oa.partner_id == 0 || oa.partner_id == u64::MAX)).unwrap_or(false) {
+                                                    a.partner_id = other_id;
+                                                    if let Some(mut oa) = self.agent(EntityId(other_id)) {
+                                                        oa.partner_id = aid.0;
+                                                        self.set_agent(EntityId(other_id), oa);
+                                                    }
+                                                    let _ = self.events.push(tick_now, vec![aid.0, other_id], "marriage", "two villagers married at the plaza", None);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                _ => {}
+                            }
                         }
+                    }
+                    if let Some(p) = self.persons.get_mut(&aid.0) {
+                        p.last_act = routine_label.to_string();
                     }
                 }
                 // Dynamic social class update from wealth & rank
@@ -19120,6 +19196,39 @@ mod tests {
         assert!((w.economy.tax_rate - 0.05).abs() < 1e-6);
         assert_eq!(w.governance.trials_held, 1);
         assert!(w.agent(def).unwrap().coins < 20.0, "court restitution deducted from offender");
+    }
+
+    #[test]
+    fn villager_follows_purposeful_daily_routine_and_marries() {
+        let mut w = World::new(2101);
+        w.calendar.ticks_per_day = 7200;
+        let c = w.spawn_cell(0, 0, 2.0, MAT_GRASS);
+        let _m = w.spawn_market(c).unwrap();
+        let a = w.spawn_agent(c, 10.0, 95.0).unwrap();
+        let b = w.spawn_agent(c, 10.0, 95.0).unwrap();
+        w.agent_work_pos.insert(a.0, [0.0, 0.0]);
+        w.agent_work_pos.insert(b.0, [0.0, 0.0]);
+        w.adjust_trust(a, b.0, 0.5);
+        // Set clock to 15:00 (afternoon plaza social window) on tick multiple matching a.0 % 45
+        let tpd = w.calendar.ticks_per_day;
+        let base_t = (tpd * 15) / 24;
+        w.clock.tick = base_t + (45 - (base_t % 45)) + (a.0 % 45);
+        w.tick_agents(1.0);
+        assert_eq!(w.agent(a).unwrap().partner_id, b.0, "high-trust single villagers should marry at the plaza");
+        assert!(w.events.events.values().any(|e| e.kind == "marriage"));
+    }
+
+    #[test]
+    fn dropped_parcel_falls_and_settles_with_gravity() {
+        let mut w = World::new(2102);
+        let _c = w.spawn_cell(0, 0, 2.0, MAT_GRASS);
+        let p = w.spawn_parcel([0.0, 8.0, 0.0], Parcel::box_([1.0, 1.0, 1.0], 5.0, 0.8));
+        assert!(w.parcel_vel.contains_key(&p.0), "airborne non-fixed parcel must enroll in gravity");
+        for _ in 0..20 {
+            w.tick_parcels(0.1);
+        }
+        let y_after = w.position(p).unwrap()[1];
+        assert!(y_after < 7.0, "dropped parcel must fall under gravity (y={y_after})");
     }
 
     #[test]

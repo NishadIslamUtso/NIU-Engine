@@ -880,7 +880,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       return tx;
     };
     const pbrSets = {
-      grass: { map: loadRepTex('./assets/textures/grass_diff.jpg', true), nor: loadRepTex('./assets/textures/grass_nor.jpg', false) },
+      grass: { map: loadRepTex('./assets/textures/grass_diff.jpg', true), nor: loadRepTex('./assets/textures/grass_nor.jpg', false), rough: loadRepTex('./assets/textures/grass_rough.jpg', false) },
       dirt: { map: loadRepTex('./assets/textures/dirt_diff.jpg', true), nor: loadRepTex('./assets/textures/dirt_nor.jpg', false) },
       mud: { map: loadRepTex('./assets/textures/mud_diff.jpg', true), nor: loadRepTex('./assets/textures/mud_nor.jpg', false) },
       rock: { map: loadRepTex('./assets/textures/rock_diff.jpg', true), nor: loadRepTex('./assets/textures/rock_nor.jpg', false) },
@@ -892,9 +892,12 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       map: pbrSets.grass.map,
-      roughness: 0.92,
+      normalMap: pbrSets.grass.nor,
+      normalScale: new THREE.Vector2(1.3, 1.3),
+      roughnessMap: pbrSets.grass.rough,
+      roughness: 0.94,
       metalness: 0.02,
-      envMapIntensity: 0.16,
+      envMapIntensity: 0.22,
       side: THREE.DoubleSide,
     });
     const terrainGraph = installGraphShader(terrainMat);
@@ -902,7 +905,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     // Inject real 6-element world-space PBR splat blending (anti-tiled dual-scale UVs)
     const baseTerrainCompile = terrainMat.onBeforeCompile;
     terrainMat.onBeforeCompile = (shader, r) => {
-      baseTerrainCompile(shader, r);
+      baseTerrainCompile.call(terrainMat, shader, r);
       shader.uniforms.uTexGrass = { value: pbrSets.grass.map };
       shader.uniforms.uTexDirt = { value: pbrSets.dirt.map };
       shader.uniforms.uTexMud = { value: pbrSets.mud.map };
@@ -925,17 +928,17 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           [
             '#ifdef USE_MAP',
             '  if (uSplatOn > 0.5) {',
-            '    vec2 uvFine = vNiuWP.xz * 0.14;',
-            '    vec2 uvMacro = vNiuWP.xz * 0.031 + vec2(0.37, 0.71);',
-            '    vec3 cG = mix(texture2D(uTexGrass, uvFine).rgb, texture2D(uTexGrass, uvMacro).rgb, 0.35);',
-            '    vec3 cD = mix(texture2D(uTexDirt, uvFine).rgb, texture2D(uTexDirt, uvMacro).rgb, 0.35);',
-            '    vec3 cM = mix(texture2D(uTexMud, uvFine).rgb, texture2D(uTexMud, uvMacro).rgb, 0.30);',
-            '    vec3 cR = mix(texture2D(uTexRock, uvFine * 0.85).rgb, texture2D(uTexRock, uvMacro).rgb, 0.40);',
-            '    vec3 cS = mix(texture2D(uTexSand, uvFine * 1.1).rgb, texture2D(uTexSand, uvMacro).rgb, 0.35);',
-            '    vec3 cC = texture2D(uTexCobble, vNiuWP.xz * 0.28).rgb;',
+            '    vec2 uvFine = vNiuWP.xz * 0.24;',
+            '    vec2 uvMacro = vNiuWP.xz * 0.042 + vec2(0.37, 0.71);',
+            '    vec3 cG = mix(texture2D(uTexGrass, uvFine).rgb, texture2D(uTexGrass, uvMacro).rgb, 0.30);',
+            '    vec3 cD = mix(texture2D(uTexDirt, uvFine).rgb, texture2D(uTexDirt, uvMacro).rgb, 0.30);',
+            '    vec3 cM = mix(texture2D(uTexMud, uvFine).rgb, texture2D(uTexMud, uvMacro).rgb, 0.28);',
+            '    vec3 cR = mix(texture2D(uTexRock, uvFine * 0.85).rgb, texture2D(uTexRock, uvMacro).rgb, 0.35);',
+            '    vec3 cS = mix(texture2D(uTexSand, uvFine * 1.1).rgb, texture2D(uTexSand, uvMacro).rgb, 0.30);',
+            '    vec3 cC = texture2D(uTexCobble, vNiuWP.xz * 0.34).rgb;',
             '    float wSum = max(0.0001, vSplatA.x + vSplatA.y + vSplatA.z + vSplatA.w + vSplatB.x + vSplatB.y);',
             '    vec3 splat = (cG * vSplatA.x + cD * vSplatA.y + cM * vSplatA.z + cR * vSplatA.w + cS * vSplatB.x + cC * vSplatB.y) / wSum;',
-            '    diffuseColor.rgb *= mix(vec3(1.0), splat * 1.38, 0.86);',
+            '    diffuseColor.rgb *= mix(vec3(1.0), splat * 1.48, 0.90);',
             '  } else {',
             '    vec4 sampledDiffuseColor = texture2D( map, vMapUv );',
             '    diffuseColor *= sampledDiffuseColor;',
@@ -944,7 +947,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           ].join('\n')
         );
     };
-    terrainMat.customProgramCacheKey = () => 'niu-terrain-splat-v6';
+    terrainMat.customProgramCacheKey = () => 'niu-terrain-splat-v17';
     const terrainMesh = new THREE.Mesh(new THREE.BufferGeometry(), terrainMat);
     terrainMesh.receiveShadow = true;
     terrainMesh.castShadow = false;
@@ -1155,6 +1158,60 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     leavesInstanced.instanceMatrix.needsUpdate = true;
     if (leavesInstanced.instanceColor) leavesInstanced.instanceColor.needsUpdate = true;
     scene.add(leavesInstanced);
+
+    // Live 3D cloth-physics banners pinned to poles across Town Hall, Plaza, Courthouse & Guild Hall
+    const clothGroup = new THREE.Group();
+    clothGroup.name = 'niu_cloth_banners';
+    const bannerSpots: Array<[number, number, string]> = [
+      [534, 580, '#B54434'],
+      [560, 578, '#2C5F7D'],
+      [506, 638, '#C89236'],
+      [534, 616, '#3D6E46'],
+      [548, 608, '#943B32'],
+      [520, 608, '#34587A'],
+    ];
+    const poleGeo = new THREE.CylinderGeometry(0.06, 0.08, 6.2, 6);
+    poleGeo.translate(0, 3.1, 0);
+    const poleMat = new THREE.MeshStandardMaterial({ color: '#4E3926', roughness: 0.9 });
+    const clothGeo = new THREE.PlaneGeometry(1.1, 2.2, 6, 12);
+    clothGeo.translate(0.55, -1.1, 0);
+    const makeClothMat = (hex: string) => {
+      const cm = new THREE.MeshStandardMaterial({
+        color: hex,
+        roughness: 0.82,
+        metalness: 0.02,
+        side: THREE.DoubleSide,
+      });
+      cm.onBeforeCompile = (shader) => {
+        shader.uniforms.uWindTime = windUniforms.uWindTime;
+        shader.uniforms.uWindStrength = windUniforms.uWindStrength;
+        shader.vertexShader =
+          'uniform float uWindTime;\nuniform float uWindStrength;\n' +
+          shader.vertexShader.replace(
+            '#include <begin_vertex>',
+            [
+              '#include <begin_vertex>',
+              '  float hang = clamp(-transformed.y / 2.2, 0.0, 1.0);',
+              '  float wave = sin(uWindTime * 3.8 + transformed.y * 2.7 + transformed.x * 1.9);',
+              '  float ripple = cos(uWindTime * 5.2 + transformed.y * 4.1 - transformed.x * 2.5) * 0.45;',
+              '  transformed.z += (wave + ripple) * hang * hang * (0.28 + uWindStrength * 0.45);',
+              '  transformed.x += sin(uWindTime * 2.4 + transformed.y * 1.8) * hang * 0.08;',
+            ].join('\n')
+          );
+      };
+      cm.customProgramCacheKey = () => `niu-cloth-banner-v17-${hex}`;
+      return cm;
+    };
+    for (const [bx, bz, hex] of bannerSpots) {
+      const bp = new THREE.Group();
+      const pole = new THREE.Mesh(poleGeo, poleMat);
+      const flag = new THREE.Mesh(clothGeo, makeClothMat(hex));
+      flag.position.set(0.06, 5.9, 0);
+      bp.add(pole, flag);
+      bp.position.set(bx, 5.2, bz);
+      clothGroup.add(bp);
+    }
+    scene.add(clothGroup);
 
     // Coastal Particle Emitter synced with Particles workspace
     const pCount = settings.maxParticles;
@@ -1379,8 +1436,13 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
     const onPointerMove = (ev: PointerEvent) => {
       if (!threeRef.current) return;
-      updateNdc(ev);
       const st = stateRef.current;
+      // Eliminate drag lag: never raycast the 10,000-cell terrain mesh while dragging a gizmo or in object mode!
+      if (threeRef.current.isDraggingGizmo || st.toolMode !== 'terrain') {
+        brushRing.visible = false;
+        return;
+      }
+      updateNdc(ev);
       const hit = getTerrainHit();
 
       if (hit) {
@@ -1875,7 +1937,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           const oh = Number(grp.userData.orgHeightM ?? 0);
           const dist = Math.sqrt(distSq);
           if (pk === 'structure') {
-            if (dist < 160) {
+            if (dist < 105) {
               const inView = cullFrustum.intersectsSphere(cullSphere.set(grp.position, 18));
               grp.visible = inView;
               if (!inView) return;
@@ -1899,7 +1961,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               return;
             }
           } else if (pk === 'plant' && oh >= 3.0) {
-            if (dist < 125) {
+            if (dist < 78) {
               const inView = cullFrustum.intersectsSphere(cullSphere.set(grp.position, 14));
               grp.visible = inView;
               if (!inView) return;
@@ -1920,7 +1982,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               return;
             }
           } else if (pk === 'agent') {
-            if (dist < 60) {
+            if (dist < 40) {
               const inView = cullFrustum.intersectsSphere(cullSphere.set(grp.position, 4));
               grp.visible = inView;
               if (!inView) return;
@@ -1941,7 +2003,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             }
           } else {
             const inView =
-              dist < 75 && cullFrustum.intersectsSphere(cullSphere.set(grp.position, 4));
+              dist < 32 && cullFrustum.intersectsSphere(cullSphere.set(grp.position, 3));
             grp.visible = inView;
             if (!inView) return;
           }
@@ -1972,23 +2034,38 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         }
 
         // Drive natural bind-pose-relative quaternion skeletal pose on rigged Human NPCs
-        // Freeze cleanly in a grounded, relaxed standing pose whenever simState !== 'running'.
+        // Freeze cleanly in a grounded standing pose whenever paused; zero marching-in-place when stopped!
         const hb = grp.userData?.humanBones as Record<string, HumanBoneBinding> | null | undefined;
         if (hb) {
           const isRunning = stLoop.simState === 'running';
           const seedOff = Number(grp.userData?.animPhase ?? 0);
-          const ph = tSec * 5.2 + seedOff;
           const isWalking = isRunning && speedXZ > 0.04;
-          const targetW = !isRunning ? 0.0 : speedXZ > 0.04 ? 1.0 : 0.45;
+          const targetW = !isRunning ? 0.0 : speedXZ > 0.04 ? Math.min(1.0, speedXZ / 1.35) : 0.0;
           const prevW = Number(grp.userData.walkBlend ?? 0);
-          const walkW = isRunning ? prevW + (targetW - prevW) * 0.1 : 0.0;
+          const walkW = isRunning ? prevW + (targetW - prevW) * 0.14 : 0.0;
           grp.userData.walkBlend = walkW;
-          const s = isRunning ? Math.sin(ph) : 0;
-          const c = isRunning ? Math.cos(ph) : 0;
-          const sLag = isRunning ? Math.sin(ph - 0.65) : 0;
-          const cLag = isRunning ? Math.cos(ph - 0.65) : 0;
-          const breathe = isRunning ? Math.sin(tSec * 1.8 + seedOff) : 0;
-          const idleSway = isRunning ? Math.sin(tSec * 1.05 + seedOff * 1.3) : 0;
+          const prevPhase = Number(grp.userData.walkPhase ?? seedOff);
+          const walkPhase = isWalking ? prevPhase + frameDtSec * (2.6 + Math.min(3.0, speedXZ * 1.9)) : prevPhase;
+          grp.userData.walkPhase = walkPhase;
+          const s = isRunning ? Math.sin(walkPhase) : 0;
+          const c = isRunning ? Math.cos(walkPhase) : 0;
+          const sLag = isRunning ? Math.sin(walkPhase - 0.55) : 0;
+          const cLag = isRunning ? Math.cos(walkPhase - 0.55) : 0;
+          const breathe = isRunning ? Math.sin(tSec * 1.6 + seedOff) : 0;
+          const actPhase = tSec * 2.6 + seedOff;
+          const jobLow = String(grp.userData?.entJob ?? '').toLowerCase();
+          const actKind: 'work' | 'social' | 'tensed' | 'idle' =
+            /guard/.test(jobLow) || (seedOff % 1.0) > 0.9
+              ? 'tensed'
+              : /farmer|lumberjack|builder|smith|cook|herder|fisher|collector/.test(jobLow)
+                ? 'work'
+                : /trader|teacher|herbalist|politician/.test(jobLow)
+                  ? 'social'
+                  : 'idle';
+          const idleAmt = isRunning ? Math.max(0, 1 - walkW) : 0;
+          const workSwing = actKind === 'work' ? Math.sin(actPhase) * idleAmt : 0;
+          const socialGest = actKind === 'social' ? Math.sin(actPhase * 0.85) * idleAmt : 0;
+          const tensedLift = actKind === 'tensed' ? idleAmt : 0;
 
           const poseAxis = (key: string, axis: 'localRight' | 'localFwd' | 'localUp', ang: number) => {
             const e = hb[key];
@@ -1997,64 +2074,66 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ);
           };
 
-          // Pelvis & spine counter-twist
+          // Pelvis & spine counter-twist (grounded, gentle)
           if (hb['Hips']) {
             const e = hb['Hips'];
-            tmpDeltaQ.setFromAxisAngle(e.localUp, -s * 0.075 * walkW);
-            tmpDeltaQ2.setFromAxisAngle(e.localFwd, s * 0.032 * walkW);
+            tmpDeltaQ.setFromAxisAngle(e.localUp, -s * 0.055 * walkW);
+            tmpDeltaQ2.setFromAxisAngle(e.localFwd, s * 0.022 * walkW);
             e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
           }
-          poseAxis('Abdomen', 'localUp', s * 0.04 * walkW);
-          poseAxis('Torso', 'localUp', s * 0.085 * walkW);
-          poseAxis('Chest', 'localRight', breathe * 0.028 + 0.03 * walkW);
+          poseAxis('Abdomen', 'localUp', s * 0.03 * walkW);
+          poseAxis('Torso', 'localUp', s * 0.06 * walkW + socialGest * 0.06);
+          poseAxis('Chest', 'localRight', breathe * 0.022 + 0.025 * walkW + Math.abs(workSwing) * 0.08);
 
-          // Shoulders: subtle counter-elevation & protraction
-          poseAxis('Shoulder.L', 'localFwd', (-0.03 * s - 0.015 * breathe) * (0.4 + 0.6 * walkW));
-          poseAxis('Shoulder.R', 'localFwd', (0.03 * s + 0.015 * breathe) * (0.4 + 0.6 * walkW));
+          // Shoulders: subtle natural elevation
+          poseAxis('Shoulder.L', 'localFwd', (-0.02 * s - 0.012 * breathe) * (0.3 + 0.7 * walkW));
+          poseAxis('Shoulder.R', 'localFwd', (0.02 * s + 0.012 * breathe) * (0.3 + 0.7 * walkW));
 
-          // Legs: stride + backward knee bend + ankle heel-strike/push-off roll
-          poseAxis('UpperLeg.L', 'localRight', s * 0.44 * walkW);
-          poseAxis('UpperLeg.R', 'localRight', -s * 0.44 * walkW);
-          poseAxis('LowerLeg.L', 'localRight', Math.max(0, -c) * 0.52 * walkW + 0.05 * walkW);
-          poseAxis('LowerLeg.R', 'localRight', Math.max(0, c) * 0.52 * walkW + 0.05 * walkW);
-          poseAxis('Foot.L', 'localRight', (-s * 0.18 + Math.max(0, sLag) * 0.14) * walkW);
-          poseAxis('Foot.R', 'localRight', (s * 0.18 + Math.max(0, -sLag) * 0.14) * walkW);
+          // Legs: zero leg-pumping when standing still; damped natural stride when walking
+          poseAxis('UpperLeg.L', 'localRight', s * 0.34 * walkW);
+          poseAxis('UpperLeg.R', 'localRight', -s * 0.34 * walkW);
+          poseAxis('LowerLeg.L', 'localRight', Math.max(0, -c) * 0.44 * walkW + 0.03 * walkW);
+          poseAxis('LowerLeg.R', 'localRight', Math.max(0, c) * 0.44 * walkW + 0.03 * walkW);
+          poseAxis('Foot.L', 'localRight', (-s * 0.14 + Math.max(0, sLag) * 0.1) * walkW);
+          poseAxis('Foot.R', 'localRight', (s * 0.14 + Math.max(0, -sLag) * 0.1) * walkW);
 
-          // Arms: drop cleanly DOWN out of T-pose + dynamic swing & elbow flexion
+          // Arms: relaxed rest drop (±1.24 rad) + stride swing OR activity-specific pose (work/social/tensed)
           if (hb['UpperArm.L']) {
             const e = hb['UpperArm.L'];
-            tmpDeltaQ.setFromAxisAngle(e.localFwd, -1.16 - breathe * 0.025);
-            tmpDeltaQ2.setFromAxisAngle(e.localRight, -s * 0.42 * walkW + idleSway * 0.04 * (1 - walkW));
+            tmpDeltaQ.setFromAxisAngle(e.localFwd, -1.24 - breathe * 0.02);
+            const pitchL = -s * 0.28 * walkW - Math.abs(workSwing) * 0.32 - socialGest * 0.18 - tensedLift * 0.22;
+            tmpDeltaQ2.setFromAxisAngle(e.localRight, pitchL);
             e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
           }
           if (hb['UpperArm.R']) {
             const e = hb['UpperArm.R'];
-            tmpDeltaQ.setFromAxisAngle(e.localFwd, 1.16 + breathe * 0.025);
-            tmpDeltaQ2.setFromAxisAngle(e.localRight, s * 0.42 * walkW - idleSway * 0.04 * (1 - walkW));
+            tmpDeltaQ.setFromAxisAngle(e.localFwd, 1.24 + breathe * 0.02);
+            const pitchR = s * 0.28 * walkW + workSwing * 0.42 + socialGest * 0.26 - tensedLift * 0.22;
+            tmpDeltaQ2.setFromAxisAngle(e.localRight, pitchR);
             e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
           }
-          const elbowL = -0.26 - (isWalking ? (0.14 + Math.max(0, s) * 0.34) * walkW : 0.06 * (0.5 + 0.5 * idleSway));
-          const elbowR = -0.26 - (isWalking ? (0.14 + Math.max(0, -s) * 0.34) * walkW : 0.06 * (0.5 - 0.5 * idleSway));
+          const elbowL = -0.18 - (isWalking ? (0.1 + Math.max(0, s) * 0.26) * walkW : Math.abs(workSwing) * 0.48 + Math.abs(socialGest) * 0.32 + tensedLift * 0.55);
+          const elbowR = -0.18 - (isWalking ? (0.1 + Math.max(0, -s) * 0.26) * walkW : Math.max(0, workSwing) * 0.65 + Math.abs(socialGest) * 0.42 + tensedLift * 0.55);
           poseAxis('LowerArm.L', 'localRight', elbowL);
           poseAxis('LowerArm.R', 'localRight', elbowR);
 
-          // Hands: fluid phase-lagged wrist follow-through on both walking & idle breathing
+          // Hands: gentle phase-lagged wrist follow-through
           if (hb['Hand.L']) {
             const e = hb['Hand.L'];
-            tmpDeltaQ.setFromAxisAngle(e.localRight, -sLag * 0.24 * walkW + 0.08 * breathe * (1 - walkW));
-            tmpDeltaQ2.setFromAxisAngle(e.localFwd, -0.06 + cLag * 0.1 * walkW);
+            tmpDeltaQ.setFromAxisAngle(e.localRight, -sLag * 0.18 * walkW + socialGest * 0.16);
+            tmpDeltaQ2.setFromAxisAngle(e.localFwd, -0.04 + cLag * 0.06 * walkW);
             e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
           }
           if (hb['Hand.R']) {
             const e = hb['Hand.R'];
-            tmpDeltaQ.setFromAxisAngle(e.localRight, sLag * 0.24 * walkW - 0.08 * breathe * (1 - walkW));
-            tmpDeltaQ2.setFromAxisAngle(e.localFwd, 0.06 - cLag * 0.1 * walkW);
+            tmpDeltaQ.setFromAxisAngle(e.localRight, sLag * 0.18 * walkW + workSwing * 0.24 - socialGest * 0.16);
+            tmpDeltaQ2.setFromAxisAngle(e.localFwd, 0.04 - cLag * 0.06 * walkW);
             e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
           }
 
-          // Neck counter-stabilization & gentle head look-around
-          poseAxis('Neck', 'localUp', -s * 0.05 * walkW);
-          poseAxis('Head', 'localUp', Math.sin(tSec * 0.65 + seedOff * 1.7) * 0.22);
+          // Neck counter-stabilization & natural head look-around
+          poseAxis('Neck', 'localUp', -s * 0.04 * walkW);
+          poseAxis('Head', 'localUp', Math.sin(tSec * (actKind === 'tensed' ? 1.5 : 0.55) + seedOff * 1.7) * (actKind === 'tensed' ? 0.32 : 0.16));
         }
       });
 
@@ -2072,7 +2151,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       if (ctx.lodAgentsIM.instanceColor) ctx.lodAgentsIM.instanceColor.needsUpdate = true;
       lodCounts = { buildings: lodB, trees: lodT, agents: lodA };
 
-      if (ctx.isDraggingGizmo || (stLoop.simState === 'running' && timeMs - lastShadowTick > 500)) {
+      if ((ctx.isDraggingGizmo && timeMs - lastShadowTick > 200) || (stLoop.simState === 'running' && timeMs - lastShadowTick > 1500)) {
         lastShadowTick = timeMs;
         ctx.renderer.shadowMap.needsUpdate = true;
       }
@@ -2755,8 +2834,16 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         animPhase,
         entVisible: ent.visible,
         partKind: ent.partKind,
+        entJob: ent.job ?? '',
         orgHeightM: ent.orgHeightM ?? 0,
       };
+      // Disable shadow-casting on plants & tiny decorative props to keep drag & frame times snappy
+      if (
+        ent.partKind === 'plant' ||
+        (ent.partKind === 'prop' && /pot|lantern|chair|table|bed|wardrobe|stove|crate|barrel|hay|bench/i.test(`${ent.name} ${ent.modelPath ?? ''}`))
+      ) {
+        group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = false; });
+      }
 
       // Attach AnimationMixer for rigged animals with embedded glTF clips (Walk/Idle/Eating/Gallop/Swim)
       const clonedChild = group.children[0] as THREE.Object3D | undefined;
