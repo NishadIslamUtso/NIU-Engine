@@ -6,12 +6,12 @@
     "https://polyhaven.com (CC0 1.0)",
     "https://github.com/trebeljahr/quaternius-showcase (CC0 1.0)"
   ],
-  "downloaded_at": "2026-12-28T05:28:41.538Z",
-  "count": 68,
+  "downloaded_at": "2026-12-28T15:59:17.817Z",
+  "count": 75,
   "texture_sets": 13,
-  "total_model_bytes": 41097636,
+  "total_model_bytes": 50241612,
   "total_texture_bytes": 27326813,
-  "total_bytes": 68424449,
+  "total_bytes": 77568425,
   "textures": [
     {
       "name": "grass",
@@ -242,6 +242,69 @@
       "targetHeightM": 1,
       "label": "Wooden Barrel (PBR)",
       "bytes": 52384,
+      "provider": "Poly Haven (CC0 1.0)"
+    },
+    {
+      "file": "wardrobe.glb",
+      "source": "polyhaven:GothicCabinet_01",
+      "category": "prop",
+      "targetHeightM": 2.05,
+      "label": "Wooden Wardrobe (PBR)",
+      "bytes": 1011844,
+      "provider": "Poly Haven (CC0 1.0)"
+    },
+    {
+      "file": "table.glb",
+      "source": "polyhaven:WoodenTable_01",
+      "category": "prop",
+      "targetHeightM": 0.85,
+      "label": "Wooden Table (PBR)",
+      "bytes": 553376,
+      "provider": "Poly Haven (CC0 1.0)"
+    },
+    {
+      "file": "bed.glb",
+      "source": "polyhaven:GothicBed_01",
+      "category": "prop",
+      "targetHeightM": 1.35,
+      "label": "Timber Bed (PBR)",
+      "bytes": 1154248,
+      "provider": "Poly Haven (CC0 1.0)"
+    },
+    {
+      "file": "chair.glb",
+      "source": "polyhaven:WoodenChair_01",
+      "category": "prop",
+      "targetHeightM": 0.95,
+      "label": "Wooden Chair (PBR)",
+      "bytes": 1078556,
+      "provider": "Poly Haven (CC0 1.0)"
+    },
+    {
+      "file": "lantern.glb",
+      "source": "polyhaven:Lantern_01",
+      "category": "prop",
+      "targetHeightM": 0.65,
+      "label": "Village Lantern (PBR)",
+      "bytes": 1559596,
+      "provider": "Poly Haven (CC0 1.0)"
+    },
+    {
+      "file": "stove.glb",
+      "source": "polyhaven:barrel_stove",
+      "category": "prop",
+      "targetHeightM": 1.25,
+      "label": "Hearth Stove (PBR)",
+      "bytes": 2145912,
+      "provider": "Poly Haven (CC0 1.0)"
+    },
+    {
+      "file": "pot.glb",
+      "source": "polyhaven:ceramic_pot",
+      "category": "prop",
+      "targetHeightM": 0.55,
+      "label": "Ceramic Pot (PBR)",
+      "bytes": 1640444,
       "provider": "Poly Haven (CC0 1.0)"
     },
     {

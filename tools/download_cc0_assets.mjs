@@ -41,6 +41,13 @@ const POLYHAVEN_MODELS = [
   ['rock_moss.glb', 'rock_moss_set_01', 'prop', 1.6, 'Mossy Rock'],
   ['wood_log.glb', 'dead_tree_trunk', 'prop', 1.1, 'Dead Tree Trunk'],
   ['barrel.glb', 'Barrel_01', 'prop', 1.0, 'Wooden Barrel (PBR)'],
+  ['wardrobe.glb', 'GothicCabinet_01', 'prop', 2.05, 'Wooden Wardrobe (PBR)'],
+  ['table.glb', 'WoodenTable_01', 'prop', 0.85, 'Wooden Table (PBR)'],
+  ['bed.glb', 'GothicBed_01', 'prop', 1.35, 'Timber Bed (PBR)'],
+  ['chair.glb', 'WoodenChair_01', 'prop', 0.95, 'Wooden Chair (PBR)'],
+  ['lantern.glb', 'Lantern_01', 'prop', 0.65, 'Village Lantern (PBR)'],
+  ['stove.glb', 'barrel_stove', 'prop', 1.25, 'Hearth Stove (PBR)'],
+  ['pot.glb', 'ceramic_pot', 'prop', 0.55, 'Ceramic Pot (PBR)'],
 ];
 
 // Quaternius CC0 village buildings, props, rigged humans & animated animals

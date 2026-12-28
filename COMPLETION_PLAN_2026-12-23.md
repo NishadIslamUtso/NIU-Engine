@@ -313,3 +313,11 @@
 - Rebuilt shell & frontend, repackaged Electron, and verified live via `verify-v15.cjs`: `ok: true`, `llmHealth: true`, `replySource: "[Local LLM]"`, `consoleErrors: []`, `pageErrors: []`.
 - Visually inspected `v15_local_llm_talk.png`.
 - Honest external limits: native C++ Chrono/Cantera/Reaktoro GPU SDKs were NOT installed (no `cmake`/`conda`/`nvcc`/MSVC Build Tools on host, ~23 GB free on `C:`); bespoke AAA/Sifu-sculpted art packs remain external.
+
+## v16 Completed & Verified (2026-12-28)
+- Downloaded and packed 7 new real Poly Haven 1K CC0 photogrammetry PBR `.glb` models (`wardrobe.glb`, `table.glb`, `bed.glb`, `chair.glb`, `lantern.glb`, `stove.glb`, `pot.glb`); asset library now totals **75 GLBs (`47.91 MB`) + 13 PBR texture sets (`26.06 MB`)**.
+- Expanded `tools/generate_grand_village.mjs` with street/plaza/bridge/dock lanterns, Courthouse & Guild Hall courtyard furnishings, Village Orchard, Hillside Memorial Grove, and real PBR home appliances; regenerated `data/grand_village_150km2.json` (**`442` structures & props**, `200` humans, **`773` organisms**).
+- Wired all 7 new prop kinds into `core/src/lib.rs` (`model_for`, size table, placeables).
+- Tightened `npcVoiceLlm.ts` system prompt so `Qwen2.5-1.5B` stays strictly in character (`llmInCharacter: true`).
+- Verified **`132 passed; 0 failed`** (`3.22s`), rebuilt/staged release `niu-core.exe` (`44.72s`), rebuilt frontend (`4.80s`), repackaged Electron, and verified live with `verify-v16.cjs`: `ok: true`, `runningFps: 39`, `pausedAgentCheck.frozenWhilePaused: true` (`dy: 0`), `Tick 2550 → 2558`, `consoleErrors: []`, `pageErrors: []`.
+- Visually inspected `v16_village_plaza.png`, `v16_village_details.png`, and `v16_llm_in_character.png`.

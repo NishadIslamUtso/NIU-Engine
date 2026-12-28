@@ -324,27 +324,77 @@ for (let i = 0; i < 6; i++) {
   addStruct('barrel', DUMP_X + range(-16, 16), DUMP_Z + range(-14, 14), `Refuse Barrel ${i + 1}`, 'barrel.glb');
 }
 
-// Home Appliances & Workshop Fixtures adjacent to houses, inns, clinics & smithies
+// Home Appliances & Workshop Fixtures adjacent to houses, inns, clinics & smithies (real Poly Haven 1K PBR models)
 const houseCoords = structures.filter((s) => s.kind === 'house' || s.kind === 'cottage').slice(0, 14);
 houseCoords.forEach((hc, idx) => {
-  addStruct('hearth', hc.x + 5.5, hc.z + 2.5, `Home Hearth ${idx + 1}`, 'bonfire.glb');
-  addStruct('wardrobe', hc.x - 5.0, hc.z + 3.0, `Home Wardrobe ${idx + 1}`, 'crate.glb');
-  addStruct('table', hc.x + 3.0, hc.z - 5.5, `Dining Table ${idx + 1}`, 'bench.glb');
-  addStruct('bed', hc.x - 4.0, hc.z - 4.5, `Timber Bed ${idx + 1}`, 'bench.glb');
+  addStruct('stove', hc.x + 5.5, hc.z + 2.5, `Home Hearth ${idx + 1}`, 'stove.glb');
+  addStruct('wardrobe', hc.x - 5.0, hc.z + 3.0, `Home Wardrobe ${idx + 1}`, 'wardrobe.glb');
+  addStruct('table', hc.x + 3.0, hc.z - 5.5, `Dining Table ${idx + 1}`, 'table.glb');
+  addStruct('chair', hc.x + 4.3, hc.z - 5.5, `Dining Chair ${idx + 1}`, 'chair.glb');
+  addStruct('bed', hc.x - 4.0, hc.z - 4.5, `Timber Bed ${idx + 1}`, 'bed.glb');
+  if (idx % 2 === 0) addStruct('pot', hc.x + 2.2, hc.z + 3.8, `Ceramic Pot ${idx + 1}`, 'pot.glb');
   if (idx % 3 === 0) addStruct('loom', hc.x + 6.5, hc.z - 2.0, `Weaving Loom ${idx + 1}`, 'crate.glb');
 });
 structures.filter((s) => s.kind === 'smithy').forEach((sm, idx) => {
   addStruct('anvil', sm.x + 5.0, sm.z + 3.0, `Blacksmith Anvil ${idx + 1}`, 'rock.glb');
-  addStruct('hearth', sm.x - 4.5, sm.z + 3.5, `Forge Hearth ${idx + 1}`, 'bonfire.glb');
+  addStruct('stove', sm.x - 4.5, sm.z + 3.5, `Forge Stove ${idx + 1}`, 'stove.glb');
 });
 structures.filter((s) => s.kind === 'inn').forEach((inn, idx) => {
-  addStruct('hearth', inn.x + 5.0, inn.z + 4.0, `Inn Kitchen Stove ${idx + 1}`, 'bonfire.glb');
-  addStruct('table', inn.x - 5.0, inn.z + 5.0, `Inn Feast Table ${idx + 1}`, 'bench.glb');
+  addStruct('stove', inn.x + 5.0, inn.z + 4.0, `Inn Kitchen Stove ${idx + 1}`, 'stove.glb');
+  addStruct('table', inn.x - 5.0, inn.z + 5.0, `Inn Feast Table ${idx + 1}`, 'table.glb');
+  addStruct('chair', inn.x - 3.6, inn.z + 5.0, `Inn Chair ${idx + 1}A`, 'chair.glb');
+  addStruct('chair', inn.x - 6.4, inn.z + 5.0, `Inn Chair ${idx + 1}B`, 'chair.glb');
+  addStruct('lantern', inn.x + 2.8, inn.z + 6.0, `Inn Lantern ${idx + 1}`, 'lantern.glb');
 });
 structures.filter((s) => s.kind === 'clinic').forEach((cl, idx) => {
-  addStruct('bed', cl.x + 4.5, cl.z + 3.0, `Clinic Recovery Bed ${idx + 1}`, 'bench.glb');
-  addStruct('table', cl.x - 4.5, cl.z + 3.0, `Apothecary Table ${idx + 1}`, 'crate.glb');
+  addStruct('bed', cl.x + 4.5, cl.z + 3.0, `Clinic Recovery Bed ${idx + 1}`, 'bed.glb');
+  addStruct('table', cl.x - 4.5, cl.z + 3.0, `Apothecary Table ${idx + 1}`, 'table.glb');
+  addStruct('pot', cl.x - 3.2, cl.z + 3.4, `Herb Vessel ${idx + 1}`, 'pot.glb');
 });
+
+// Street & Plaza Lanterns framing main roads, Market Plaza, Courthouse, Guild Hall, River Bridges & Harbor Docks
+for (let i = 0; i < 8; i++) {
+  const ang = (i / 8) * Math.PI * 2 + 0.12;
+  addStruct('lantern', TOWN_X + Math.cos(ang) * 26, TOWN_Z + 4 + Math.sin(ang) * 22, `Plaza Lantern ${i + 1}`, 'lantern.glb');
+}
+for (let zOff = -90; zOff <= 150; zOff += 60) {
+  addStruct('lantern', TOWN_X - 9, TOWN_Z + zOff, `North-South Road Lantern W`, 'lantern.glb');
+  addStruct('lantern', TOWN_X + 9, TOWN_Z + zOff, `North-South Road Lantern E`, 'lantern.glb');
+}
+structures.filter((s) => s.kind === 'bridge' || s.kind === 'dock').forEach((bd, idx) => {
+  addStruct('lantern', bd.x + 5.0, bd.z + 2.5, `Waterfront Lantern ${idx + 1}`, 'lantern.glb');
+});
+
+// Courthouse & Guild Hall Courtyard Furnishings
+const chStruct = structures.find((s) => s.kind === 'courthouse');
+if (chStruct) {
+  addStruct('table', chStruct.x, chStruct.z + 8.5, 'Courthouse Council Table', 'table.glb');
+  addStruct('chair', chStruct.x - 1.6, chStruct.z + 8.5, 'Council Chair W', 'chair.glb');
+  addStruct('chair', chStruct.x + 1.6, chStruct.z + 8.5, 'Council Chair E', 'chair.glb');
+  addStruct('lantern', chStruct.x - 5.5, chStruct.z + 7.5, 'Courthouse Lantern W', 'lantern.glb');
+  addStruct('lantern', chStruct.x + 5.5, chStruct.z + 7.5, 'Courthouse Lantern E', 'lantern.glb');
+  addStruct('pot', chStruct.x - 4.0, chStruct.z + 6.5, 'Courthouse Urn W', 'pot.glb');
+  addStruct('pot', chStruct.x + 4.0, chStruct.z + 6.5, 'Courthouse Urn E', 'pot.glb');
+}
+const ghStruct = structures.find((s) => s.kind === 'guild_hall');
+if (ghStruct) {
+  addStruct('table', ghStruct.x, ghStruct.z - 8.0, 'Guild Briefing Table', 'table.glb');
+  addStruct('chair', ghStruct.x - 1.5, ghStruct.z - 8.0, 'Guild Chair W', 'chair.glb');
+  addStruct('chair', ghStruct.x + 1.5, ghStruct.z - 8.0, 'Guild Chair E', 'chair.glb');
+  addStruct('lantern', ghStruct.x + 6.0, ghStruct.z - 6.0, 'Guild Hall Lantern', 'lantern.glb');
+}
+
+// Hillside Memorial Grove (north-west of North Hill Shrine with carved stone markers & lanterns)
+const shrineStruct = structures.find((s) => s.kind === 'shrine');
+if (shrineStruct) {
+  for (let i = 0; i < 6; i++) {
+    const mx = shrineStruct.x - 18 + (i % 3) * 6.5;
+    const mz = shrineStruct.z - 14 - Math.floor(i / 3) * 7.5;
+    addStruct('rock', mx, mz, `Memorial Marker ${i + 1}`, 'rock_moss.glb');
+  }
+  addStruct('lantern', shrineStruct.x - 11.5, shrineStruct.z - 10, 'Memorial Lantern E', 'lantern.glb');
+  addStruct('lantern', shrineStruct.x - 21.5, shrineStruct.z - 10, 'Memorial Lantern W', 'lantern.glb');
+}
 for (let i = 0; i < 8; i++) {
   const ang = (i / 8) * Math.PI * 2 + 0.3;
   addStruct('bench', TOWN_X + Math.cos(ang) * 11, TOWN_Z - 7 + Math.sin(ang) * 9, `Plaza Bench ${i + 1}`, 'bench.glb');
@@ -596,6 +646,13 @@ for (let i = 0; i < 36; i++) {
 for (let i = 0; i < 24; i++) {
   const [x, z] = landPoint(30, 140);
   pushOrg('shrub', x, z, 2.2, 0.8);
+}
+
+// Village Orchard near east farmland (fruit-bearing trees & berry shrubs)
+for (let r = 0; r < 4; r++) {
+  for (let c = 0; c < 5; c++) {
+    pushOrg(r % 2 === 0 ? 'tree_oak' : 'shrub', 51.5 * CELL_M + c * 14, 34 * CELL_M + r * 12, r % 2 === 0 ? 8.5 : 2.6, 1.5);
+  }
 }
 
 // Livestock placed strictly inside their fenced Ranch & Breeding Pens

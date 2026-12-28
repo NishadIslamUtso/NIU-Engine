@@ -557,3 +557,15 @@ The following were removed to clean up the repository:
 | NPC talk client (`frontend/src/utils/npcVoiceLlm.ts`) | verified | Default endpoint switched to `http://127.0.0.1:11435/v1/chat/completions` (`openai`, `qwen2.5-1.5b-instruct`, `15000 ms` timeout, graceful `Offline Cognitive` fallback) + Windows SAPI TTS |
 | Live Electron verification (`verify-v15.cjs`) | verified | `ok: true`, `llmHealth: true`, `replySource: "[Local LLM]"`, `replyIsLocalLlm: true`, `consoleErrors: []`, `pageErrors: []`; visually inspected `v15_local_llm_talk.png` |
 | Remaining external-only limits | open | **Native C++ Chrono/Cantera/Reaktoro GPU SDKs** were NOT installed because `cmake`, `conda`, `nvcc`, and MSVC Build Tools are absent on this machine and `C:` has only ~23 GB free (pure-Rust physics & `waken-chem` already run natively); **bespoke AAA/Sifu-sculpted art packs** remain user-supplied assets (currently stylized CC0 Quaternius rigs + Sifu-inspired shaders) |
+
+---
+
+## 2026-12-28 — v16 Complete Living Village: 7 New Poly Haven 1K PBR Props, Landmarks & In-Character Local LLM
+
+| Area | Status | Evidence |
+|------|--------|----------|
+| 7 new Poly Haven 1K CC0 photogrammetry GLBs (`tools/download_cc0_assets.mjs`) | verified | `wardrobe.glb` (`GothicCabinet_01`), `table.glb` (`WoodenTable_01`), `bed.glb` (`GothicBed_01`), `chair.glb` (`WoodenChair_01`), `lantern.glb` (`Lantern_01`), `stove.glb` (`barrel_stove`), `pot.glb` (`ceramic_pot`); total pack now **75 GLBs (`47.91 MB`) + 13 PBR texture sets (`26.06 MB`)** |
+| Complete village layout & core mappings (`generate_grand_village.mjs`, `core/src/lib.rs`) | verified | **`442` structures & PBR props**, `200` humans, **`773` organisms** across 28 species (added lit street/plaza/bridge/dock lanterns, Courthouse & Guild Hall courtyard furnishings, Village Orchard, Hillside Memorial Grove, and real PBR home appliances); added all 7 props to `model_for` and SI size/placeable tables |
+| Strictly in-character local LLM prompt (`npcVoiceLlm.ts`) | verified | Strengthened system prompt; `verify-v16.cjs` confirmed `llmInCharacter: true` with zero AI disclaimer |
+| Rust tests & release core | verified | **`132 passed; 0 failed`** (`3.22s`), release `niu-core.exe` built & staged (`44.72s`) |
+| Live Electron sweep (`verify-v16.cjs`) | verified | `ok: true`, `runningFps: 39` (`3,078,492` tris, `1,419` total groups, `236` visible), `pausedAgentCheck.frozenWhilePaused: true` (`dy: 0`), `Tick 2550 → 2558`, `llmHealth: true`, `llmInCharacter: true`, `consoleErrors: []`, `pageErrors: []`; visually inspected `v16_village_plaza.png`, `v16_village_details.png`, `v16_llm_in_character.png` |
