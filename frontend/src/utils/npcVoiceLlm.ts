@@ -1,0 +1,200 @@
+export interface NpcPersonSummary {
+  id: number;
+  age: number;
+  life_stage: string;
+  job: string;
+  activity: string;
+  health: number;
+  hunger: number;
+  thirst: number;
+  sleep: number;
+  wealth: number;
+  big5: {
+    openness: number;
+    conscientiousness: number;
+    extraversion: number;
+    agreeableness: number;
+    neuroticism: number;
+  };
+  emotions: Array<{ kind: string; intensity: number; valence: number }>;
+  memories: string[];
+  goals: Array<{ text: string; progress: number }>;
+  mental_models_count: number;
+  inventory: Record<string, number>;
+}
+
+export interface LlmConfig {
+  endpoint: string;
+  model: string;
+  mode: 'ollama' | 'openai';
+  ttsEnabled: boolean;
+}
+
+const STORAGE_KEY = 'niu.npcLlm.v1';
+
+export function loadLlmConfig(): LlmConfig {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<LlmConfig>;
+      return {
+        endpoint: p.endpoint || 'http://127.0.0.1:11434/api/chat',
+        model: p.model || 'llama3.2:3b',
+        mode: p.mode === 'openai' ? 'openai' : 'ollama',
+        ttsEnabled: p.ttsEnabled !== false,
+      };
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+  return {
+    endpoint: 'http://127.0.0.1:11434/api/chat',
+    model: 'llama3.2:3b',
+    mode: 'ollama',
+    ttsEnabled: true,
+  };
+}
+
+export function saveLlmConfig(cfg: LlmConfig): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+export function speakNpcLine(text: string, npcId: number, ageTicks = 2000): boolean {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    const hash = Math.abs(npcId * 2654435761) % 100;
+    const basePitch = ageTicks < 1000 ? 1.3 : ageTicks > 8500 ? 0.85 : 0.88 + (hash / 100) * 0.34;
+    u.pitch = Math.max(0.7, Math.min(1.5, basePitch));
+    u.rate = ageTicks > 8500 ? 0.88 : 0.96 + ((hash % 15) / 100);
+    window.speechSynthesis.speak(u);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function synthesizeOfflineCognitiveReply(
+  person: NpcPersonSummary | null,
+  npcName: string,
+  userPrompt: string
+): string {
+  if (!person) {
+    return `I'm ${npcName}. Tell me what you need around the village.`;
+  }
+  const q = userPrompt.toLowerCase();
+  const mood =
+    person.health < 35
+      ? 'hurt and worn down'
+      : person.hunger > 65
+        ? 'hungry'
+        : person.thirst > 65
+          ? 'thirsty'
+          : person.emotions[0]?.kind
+            ? `feeling ${person.emotions[0].kind}`
+            : person.big5.agreeableness > 0.65
+              ? 'warm and neighborly'
+              : person.big5.neuroticism > 0.65
+                ? 'a bit on edge'
+                : 'steady';
+  const invKeys = Object.keys(person.inventory || {});
+  const invNote = invKeys.length
+    ? `I'm carrying ${invKeys.map((k) => `${person.inventory[k].toFixed(2)} ${k}`).join(', ')}.`
+    : 'My hands are empty right now.';
+  const memNote = person.memories.length
+    ? ` Lately I remember: ${person.memories[person.memories.length - 1]}.`
+    : '';
+  if (q.includes('carry') || q.includes('inventory') || q.includes('have')) {
+    return `${invNote} Currently I'm set to ${person.activity.replace('_', ' ')} as a ${person.job}.`;
+  }
+  if (q.includes('feel') || q.includes('how are') || q.includes('mood') || q.includes('health')) {
+    return `Honestly, I'm ${mood} (health ${Math.round(person.health)}, hunger ${Math.round(person.hunger)}, thirst ${Math.round(person.thirst)}).${memNote}`;
+  }
+  if (q.includes('remember') || q.includes('memory') || q.includes('happened')) {
+    return person.memories.length
+      ? `What sticks with me is ${person.memories.slice(0, 2).join('; ')}.`
+      : `Nothing unusual has stayed with me today — mostly ${person.activity.replace('_', ' ')}.`;
+  }
+  if (q.includes('job') || q.includes('work') || q.includes('doing')) {
+    return `I'm a ${person.job} (${person.life_stage}). Right now my schedule has me on ${person.activity.replace('_', ' ')} while working toward "${person.goals[0]?.text ?? 'getting by'}".`;
+  }
+  return `I hear you about "${userPrompt.slice(0, 48)}". As a ${person.job} who's ${mood}, I'm focused on ${person.activity.replace('_', ' ')}. ${invNote}${memNote}`;
+}
+
+export async function talkToNpc(
+  person: NpcPersonSummary | null,
+  npcName: string,
+  userPrompt: string,
+  cfg: LlmConfig
+): Promise<{ reply: string; source: 'Local LLM' | 'Offline Cognitive'; spoke: boolean }> {
+  const sys = person
+    ? `You are ${npcName}, a medieval villager in a live simulation. Stay brief (1-3 sentences), natural, and grounded in your real state: job=${person.job}, activity=${person.activity}, health=${Math.round(person.health)}, hunger=${Math.round(person.hunger)}, thirst=${Math.round(person.thirst)}, big5=${JSON.stringify(person.big5)}, emotions=${JSON.stringify(person.emotions)}, recent_memories=${JSON.stringify(person.memories)}, inventory=${JSON.stringify(person.inventory)}.`
+    : `You are ${npcName}, a medieval villager. Reply briefly in 1-2 sentences.`;
+
+  let reply: string | null = null;
+  let source: 'Local LLM' | 'Offline Cognitive' = 'Offline Cognitive';
+
+  try {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 4000);
+    if (cfg.mode === 'ollama') {
+      const res = await fetch(cfg.endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ac.signal,
+        body: JSON.stringify({
+          model: cfg.model,
+          stream: false,
+          messages: [
+            { role: 'system', content: sys },
+            { role: 'user', content: userPrompt },
+          ],
+        }),
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const j = (await res.json()) as { message?: { content?: string } };
+        if (j?.message?.content?.trim()) {
+          reply = j.message.content.trim();
+          source = 'Local LLM';
+        }
+      }
+    } else {
+      const res = await fetch(cfg.endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ac.signal,
+        body: JSON.stringify({
+          model: cfg.model,
+          messages: [
+            { role: 'system', content: sys },
+            { role: 'user', content: userPrompt },
+          ],
+          max_tokens: 140,
+        }),
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const j = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+        const txt = j?.choices?.[0]?.message?.content?.trim();
+        if (txt) {
+          reply = txt;
+          source = 'Local LLM';
+        }
+      }
+    }
+  } catch {
+    /* local LLM server not running — fall back cleanly to Offline Cognitive */
+  }
+
+  if (!reply) {
+    reply = synthesizeOfflineCognitiveReply(person, npcName, userPrompt);
+  }
+  const spoke = cfg.ttsEnabled ? speakNpcLine(reply, person?.id ?? 1, person?.age ?? 2000) : false;
+  return { reply, source, spoke };
+}

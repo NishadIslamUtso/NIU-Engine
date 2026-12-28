@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNiuEngine } from '../../state/useNiuEngine';
 import { SubLabNav } from './SubLabNav';
 import { PanelResizeRail } from '../ui/PanelResizeRail';
+import { loadLlmConfig, NpcPersonSummary, saveLlmConfig, talkToNpc } from '../../utils/npcVoiceLlm';
 
 // Command templates are built inside the component from the live
 // selection (see AgentBridgeWorkspace) so they target real core entities.
@@ -19,6 +20,7 @@ export const AgentBridgeWorkspace: React.FC = () => {
     deterministicHash,
     world,
     undoStack,
+    runBridgeCommands,
     notify,
   } = useNiuEngine();
 
@@ -44,6 +46,50 @@ export const AgentBridgeWorkspace: React.FC = () => {
       out: 'AI Agent & Automation Bridge ready. All editor commands record Undo/Redo transactions.',
     },
   ]);
+  const [llmCfg, setLlmCfg] = useState(() => loadLlmConfig());
+  const [npcPrompt, setNpcPrompt] = useState('How are you doing today and what do you remember?');
+  const [npcReply, setNpcReply] = useState<{ text: string; source: string; spoke: boolean } | null>(null);
+  const [npcBusy, setNpcBusy] = useState(false);
+
+  const firstAgent = world.entities.find((e) => e.partKind === 'agent');
+  const activeNpc =
+    world.entities.find((e) => e.id === world.selectedId && e.partKind === 'agent') ?? firstAgent ?? null;
+
+  const handleNpcTalk = async () => {
+    if (!activeNpc || npcBusy) return;
+    setNpcBusy(true);
+    try {
+      let person: NpcPersonSummary | null = null;
+      try {
+        const res = await runBridgeCommands([`person ${activeNpc.id}`]);
+        if (res[0]?.ok && res[0].output) {
+          person = JSON.parse(res[0].output) as NpcPersonSummary;
+        }
+      } catch {
+        /* fallback cleanly */
+      }
+      const out = await talkToNpc(person, activeNpc.name || `Villager ${activeNpc.id}`, npcPrompt, llmCfg);
+      setNpcReply({ text: out.reply, source: out.source, spoke: out.spoke });
+    } finally {
+      setNpcBusy(false);
+    }
+  };
+
+  const handleMicListen = () => {
+    const SR = (window as unknown as { SpeechRecognition?: new () => any; webkitSpeechRecognition?: new () => any })
+      .SpeechRecognition || (window as unknown as { webkitSpeechRecognition?: new () => any }).webkitSpeechRecognition;
+    if (!SR) {
+      notify('Speech recognition unavailable in this runtime; type your question instead.', 'warn');
+      return;
+    }
+    const rec = new SR();
+    rec.lang = 'en-US';
+    rec.onresult = (ev: any) => {
+      const heard = ev?.results?.[0]?.[0]?.transcript;
+      if (heard) setNpcPrompt(String(heard));
+    };
+    rec.start();
+  };
 
   const runCli = () => {
     const res = executeCliCommand(cliInput);
@@ -280,6 +326,77 @@ export const AgentBridgeWorkspace: React.FC = () => {
             maxSize={520}
             onResize={setMacroHeight}
           />
+
+          <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-t border-outline-variant font-title text-title-sm text-on-surface flex items-center justify-between shrink-0">
+            <span>NPC Talk &amp; Voice (Local LLM / SAPI TTS)</span>
+            <span className="font-mono text-mono-xs text-primary truncate max-w-[140px]">
+              {activeNpc ? activeNpc.name : 'No agent'}
+            </span>
+          </div>
+          <div className="p-gutter-sm flex flex-col gap-1.5 border-b border-outline-variant bg-surface-container-lowest shrink-0">
+            <div className="flex items-center gap-1">
+              <input
+                type="text"
+                aria-label="Local LLM endpoint"
+                value={llmCfg.endpoint}
+                onChange={(e) => {
+                  const next = { ...llmCfg, endpoint: e.target.value };
+                  setLlmCfg(next);
+                  saveLlmConfig(next);
+                }}
+                placeholder="http://127.0.0.1:11434/api/chat"
+                className="flex-1 min-w-0 bg-surface-container border border-outline-variant rounded-xs px-1.5 py-0.5 font-mono text-mono-xs text-on-surface"
+              />
+              <label className="flex items-center gap-1 font-mono text-mono-xs text-on-surface-variant shrink-0">
+                <input
+                  type="checkbox"
+                  checked={llmCfg.ttsEnabled}
+                  onChange={(e) => {
+                    const next = { ...llmCfg, ttsEnabled: e.target.checked };
+                    setLlmCfg(next);
+                    saveLlmConfig(next);
+                  }}
+                />
+                TTS
+              </label>
+            </div>
+            <div className="flex items-center gap-1">
+              <input
+                type="text"
+                aria-label="NPC prompt"
+                value={npcPrompt}
+                onChange={(e) => setNpcPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleNpcTalk();
+                }}
+                className="flex-1 min-w-0 bg-surface-container border border-outline-variant rounded-xs px-1.5 py-0.5 font-body text-body-sm text-on-surface"
+              />
+              <button
+                type="button"
+                onClick={handleMicListen}
+                title="Voice input (SpeechRecognition)"
+                className="px-1.5 py-0.5 rounded-xs border border-outline-variant bg-surface-container text-on-surface hover:border-primary font-label text-label-sm"
+              >
+                Mic
+              </button>
+              <button
+                type="button"
+                disabled={!activeNpc || npcBusy}
+                onClick={() => void handleNpcTalk()}
+                className="px-2 py-0.5 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm disabled:opacity-50"
+              >
+                {npcBusy ? '...' : 'Talk'}
+              </button>
+            </div>
+            {npcReply && (
+              <div className="rounded-xs border border-outline-variant bg-surface-container p-1.5 font-body text-body-sm text-on-surface">
+                <span className="mr-1 font-mono text-mono-xs text-primary">
+                  [{npcReply.source}{npcReply.spoke ? ' · SAPI' : ''}]
+                </span>
+                {npcReply.text}
+              </div>
+            )}
+          </div>
 
           <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface flex items-center justify-between shrink-0">
             <span>Recorded CLI Undo Stream</span>

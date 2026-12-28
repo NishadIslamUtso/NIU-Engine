@@ -36,7 +36,7 @@ fn main() {
     println!("device inventory here: {} cores -> suggested tier {}", cores, DeviceTier::for_cores(cores).as_str());
 
     // 1) Shipped village slice: full tick at village scale.
-    let village_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/village.json");
+    let village_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/village.json");
     let text = std::fs::read_to_string(&village_path).expect("read village.json");
     let mut village = World::from_scenario_json(&text).expect("village");
     match village.check_budget(&settings) {

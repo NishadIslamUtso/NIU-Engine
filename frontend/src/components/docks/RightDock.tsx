@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CHUNK_SIZE_M, computeEntityExposure } from '../../data/initialWorld';
 import { useNiuEngine } from '../../state/useNiuEngine';
 import { PlacementMode } from '../../types/niu';
+import { loadLlmConfig, NpcPersonSummary, talkToNpc } from '../../utils/npcVoiceLlm';
 
 type RightTab = 'inspector' | 'node' | 'history' | 'niu';
 
@@ -387,6 +388,31 @@ export const RightDock: React.FC = () => {
                   className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-primary hover:border-primary"
                 >
                   Medical
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    let person: NpcPersonSummary | null = null;
+                    try {
+                      const res = await runBridgeCommands([`person ${selectedEntity.id}`]);
+                      if (res[0]?.ok && res[0].output) {
+                        person = JSON.parse(res[0].output) as NpcPersonSummary;
+                      }
+                    } catch {
+                      /* fallback to Offline Cognitive */
+                    }
+                    const cfg = loadLlmConfig();
+                    const { reply, source } = await talkToNpc(
+                      person,
+                      selectedEntity.name || `Villager ${selectedEntity.id}`,
+                      'How are you doing right now?',
+                      cfg
+                    );
+                    notify(`[${source}] ${reply}`, 'info');
+                  }}
+                  className="rounded-xs border border-primary/50 bg-secondary-container px-gutter-xs py-0.5 font-label text-label-sm text-on-secondary-container hover:brightness-110"
+                >
+                  Talk / Speak
                 </button>
               </div>
             </div>

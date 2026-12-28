@@ -23,6 +23,7 @@ export const LeftDock: React.FC = () => {
     renameVirtualFile,
     duplicateVirtualFile,
     paletteItems,
+    materialSpecs,
     armedPaletteId,
     setArmedPaletteId,
     setToolMode,
@@ -360,7 +361,13 @@ export const LeftDock: React.FC = () => {
   const handlePlaceArmed = () => {
     if (!armedItem) return;
     if (armedItem.category === 'materials') {
-      setPaintMaterial(armedItem.name);
+      const spec = materialSpecs.find(
+        (m) =>
+          m.id === armedItem.assetId ||
+          m.name === armedItem.name ||
+          m.id.toLowerCase() === armedItem.name.toLowerCase()
+      );
+      setPaintMaterial(spec?.id ?? armedItem.name);
       setToolMode('terrain');
       setActiveTool('Paint');
     } else {
@@ -746,7 +753,13 @@ export const LeftDock: React.FC = () => {
                   } else {
                     setArmedPaletteId(item.id);
                     if (item.category === 'materials') {
-                      setPaintMaterial(item.name);
+                      const spec = materialSpecs.find(
+                        (m) =>
+                          m.id === item.assetId ||
+                          m.name === item.name ||
+                          m.id.toLowerCase() === item.name.toLowerCase()
+                      );
+                      setPaintMaterial(spec?.id ?? item.name);
                       setToolMode('terrain');
                       setActiveTool('Paint');
                     } else {

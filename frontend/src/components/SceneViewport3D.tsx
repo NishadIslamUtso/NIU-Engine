@@ -1815,11 +1815,12 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         }
 
         // Drive natural bind-pose-relative quaternion skeletal pose on rigged Human NPCs
-        // (arms always lowered from T-pose; clean character-space stride, knee bend, breathing & look)
+        // Full kinetic chain: Hips, Abdomen/Torso/Chest, Shoulders, UpperArms, ForeArms,
+        // Hands (phase-lagged wrist follow-through), Legs, Knees, Ankles, Neck & Head.
         const hb = grp.userData?.humanBones as Record<string, HumanBoneBinding> | null | undefined;
         if (hb) {
           const seedOff = Number(grp.userData?.animPhase ?? 0);
-          const ph = tSec * 5.4 + seedOff;
+          const ph = tSec * 5.2 + seedOff;
           const isWalking = speedXZ > 0.04 || stLoop.simState === 'running';
           const targetW = speedXZ > 0.04 ? 1.0 : stLoop.simState === 'running' ? 0.55 : 0.0;
           const prevW = Number(grp.userData.walkBlend ?? 0);
@@ -1827,7 +1828,10 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           grp.userData.walkBlend = walkW;
           const s = Math.sin(ph);
           const c = Math.cos(ph);
+          const sLag = Math.sin(ph - 0.65);
+          const cLag = Math.cos(ph - 0.65);
           const breathe = Math.sin(tSec * 1.8 + seedOff);
+          const idleSway = Math.sin(tSec * 1.05 + seedOff * 1.3);
 
           const poseAxis = (key: string, axis: 'localRight' | 'localFwd' | 'localUp', ang: number) => {
             const e = hb[key];
@@ -1836,34 +1840,64 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ);
           };
 
-          // Legs: clean forward/back stride + natural backward knee bend during swing
-          poseAxis('UpperLeg.L', 'localRight', s * 0.42 * walkW);
-          poseAxis('UpperLeg.R', 'localRight', -s * 0.42 * walkW);
-          poseAxis('LowerLeg.L', 'localRight', Math.max(0, -c) * 0.46 * walkW);
-          poseAxis('LowerLeg.R', 'localRight', Math.max(0, c) * 0.46 * walkW);
-          poseAxis('Foot.L', 'localRight', -s * 0.06 * walkW);
-          poseAxis('Foot.R', 'localRight', s * 0.06 * walkW);
+          // Pelvis & spine counter-twist
+          if (hb['Hips']) {
+            const e = hb['Hips'];
+            tmpDeltaQ.setFromAxisAngle(e.localUp, -s * 0.075 * walkW);
+            tmpDeltaQ2.setFromAxisAngle(e.localFwd, s * 0.032 * walkW);
+            e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
+          }
+          poseAxis('Abdomen', 'localUp', s * 0.04 * walkW);
+          poseAxis('Torso', 'localUp', s * 0.085 * walkW);
+          poseAxis('Chest', 'localRight', breathe * 0.028 + 0.03 * walkW);
 
-          // Arms: drop cleanly DOWN out of T-pose along localFwd + natural opposite swing along localRight
+          // Shoulders: subtle counter-elevation & protraction
+          poseAxis('Shoulder.L', 'localFwd', (-0.03 * s - 0.015 * breathe) * (0.4 + 0.6 * walkW));
+          poseAxis('Shoulder.R', 'localFwd', (0.03 * s + 0.015 * breathe) * (0.4 + 0.6 * walkW));
+
+          // Legs: stride + backward knee bend + ankle heel-strike/push-off roll
+          poseAxis('UpperLeg.L', 'localRight', s * 0.44 * walkW);
+          poseAxis('UpperLeg.R', 'localRight', -s * 0.44 * walkW);
+          poseAxis('LowerLeg.L', 'localRight', Math.max(0, -c) * 0.52 * walkW + 0.05 * walkW);
+          poseAxis('LowerLeg.R', 'localRight', Math.max(0, c) * 0.52 * walkW + 0.05 * walkW);
+          poseAxis('Foot.L', 'localRight', (-s * 0.18 + Math.max(0, sLag) * 0.14) * walkW);
+          poseAxis('Foot.R', 'localRight', (s * 0.18 + Math.max(0, -sLag) * 0.14) * walkW);
+
+          // Arms: drop cleanly DOWN out of T-pose + dynamic swing & elbow flexion
           if (hb['UpperArm.L']) {
             const e = hb['UpperArm.L'];
-            tmpDeltaQ.setFromAxisAngle(e.localFwd, -1.18 - breathe * 0.025);
-            tmpDeltaQ2.setFromAxisAngle(e.localRight, -s * 0.36 * walkW);
+            tmpDeltaQ.setFromAxisAngle(e.localFwd, -1.16 - breathe * 0.025);
+            tmpDeltaQ2.setFromAxisAngle(e.localRight, -s * 0.42 * walkW + idleSway * 0.04 * (1 - walkW));
             e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
           }
           if (hb['UpperArm.R']) {
             const e = hb['UpperArm.R'];
-            tmpDeltaQ.setFromAxisAngle(e.localFwd, 1.18 + breathe * 0.025);
-            tmpDeltaQ2.setFromAxisAngle(e.localRight, s * 0.36 * walkW);
+            tmpDeltaQ.setFromAxisAngle(e.localFwd, 1.16 + breathe * 0.025);
+            tmpDeltaQ2.setFromAxisAngle(e.localRight, s * 0.42 * walkW - idleSway * 0.04 * (1 - walkW));
             e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
           }
-          poseAxis('LowerArm.L', 'localRight', -0.18 - (isWalking ? Math.max(0, s) * 0.18 * walkW : 0));
-          poseAxis('LowerArm.R', 'localRight', -0.18 - (isWalking ? Math.max(0, -s) * 0.18 * walkW : 0));
+          const elbowL = -0.26 - (isWalking ? (0.14 + Math.max(0, s) * 0.34) * walkW : 0.06 * (0.5 + 0.5 * idleSway));
+          const elbowR = -0.26 - (isWalking ? (0.14 + Math.max(0, -s) * 0.34) * walkW : 0.06 * (0.5 - 0.5 * idleSway));
+          poseAxis('LowerArm.L', 'localRight', elbowL);
+          poseAxis('LowerArm.R', 'localRight', elbowR);
 
-          // Torso counter-twist, breathing, and natural head look-around
-          poseAxis('Torso', 'localUp', s * 0.08 * walkW);
-          poseAxis('Chest', 'localRight', breathe * 0.025);
-          poseAxis('Head', 'localUp', Math.sin(tSec * 0.65 + seedOff * 1.7) * 0.18);
+          // Hands: fluid phase-lagged wrist follow-through on both walking & idle breathing
+          if (hb['Hand.L']) {
+            const e = hb['Hand.L'];
+            tmpDeltaQ.setFromAxisAngle(e.localRight, -sLag * 0.24 * walkW + 0.08 * breathe * (1 - walkW));
+            tmpDeltaQ2.setFromAxisAngle(e.localFwd, -0.06 + cLag * 0.1 * walkW);
+            e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
+          }
+          if (hb['Hand.R']) {
+            const e = hb['Hand.R'];
+            tmpDeltaQ.setFromAxisAngle(e.localRight, sLag * 0.24 * walkW - 0.08 * breathe * (1 - walkW));
+            tmpDeltaQ2.setFromAxisAngle(e.localFwd, 0.06 - cLag * 0.1 * walkW);
+            e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
+          }
+
+          // Neck counter-stabilization & gentle head look-around
+          poseAxis('Neck', 'localUp', -s * 0.05 * walkW);
+          poseAxis('Head', 'localUp', Math.sin(tSec * 0.65 + seedOff * 1.7) * 0.22);
         }
       });
 

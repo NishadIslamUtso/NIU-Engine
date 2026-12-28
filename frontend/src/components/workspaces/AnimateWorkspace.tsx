@@ -831,69 +831,213 @@ export const AnimateWorkspace: React.FC = () => {
         return [rx, ry, rz];
       }
 
-      // ---- Humanoid ----
-      const legSwing = cid.includes('sprint') ? 1.0 : cid.includes('run') ? 0.8 : cid.includes('idle') ? 0.06 : cid.includes('walk') || cid.includes('zombie') ? 0.5 : cid.includes('sneak') || cid.includes('crouch') ? 0.35 : 0.48;
-      const armSwing = cid.includes('wave') || cid.includes('cheer') ? 0.12 : cid.includes('zombie') ? 0.3 : legSwing * 0.8;
-      const punch = cid.includes('punch') || cid.includes('hook') || cid.includes('jab') || cid.includes('one_two') || cid.includes('fight');
+      // ---- Humanoid (Full biomechanical kinetic chain: pelvis -> spine -> clavicle -> arm -> elbow -> wrist -> fingers -> leg -> knee -> ankle -> toe) ----
+      const isIdle = cid.includes('idle');
+      const isRestless = cid.includes('restless');
+      const isWalk = cid.includes('walk') && !cid.includes('zombie');
+      const isFemaleWalk = cid.includes('walk_woman');
+      const isSprint = cid.includes('sprint');
+      const isRun = cid.includes('run') || isSprint;
+      const isSneak = cid.includes('sneak') || cid.includes('crouch');
+      const isSit = cid.includes('sit');
+      const isJump = cid.includes('jump');
+      const isWave = cid.includes('wave');
+      const isCheer = cid.includes('cheer');
+      const isDance = cid.includes('dance');
+      const isRobot = cid.includes('robot');
+      const isZombie = cid.includes('zombie');
+      const isKick = cid.includes('kick');
+      const isRoll = cid.includes('roll');
+      const isDeath = cid.includes('death');
+      const isHit = cid.includes('hit');
+      const isStrafeL = cid.includes('strafe_left');
+      const isStrafeR = cid.includes('strafe_right');
+      const isFight = cid.includes('fight');
+      const isJab = cid.includes('jab') || cid.includes('punch_b');
+      const isHook = cid === 'punch' || cid.includes('hook');
+      const isCombo = cid.includes('one_two') || cid.includes('punch_combo');
+      const punch = isJab || isHook || isCombo || isFight;
+
+      const sLag = Math.sin(phase - 0.65);
+      const cLag = Math.cos(phase - 0.65);
+      const sFast = Math.sin(phase * 2.2);
+      const breath = Math.sin(phase * 0.55);
+      const legSwing = isSprint ? 1.05 : isRun ? 0.82 : isIdle || isWave || isCheer ? 0.05 : isWalk ? (isFemaleWalk ? 0.48 : 0.54) : isZombie ? 0.38 : isSneak ? 0.36 : 0.34;
+      const armSwing = isWave || isCheer ? 0.10 : isZombie ? 0.18 : isIdle ? 0.04 : legSwing * (isRun ? 0.92 : 0.82);
+
       if (!b.parentId) {
-        rx += impulse * 0.28 + s * 0.04;
-        if (cid.includes('roll')) rx += s * 1.15;
-        else if (cid.includes('death')) rx += Math.sin(Math.min(phase * 0.3, Math.PI / 2)) * 1.3;
-        else if (cid.includes('hit')) rx -= Math.max(0, s) * 0.35;
-        else if (cid.includes('sit')) rx += 0.22;
-        else if (cid.includes('sneak') || cid.includes('crouch')) rx += 0.4;
-        else if (cid.includes('jump')) rx += 0.18 + s * 0.08;
+        rx += impulse * 0.28 + (isIdle ? breath * 0.018 : s * 0.03);
+        if (isRoll) rx += phase * 1.4;
+        else if (isDeath) rx += Math.sin(Math.min(phase * 0.35, Math.PI / 2)) * (cid.includes('death_2') ? -1.25 : 1.32);
+        else if (isHit) rx -= Math.max(0, s) * 0.35;
+        else if (isSit) rx -= 0.08;
+        else if (isSneak) rx += 0.36;
+        else if (isRun) rx += isSprint ? 0.24 : 0.15;
+        else if (isJump) rx += 0.18 + s * 0.10;
+        else if (isZombie) rx += 0.18 + s * 0.05;
+        else if (isFight || punch) ry += 0.28 + s * 0.08;
+        else if (isDance) { ry += s * 0.24; rz += c * 0.10; }
+        else if (isWalk) { ry += -s * 0.10; rz += (isFemaleWalk ? 0.075 : 0.04) * s; }
+        else if (isStrafeL || isStrafeR) { rz += (isStrafeL ? 0.08 : -0.08) + s * 0.04; }
         return [rx, ry, rz];
       }
+
       const n = b.name;
+      // Legs, knees, ankles & toes
       if (n.includes('Thigh_L')) {
-        rx += s * legSwing * kpFactor;
-        if (cid.includes('kick')) rx += Math.max(0, s) * 1.15;
-        if (cid.includes('jump')) rx += 0.3 + s * 0.15;
-        if (cid.includes('sit')) rx -= 1.25;
+        if (isSit) rx -= 1.38;
+        else if (isKick) rx += -Math.max(0, s) * 1.25 + 0.15;
+        else if (isJump) rx += -0.42 + s * 0.25;
+        else if (isSneak) rx += -0.45 + s * legSwing * kpFactor;
+        else if (isStrafeL || isStrafeR) rz += (isStrafeL ? 0.22 : -0.14) * s;
+        else if (isFight || punch) rx += -0.18 + s * 0.08;
+        else if (isDance) { rx += -0.25 + s * 0.22; rz += c * 0.12; }
+        else rx += s * legSwing * kpFactor;
       } else if (n.includes('Thigh_R')) {
-        rx += -s * legSwing * kpFactor;
-        if (cid.includes('jump')) rx += 0.3 - s * 0.15;
-        if (cid.includes('sit')) rx -= 1.25;
+        if (isSit) rx -= 1.38;
+        else if (isKick) rx += 0.10;
+        else if (isJump) rx += -0.42 - s * 0.25;
+        else if (isSneak) rx += -0.45 - s * legSwing * kpFactor;
+        else if (isStrafeL || isStrafeR) rz += (isStrafeL ? -0.14 : 0.22) * s;
+        else if (isFight || punch) rx += 0.16 - s * 0.08;
+        else if (isDance) { rx += -0.25 - s * 0.22; rz -= c * 0.12; }
+        else rx += -s * legSwing * kpFactor;
       } else if (n.includes('Knee_L')) {
-        rx += Math.max(0, -c) * legSwing * 0.9;
-        if (cid.includes('sit')) rx += 1.35;
-        if (cid.includes('sneak') || cid.includes('crouch')) rx += 0.5;
+        if (isSit) rx += 1.42;
+        else if (isKick) rx += Math.max(0, -s) * 0.65;
+        else if (isJump) rx += 0.65 + Math.max(0, -s) * 0.25;
+        else if (isSneak) rx += 0.72 + Math.max(0, -c) * 0.42;
+        else if (isFight || punch) rx += 0.26;
+        else if (isDance) rx += 0.28 + Math.max(0, -s) * 0.35;
+        else rx += Math.max(0, -c) * legSwing * (isRun ? 1.15 : 0.95) + (isIdle ? 0.03 : 0.06);
       } else if (n.includes('Knee_R')) {
-        rx += Math.max(0, c) * legSwing * 0.9;
-        if (cid.includes('sit')) rx += 1.35;
-        if (cid.includes('sneak') || cid.includes('crouch')) rx += 0.5;
+        if (isSit) rx += 1.42;
+        else if (isJump) rx += 0.65 + Math.max(0, s) * 0.25;
+        else if (isSneak) rx += 0.72 + Math.max(0, c) * 0.42;
+        else if (isFight || punch) rx += 0.22;
+        else if (isDance) rx += 0.28 + Math.max(0, s) * 0.35;
+        else rx += Math.max(0, c) * legSwing * (isRun ? 1.15 : 0.95) + (isIdle ? 0.03 : 0.06);
+      } else if (n.includes('Foot_L')) {
+        if (isSit) rx -= 0.08;
+        else if (isKick) rx += Math.max(0, s) * 0.45;
+        else rx += (-s * 0.24 + Math.max(0, sLag) * 0.20) * (isIdle ? 0.15 : 1.0);
+      } else if (n.includes('Foot_R')) {
+        if (isSit) rx -= 0.08;
+        else rx += (s * 0.24 + Math.max(0, -sLag) * 0.20) * (isIdle ? 0.15 : 1.0);
+      } else if (n.includes('Toe_L')) {
+        rx += Math.max(0, -cLag) * (isRun ? 0.45 : isWalk ? 0.32 : 0.05);
+      } else if (n.includes('Toe_R')) {
+        rx += Math.max(0, cLag) * (isRun ? 0.45 : isWalk ? 0.32 : 0.05);
+      // Shoulders / Clavicles
+      } else if (n.includes('Clavicle_L')) {
+        rz += (isCheer || isWave ? -0.18 : 0.02 * breath - 0.04 * s * (isRun ? 1.2 : 0.6));
+        ry += -s * 0.08 * (isRun || isWalk ? 1 : 0.2);
+      } else if (n.includes('Clavicle_R')) {
+        rz += (isCheer ? 0.18 : -0.02 * breath + 0.04 * s * (isRun ? 1.2 : 0.6));
+        ry += s * 0.08 * (isRun || isWalk ? 1 : 0.2);
+      // Upper Arms
       } else if (n.includes('UpperArm_L')) {
-        rx += -s * armSwing;
-        if (cid.includes('wave')) { rz -= 2.35; rx += Math.sin(phase * 3) * 0.35; }
-        else if (cid.includes('cheer') || cid.includes('dance') || cid.includes('robot')) { rz -= 2.15; rx += c * 0.3; }
-        else if (cid.includes('zombie')) rx -= 1.35;
-        else if (punch) rx += Math.max(0, s) * 1.25 - 0.45;
+        if (isWave) { rz -= 2.25; rx += Math.sin(phase * 2.4) * 0.22 - 0.18; }
+        else if (isCheer) { rz -= 2.42; rx += Math.sin(phase * 2.0) * 0.16; }
+        else if (isDance) { rz -= 1.65 + s * 0.42; rx += c * 0.45; }
+        else if (isRobot) { rz -= 1.55; rx += Math.round(s * 2) * 0.45; }
+        else if (isZombie) { rx -= 1.38 + s * 0.14; rz -= 0.08; }
+        else if (isJab || isCombo) { const ext = Math.max(0, s); rx -= 0.68 + ext * 0.85; ry += ext * 0.18; }
+        else if (isHook) { rx -= 0.92; ry += Math.sin(phase * 1.4) * 0.68; rz -= 0.35; }
+        else if (isFight) { rx -= 0.68 + s * 0.08; rz -= 0.18; }
+        else if (isSit) { rx -= 0.42; rz -= 0.08; }
+        else if (isJump) { rx += -0.65 + s * 0.35; rz -= 0.24; }
+        else { rx += -s * armSwing; rz -= 0.06 + Math.abs(s) * 0.04; }
       } else if (n.includes('UpperArm_R')) {
-        rx += s * armSwing;
-        if (cid.includes('cheer') || cid.includes('dance') || cid.includes('robot')) { rz += 2.15; rx += -c * 0.3; }
-        else if (cid.includes('zombie')) rx -= 1.35;
-        else if (cid.includes('one_two')) rx += Math.max(0, -s) * 1.25 - 0.45;
-        else if (punch) rx -= 0.55;
+        if (isCheer) { rz += 2.42; rx += -Math.sin(phase * 2.0) * 0.16; }
+        else if (isDance) { rz += 1.65 - s * 0.42; rx += -c * 0.45; }
+        else if (isRobot) { rz += 1.55; rx += -Math.round(s * 2) * 0.45; }
+        else if (isZombie) { rx -= 1.32 - s * 0.14; rz += 0.08; }
+        else if (isCombo) { const ext = Math.max(0, -s); rx -= 0.72 + ext * 0.95; ry -= ext * 0.22; }
+        else if (punch) { rx -= 0.78 - s * 0.10; rz += 0.18; }
+        else if (isSit) { rx -= 0.42; rz += 0.08; }
+        else if (isJump) { rx += -0.65 - s * 0.35; rz += 0.24; }
+        else { rx += s * armSwing; rz += 0.06 + Math.abs(s) * 0.04; }
+      // Elbows / Forearms — dynamic flexion in EVERY clip!
       } else if (n.includes('ForeArm_L')) {
-        if (cid.includes('wave')) rx += Math.sin(phase * 3 + 0.6) * 0.4;
-        else if (punch) rx -= 0.85;
-        else if (cid.includes('zombie')) rx -= 0.25;
+        if (isWave) { rx -= 0.55 + Math.sin(phase * 3.0) * 0.28; rz += Math.sin(phase * 3.2) * 0.42; }
+        else if (isCheer) { rx -= 0.32 + Math.sin(phase * 2.4) * 0.22; }
+        else if (isRobot) { rx -= 1.25 + Math.round(c * 2) * 0.22; }
+        else if (isDance) { rx -= 0.75 + Math.sin(phase * 2.0) * 0.38; }
+        else if (isZombie) { rx -= 0.32 + s * 0.12; }
+        else if (isJab || isCombo) { const ext = Math.max(0, s); rx -= 1.48 * (1 - ext * 0.92); }
+        else if (isHook) { rx -= 1.42; }
+        else if (isFight) { rx -= 1.38 + s * 0.12; }
+        else if (isRun) { rx -= (isSprint ? 1.38 : 1.20) + Math.max(0, s) * 0.34; }
+        else if (isWalk) { rx -= 0.36 + Math.max(0, s) * 0.42; }
+        else if (isSneak) { rx -= 0.85 + Math.max(0, s) * 0.25; }
+        else if (isSit) { rx -= 0.92; }
+        else if (isJump) { rx -= 0.55 + Math.max(0, -s) * 0.25; }
+        else { rx -= 0.22 + breath * 0.04; }
       } else if (n.includes('ForeArm_R')) {
-        if (punch) rx -= 0.85;
-        else if (cid.includes('zombie')) rx -= 0.25;
-      } else if (n.includes('Hand_L') || n.includes('Hand_R')) {
-        if (cid.includes('wave')) rx += Math.sin(phase * 3 + 1.2) * 0.5;
+        if (isCheer) { rx -= 0.32 - Math.sin(phase * 2.4) * 0.22; }
+        else if (isRobot) { rx -= 1.25 - Math.round(c * 2) * 0.22; }
+        else if (isDance) { rx -= 0.75 - Math.sin(phase * 2.0) * 0.38; }
+        else if (isZombie) { rx -= 0.32 - s * 0.12; }
+        else if (isCombo) { const ext = Math.max(0, -s); rx -= 1.52 * (1 - ext * 0.92); }
+        else if (punch) { rx -= 1.42 - s * 0.12; }
+        else if (isRun) { rx -= (isSprint ? 1.38 : 1.20) + Math.max(0, -s) * 0.34; }
+        else if (isWalk) { rx -= 0.36 + Math.max(0, -s) * 0.42; }
+        else if (isSneak) { rx -= 0.85 + Math.max(0, -s) * 0.25; }
+        else if (isSit) { rx -= 0.92; }
+        else if (isJump) { rx -= 0.55 + Math.max(0, s) * 0.25; }
+        else { rx -= 0.22 - breath * 0.04; }
+      // Hands / Wrists — phase-lagged fluid follow-through on EVERY clip!
+      } else if (n.includes('Hand_L')) {
+        if (isWave) { rz += Math.sin(phase * 3.4 + 0.6) * 0.55; rx += Math.cos(phase * 3.4) * 0.22; }
+        else if (isCheer) { rx += Math.sin(phase * 2.8) * 0.24; rz += c * 0.18; }
+        else if (isDance) { rz += sLag * 0.42; rx += cLag * 0.28; }
+        else if (isZombie) { rx += 0.48 + sLag * 0.16; }
+        else if (punch) { rx += 0.08; rz += 0.04; }
+        else if (isRun) { rx += -sLag * 0.30; ry += cLag * 0.16; }
+        else if (isWalk) { rx += -sLag * 0.28; rz += cLag * 0.12; }
+        else if (isSit) { rx += 0.22; }
+        else { rx += 0.08 * breath + (isRestless ? sFast * 0.08 : 0); rz += 0.05 * Math.cos(phase * 0.55); }
+      } else if (n.includes('Hand_R')) {
+        if (isCheer) { rx -= Math.sin(phase * 2.8) * 0.24; rz -= c * 0.18; }
+        else if (isDance) { rz -= sLag * 0.42; rx -= cLag * 0.28; }
+        else if (isZombie) { rx += 0.48 - sLag * 0.16; }
+        else if (punch) { rx += 0.08; rz -= 0.04; }
+        else if (isRun) { rx += sLag * 0.30; ry -= cLag * 0.16; }
+        else if (isWalk) { rx += sLag * 0.28; rz -= cLag * 0.12; }
+        else if (isSit) { rx += 0.22; }
+        else { rx -= 0.08 * breath + (isRestless ? sFast * 0.08 : 0); rz -= 0.05 * Math.cos(phase * 0.55); }
+      // Articulated Fingers (curl into fist for punch/sprint, relaxed curve for walk/idle, open for wave/cheer)
+      } else if (n.includes('Finger')) {
+        const isTip = n.includes('Tip');
+        const isMid = n.includes('Mid');
+        const isL = n.includes('_L');
+        const mulF = isTip ? 0.85 : isMid ? 1.05 : 0.95;
+        let curl = 0.28 + (isIdle ? breath * 0.05 : Math.sin(phase - 0.9) * (isL ? 0.14 : -0.14));
+        if (punch || isSprint) curl = 1.12;
+        else if (isRun) curl = 0.78;
+        else if (isWave || isCheer) curl = -0.06 + Math.sin(phase * 3.0) * 0.08;
+        else if (isZombie) curl = 0.45 + Math.sin(phase * 1.4) * 0.18;
+        rx += curl * mulF;
+      // Spine & Chest counter-twist
       } else if (n.includes('Spine') || n.includes('Chest')) {
-        rx += s * 0.08 + impulse * 0.14;
-        if (cid.includes('sneak') || cid.includes('crouch') || cid.includes('sit')) rx += 0.28;
-        if (cid.includes('dance') || cid.includes('robot')) rz += s * 0.18;
-        if (cid.includes('strafe_left')) rz += 0.18;
-        else if (cid.includes('strafe_right')) rz -= 0.18;
-        if (cid.includes('hit')) rx -= Math.max(0, s) * 0.25;
-      } else if (n.includes('Head') || n.includes('Neck')) {
-        rx += s * 0.04;
-        if (cid.includes('dance') || cid.includes('robot')) ry += s * 0.5;
+        rx += (isIdle ? breath * 0.026 : s * 0.055) + impulse * 0.14;
+        if (isWalk || isRun) ry += s * (isSprint ? 0.14 : 0.09);
+        if (isSneak || isSit) rx += isSneak ? 0.24 : 0.08;
+        if (isDance || isRobot) { rz += s * 0.16; ry += c * 0.12; }
+        if (isStrafeL) rz += 0.16;
+        else if (isStrafeR) rz -= 0.16;
+        if (isHit) rx -= Math.max(0, s) * 0.25;
+        if (punch) ry += (isCombo ? -s : -0.22) * 0.16;
+      // Neck & Head stabilization + natural look-around
+      } else if (n.includes('Neck')) {
+        ry += -s * (isWalk || isRun ? 0.05 : 0);
+        rx += isIdle ? breath * 0.015 : 0.02;
+      } else if (n.includes('Head')) {
+        rx += isIdle ? breath * 0.02 : s * 0.03;
+        if (isRestless) ry += Math.sin(phase * 0.7) * 0.42;
+        else if (isDance || isRobot) ry += s * 0.38;
+        else if (isHit) rx -= Math.max(0, s) * 0.35;
       }
       return [rx, ry, rz];
     };
@@ -1030,10 +1174,16 @@ export const AnimateWorkspace: React.FC = () => {
       const cid = clipName.toLowerCase();
       const amp = cid.includes('idle') ? 0.08 : cid.includes('sprint') ? 0.85 : cid.includes('run') ? 0.62 : 0.48;
       const bounce = cid.includes('jump')
-        ? Math.abs(Math.sin(phase)) * 0.32
+        ? Math.abs(Math.sin(phase)) * 0.34
         : cid.includes('death')
-          ? -Math.sin(Math.min(phase * 0.32, Math.PI / 2)) * 0.5
-          : Math.abs(Math.cos(phase)) * amp * 0.08;
+          ? -Math.sin(Math.min(phase * 0.35, Math.PI / 2)) * 0.52
+          : cid.includes('sit')
+            ? -0.36
+            : cid.includes('sneak') || cid.includes('crouch')
+              ? -0.20 + Math.abs(Math.sin(phase)) * 0.025
+              : cid.includes('walk')
+                ? Math.abs(Math.sin(phase)) * 0.048
+                : Math.abs(Math.cos(phase)) * amp * 0.08;
       const clipObj = rigRef.current.clips.find((c) => c.id === clipName);
       const clipTracks = clipObj?.tracks;
       const clipPosTracks = clipObj?.posTracks;

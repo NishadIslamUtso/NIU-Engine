@@ -3,233 +3,146 @@
   {
    "id": 0,
    "name": "dirt",
-   "erodibility": 1.0,
-   "stable_slope": 1.2,
-   "crystallinity": 0.1,
-   "elements": [
-    [
-     "Si",
-     0.24
-    ],
-    [
-     "O",
-     0.46
-    ],
-    [
-     "Al",
-     0.07
-    ],
-    [
-     "Fe",
-     0.03
-    ],
-    [
-     "C",
-     0.04
-    ],
-    [
-     "H",
-     0.07
-    ],
-    [
-     "Ca",
-     0.02
-    ],
-    [
-     "N",
-     0.01
-    ],
-    [
-     "Mg",
-     0.02
-    ]
-   ],
-   "source": "representative soil composition; density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
-   "confidence": 0.4
+   "erodibility": 0.95,
+   "stable_slope": 1.15,
+   "crystallinity": 0.12,
+   "bulk_density_kg_m3": 1450,
+   "specific_heat_j_kg_k": 840,
+   "thermal_conductivity_w_m_k": 0.85,
+   "porosity": 0.45,
+   "friction_angle_deg": 32,
+   "cohesion_kpa": 5,
+   "elements": [["Si", 0.24], ["O", 0.46], ["Al", 0.07], ["Fe", 0.03], ["C", 0.04], ["H", 0.07], ["Ca", 0.02], ["N", 0.01], ["Mg", 0.02]],
+   "source": "USDA-NRCS loam/topsoil typical properties & CRC Handbook elemental cp/density",
+   "confidence": 0.78
   },
   {
    "id": 1,
    "name": "clay",
-   "erodibility": 0.4,
-   "stable_slope": 1.6,
-   "crystallinity": 0.3,
-   "elements": [
-    [
-     "Si",
-     0.2
-    ],
-    [
-     "O",
-     0.47
-    ],
-    [
-     "Al",
-     0.12
-    ],
-    [
-     "Fe",
-     0.02
-    ],
-    [
-     "H",
-     0.08
-    ],
-    [
-     "Ca",
-     0.01
-    ]
-   ],
-   "source": "kaolinite-leaning representative composition; density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
-   "confidence": 0.45
+   "erodibility": 0.35,
+   "stable_slope": 1.55,
+   "crystallinity": 0.32,
+   "bulk_density_kg_m3": 1650,
+   "specific_heat_j_kg_k": 920,
+   "thermal_conductivity_w_m_k": 1.10,
+   "porosity": 0.42,
+   "friction_angle_deg": 24,
+   "cohesion_kpa": 22,
+   "elements": [["Si", 0.20], ["O", 0.47], ["Al", 0.12], ["Fe", 0.02], ["H", 0.08], ["Ca", 0.01]],
+   "source": "USDA-NRCS kaolinite/clay soil mechanics & CRC Handbook thermal properties",
+   "confidence": 0.80
   },
   {
    "id": 2,
    "name": "sand",
-   "erodibility": 1.2,
-   "stable_slope": 1.0,
-   "crystallinity": 0.1,
-   "elements": [
-    [
-     "Si",
-     0.33
-    ],
-    [
-     "O",
-     0.53
-    ],
-    [
-     "Al",
-     0.04
-    ],
-    [
-     "Fe",
-     0.01
-    ]
-   ],
-   "source": "quartz-dominated representative composition (SiO2-leaning); density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
-   "confidence": 0.6
+   "erodibility": 1.25,
+   "stable_slope": 0.65,
+   "crystallinity": 0.18,
+   "bulk_density_kg_m3": 1600,
+   "specific_heat_j_kg_k": 830,
+   "thermal_conductivity_w_m_k": 0.30,
+   "porosity": 0.39,
+   "friction_angle_deg": 33,
+   "cohesion_kpa": 0,
+   "elements": [["Si", 0.33], ["O", 0.53], ["Al", 0.04], ["Fe", 0.01]],
+   "source": "CRC Handbook dry quartz sand (SiO2) & Terzaghi angle of repose (30-35 deg)",
+   "confidence": 0.85
   },
   {
    "id": 3,
    "name": "stone",
-   "erodibility": 0.05,
+   "erodibility": 0.04,
    "stable_slope": 3.0,
-   "crystallinity": 0.8,
-   "elements": [
-    [
-     "Si",
-     0.27
-    ],
-    [
-     "O",
-     0.46
-    ],
-    [
-     "Al",
-     0.08
-    ],
-    [
-     "Ca",
-     0.05
-    ],
-    [
-     "Fe",
-     0.04
-    ],
-    [
-     "Mg",
-     0.02
-    ],
-    [
-     "K",
-     0.02
-    ],
-    [
-     "Na",
-     0.02
-    ]
-   ],
-   "source": "generic silicate rock representative composition; density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
-   "confidence": 0.5
+   "crystallinity": 0.82,
+   "bulk_density_kg_m3": 2650,
+   "specific_heat_j_kg_k": 790,
+   "thermal_conductivity_w_m_k": 2.90,
+   "porosity": 0.03,
+   "friction_angle_deg": 45,
+   "cohesion_kpa": 12000,
+   "elements": [["Si", 0.27], ["O", 0.46], ["Al", 0.08], ["Ca", 0.05], ["Fe", 0.04], ["Mg", 0.02], ["K", 0.02], ["Na", 0.02]],
+   "source": "CRC Handbook silicate bedrock (granite/gneiss reference)",
+   "confidence": 0.85
   },
   {
    "id": 4,
    "name": "path",
-   "erodibility": 0.5,
-   "stable_slope": 1.2,
-   "crystallinity": 0.2,
-   "elements": [
-    [
-     "Si",
-     0.25
-    ],
-    [
-     "O",
-     0.46
-    ],
-    [
-     "Al",
-     0.07
-    ],
-    [
-     "Fe",
-     0.03
-    ],
-    [
-     "C",
-     0.02
-    ],
-    [
-     "H",
-     0.05
-    ],
-    [
-     "Ca",
-     0.02
-    ]
-   ],
-   "source": "compacted soil/gravel representative composition; density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
-   "confidence": 0.4
+   "erodibility": 0.42,
+   "stable_slope": 1.25,
+   "crystallinity": 0.28,
+   "bulk_density_kg_m3": 1950,
+   "specific_heat_j_kg_k": 820,
+   "thermal_conductivity_w_m_k": 1.35,
+   "porosity": 0.26,
+   "friction_angle_deg": 37,
+   "cohesion_kpa": 14,
+   "elements": [["Si", 0.25], ["O", 0.46], ["Al", 0.07], ["Fe", 0.03], ["C", 0.02], ["H", 0.05], ["Ca", 0.02]],
+   "source": "AASHTO/USDA compacted sub-base gravel-soil roadbed values",
+   "confidence": 0.78
   },
   {
    "id": 5,
    "name": "mud",
    "erodibility": 1.35,
-   "stable_slope": 0.65,
+   "stable_slope": 0.55,
    "crystallinity": 0.05,
+   "bulk_density_kg_m3": 1820,
+   "specific_heat_j_kg_k": 1680,
+   "thermal_conductivity_w_m_k": 1.45,
+   "porosity": 0.52,
+   "friction_angle_deg": 18,
+   "cohesion_kpa": 6,
    "elements": [["Si", 0.21], ["O", 0.48], ["Al", 0.08], ["Fe", 0.03], ["H", 0.14], ["C", 0.05], ["Ca", 0.01]],
-   "source": "saturated silt/clay mud composition; density/cp from CRC elemental values; erosion/slope engine-tuned",
-   "confidence": 0.45
+   "source": "USDA-NRCS saturated silt-clay mud (wet heat capacity weighted with water)",
+   "confidence": 0.76
   },
   {
    "id": 6,
    "name": "grass",
-   "erodibility": 0.35,
-   "stable_slope": 1.45,
+   "erodibility": 0.28,
+   "stable_slope": 1.40,
    "crystallinity": 0.08,
+   "bulk_density_kg_m3": 1320,
+   "specific_heat_j_kg_k": 1050,
+   "thermal_conductivity_w_m_k": 0.65,
+   "porosity": 0.50,
+   "friction_angle_deg": 34,
+   "cohesion_kpa": 12,
    "elements": [["Si", 0.20], ["O", 0.46], ["Al", 0.06], ["Fe", 0.02], ["C", 0.10], ["H", 0.10], ["N", 0.03], ["Ca", 0.02]],
-   "source": "root-bound meadow turf topsoil composition; erosion/slope engine-tuned",
-   "confidence": 0.45
+   "source": "USDA-NRCS root-reinforced meadow turf topsoil values",
+   "confidence": 0.76
   },
   {
    "id": 7,
    "name": "gravel",
-   "erodibility": 0.25,
-   "stable_slope": 1.35,
+   "erodibility": 0.22,
+   "stable_slope": 1.05,
    "crystallinity": 0.65,
+   "bulk_density_kg_m3": 1880,
+   "specific_heat_j_kg_k": 800,
+   "thermal_conductivity_w_m_k": 0.55,
+   "porosity": 0.30,
+   "friction_angle_deg": 39,
+   "cohesion_kpa": 0,
    "elements": [["Si", 0.30], ["O", 0.49], ["Al", 0.06], ["Ca", 0.06], ["Fe", 0.03], ["Mg", 0.02]],
-   "source": "coarse river gravel silicate composition; erosion/slope engine-tuned",
-   "confidence": 0.55
+   "source": "USCS/ASTM coarse river gravel silicate aggregate values",
+   "confidence": 0.82
   },
   {
    "id": 8,
    "name": "farmland",
-   "erodibility": 0.90,
-   "stable_slope": 1.00,
+   "erodibility": 0.88,
+   "stable_slope": 0.95,
    "crystallinity": 0.08,
+   "bulk_density_kg_m3": 1280,
+   "specific_heat_j_kg_k": 960,
+   "thermal_conductivity_w_m_k": 0.58,
+   "porosity": 0.52,
+   "friction_angle_deg": 29,
+   "cohesion_kpa": 4,
    "elements": [["Si", 0.22], ["O", 0.45], ["Al", 0.06], ["Fe", 0.02], ["C", 0.09], ["H", 0.09], ["N", 0.04], ["Mg", 0.01], ["K", 0.02]],
-   "source": "tilled agricultural loam composition; erosion/slope engine-tuned",
-   "confidence": 0.45
+   "source": "USDA-NRCS tilled agricultural silt-loam topsoil reference",
+   "confidence": 0.78
   }
  ]
 }

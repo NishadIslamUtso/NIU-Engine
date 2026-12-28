@@ -470,3 +470,20 @@ The following were removed to clean up the repository:
 | 18-workspace live Electron sweep | verified | `18/18` passed, `consoleErrors: []`, `pageErrors: []`, `Tick 2550 → 2558` |
 | Rust full unit suite (`cargo test --lib`) | partial | `111 passed; 8 failed` (6 pre-existing in `HEAD`; `agent_digs_and_collects_when_no_timber` + `fed_agent_works_and_gathers_goods` noted in `COMPLETION_PLAN_2026-12-23.md`) |
 | Remaining gaps | open | Stylized CC0 human geometry (not AAA scans), no local LLM/voice/TTS yet, optional native Chrono C++ solver |
+
+---
+
+## 2026-12-28 — v10 Live Verification
+
+| Area | Status | Evidence |
+|------|--------|----------|
+| Full-body skeletal, elbow, wrist & finger animations | verified | Zeroed `UpperArm ±52°` / `Clavicle ±6°` rest rot (`niu-rig-v3`), overhauled all 30 clips, live `Hand.L/R` articulation in `SceneViewport3D`; confirmed in `v10_animate_*.png` & `v10_villager_closeup.png` |
+| Placing terrains/materials, organisms & placeables | verified | `LeftDock` `materialSpecs` fix, `overlap=1`, case-insensitive `spawn_organism`, fallback `spawn_entity`, starter `expand_terrain`; live proof: `Spawned house`, `Spawned plant`, `Terrain Paint: sent 19 core sculpt command(s)` |
+| Full `Person` cognitive mind & 1:1 daily ratios | verified | `World.persons`, episodic memories, `mental_models`, daily ratios, `person <aid>` command wired & persisted in `to_json`/`from_json` |
+| Save-version migration | verified | `migrate_save` pads to 40-field agents + defaults `cell_size_m`, `day_length_irl_sec`, `agent_inventory`, `persons`; `save_migration_upgrades_v2_to_current` passes |
+| Rust core unit tests (`cargo test --lib`) | verified | **`120 passed; 0 failed`** |
+| Release benchmark (`quick_bench`) | verified | `0.980 ms` village tick, `5.155 ms` 120×120 water, `2.783 ms` 1,024 plants, `2.984 ms` 64 agents, `30.402 ms` 256 full-mind agents |
+| `data/materials.json` | verified | USDA-NRCS / CRC Handbook physical values (`confidence: 0.76–0.85`) |
+| Visual Scripting & NPC LLM/SAPI Voice | verified | Real `flow.loop`/`flow.wait` + `onAction` bridge; `npcVoiceLlm.ts` + live `Offline Cognitive · SAPI` reply confirmed in `v10_npc_talk.png` |
+| Live Electron sweep (`verify-v10.cjs`) | verified | `runningFps: 34`, `Tick 2550 → 2558`, `consoleErrors: []`, `pageErrors: []` |
+| External-only limits | open | AAA human scan packs, optional native C++ Chrono/Cantera SDKs, installing Ollama/llama.cpp for live local LLM |

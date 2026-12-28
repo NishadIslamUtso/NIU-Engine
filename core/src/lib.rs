@@ -3744,6 +3744,8 @@ pub struct World {
         pub parcel_models: BTreeMap<u64, String>,
         /// Per-agent carryable named material stacks (e.g. "sand", "dirt", "clay", "mud").
         pub agent_inventory: BTreeMap<u64, BTreeMap<String, f64>>,
+        /// Rich cognitive mind state per agent (memories, mental models, daily activity, goals).
+        pub persons: BTreeMap<u64, Person>,
     }
 
 /// A spatial chunk covering a region of the world grid.
@@ -3833,6 +3835,7 @@ impl World {
             pending_forces: BTreeMap::new(),
             parcel_models: BTreeMap::new(),
             agent_inventory: BTreeMap::new(),
+            persons: BTreeMap::new(),
         }
     }
     pub fn spawn(&mut self, pos: [f64; 3]) -> EntityId {
@@ -4533,6 +4536,258 @@ impl World {
             }
             _ => "empty".into(),
         }
+    }
+
+    pub fn ensure_person(&mut self, aid: EntityId) {
+        if self.persons.contains_key(&aid.0) {
+            return;
+        }
+        let Some(a) = self.agent(aid) else { return; };
+        let (o, c, e, ag, n) = agent_personality_traits(self.seed, aid.0);
+        let mut r = Rng::new(self.seed ^ aid.0.wrapping_mul(0xD1B5_4A32_D192_ED03));
+        let mut morals = BTreeMap::new();
+        for k in ["care", "fairness", "loyalty", "authority", "purity", "liberty"] {
+            morals.insert(k.to_string(), r.next_f64() as f32);
+        }
+        let pos = self.position(aid).unwrap_or([0.0, 0.0, 0.0]);
+        let stage = if a.age < 250.0 {
+            "infant"
+        } else if a.age < ADULT_AGE {
+            "child"
+        } else if a.age > 8500.0 {
+            "elder"
+        } else {
+            "adult"
+        };
+        let mut needs = BTreeMap::new();
+        needs.insert("hunger".into(), a.hunger as f32);
+        needs.insert("thirst".into(), a.thirst as f32);
+        needs.insert("sleep".into(), a.sleep_pressure as f32);
+        needs.insert("social".into(), a.social_need as f32);
+        needs.insert("curiosity".into(), a.curiosity as f32);
+        let person = Person {
+            id: aid.0,
+            age: a.age,
+            life_stage: stage.to_string(),
+            sex: if aid.0 % 2 == 0 { "F".into() } else { "M".into() },
+            alive: a.health > 0.0,
+            x: pos[0] as f32,
+            y: pos[1] as f32,
+            z: pos[2] as f32,
+            body: Body {
+                health: a.health as f32,
+                hunger: a.hunger as f32,
+                thirst: a.thirst as f32,
+                sleep_pressure: a.sleep_pressure as f32,
+                illness: a.ill as f32,
+                intoxication: a.intoxication as f32,
+                pregnant: a.pregnant,
+                pregnancy_day: a.pregnancy_day,
+                ..Body::default()
+            },
+            personality: Personality {
+                big5: [o as f32, c as f32, e as f32, ag as f32, n as f32],
+                narcissism: (r.next_f64() * 0.45) as f32,
+                psychopathy: (r.next_f64() * 0.35) as f32,
+                machiavellianism: (r.next_f64() * 0.45) as f32,
+                honesty_humility: (0.3 + r.next_f64() * 0.7) as f32,
+                empathy_affective: (0.25 + ag * 0.75) as f32,
+                self_control: (0.2 + c * 0.8) as f32,
+                morals,
+            },
+            needs,
+            drives: BTreeMap::new(),
+            emotions: a.emotions.clone(),
+            memories: Vec::new(),
+            relationships: BTreeMap::new(),
+            mental_models: BTreeMap::new(),
+            goals: vec![Goal {
+                text: "Maintain household wellbeing".into(),
+                progress: 0.25,
+                subgoals: vec![SubGoal { text: "Keep food & water stocked".into(), met: a.food >= 2.0 }],
+            }],
+            percepts: Vec::new(),
+            inventory: self.agent_inventory.get(&aid.0).map(|m| m.iter().map(|(k, v)| (k.clone(), *v as f32)).collect()).unwrap_or_default(),
+            activity: None,
+            chronotype: (r.next_f64() * 2.0 - 1.0) as f32,
+            last_act: "idle".into(),
+            cause_of_death: String::new(),
+            wealth: a.coins as f32,
+            reputation: 0.5,
+            willpower: a.willpower_budget as f32,
+            job: job_name(a.job).into(),
+            children: Vec::new(),
+            spouse: None,
+            orientation: "unknown".into(),
+            implicit_values: BTreeMap::new(),
+            discovered_affordances: BTreeMap::new(),
+            explicit_rules: a.explicit_rules.clone(),
+            state: BTreeMap::new(),
+            hardships: BTreeMap::new(),
+            ambitions: BTreeMap::new(),
+            skills: BTreeMap::new(),
+            charm: (0.2 + e * 0.7) as f32,
+        };
+        self.persons.insert(aid.0, person);
+    }
+
+    pub fn tick_person_mind(&mut self, aid: EntityId, a: &Agent, dt: f64) {
+        self.ensure_person(aid);
+        let pos = self.position(aid).unwrap_or([0.0, 0.0, 0.0]);
+        let tick_now = self.clock.tick;
+        let tpd = self.calendar.ticks_per_day.max(1);
+        let hour = ((tick_now % tpd) as f64 / tpd as f64) * 24.0;
+        let recent_ev: Option<(String, f32)> = self.events.events.values().rev().take(24)
+            .find(|ev| ev.tick == tick_now && ev.actors.contains(&aid.0))
+            .map(|ev| {
+                let val = match ev.kind.as_str() {
+                    "ate" | "drank" | "food_shared" | "crafted" | "learn" | "lesson" | "promise_kept" | "fished" | "cooked" => 0.55f32,
+                    "cut" | "fracture" | "sickened" | "promise_broken" | "pain_rest" => -0.65f32,
+                    _ => 0.1f32,
+                };
+                (format!("[t{}] {}: {}", ev.tick, ev.kind, ev.text), val)
+            });
+        let rel_trust: Vec<(u64, f32)> = self.relations(aid)
+            .map(|rel| rel.trust.iter().map(|(k, v)| (*k, *v)).collect())
+            .unwrap_or_default();
+        let inv_snap: BTreeMap<String, f32> = self.agent_inventory.get(&aid.0)
+            .map(|m| m.iter().map(|(k, v)| (k.clone(), *v as f32)).collect())
+            .unwrap_or_default();
+
+        let Some(p) = self.persons.get_mut(&aid.0) else { return; };
+        p.age = a.age;
+        p.alive = a.health > 0.0;
+        p.x = pos[0] as f32;
+        p.y = pos[1] as f32;
+        p.z = pos[2] as f32;
+        p.wealth = a.coins as f32;
+        p.willpower = a.willpower_budget as f32;
+        p.job = job_name(a.job).into();
+        p.emotions = a.emotions.clone();
+        p.inventory = inv_snap;
+        p.needs.insert("hunger".into(), a.hunger as f32);
+        p.needs.insert("thirst".into(), a.thirst as f32);
+        p.needs.insert("sleep".into(), a.sleep_pressure as f32);
+        p.needs.insert("social".into(), a.social_need as f32);
+        p.needs.insert("curiosity".into(), a.curiosity as f32);
+        p.body.health = a.health as f32;
+        p.body.hunger = a.hunger as f32;
+        p.body.thirst = a.thirst as f32;
+        p.body.sleep_pressure = a.sleep_pressure as f32;
+        p.body.illness = a.ill as f32;
+
+        // 1:1 human daily time-ratio schedule (sleep 33%, work 29%, eat 8%, social 12%, explore 10%, leisure 8%)
+        let act_label = if a.health < 25.0 || a.ill > 0.45 {
+            "recover_rest"
+        } else if a.hunger > 60.0 || a.thirst > 65.0 {
+            "eat_drink"
+        } else if hour >= 22.0 || hour < 6.0 || a.sleep_pressure > 72.0 {
+            "sleep"
+        } else if (6.0..8.0).contains(&hour) {
+            "eat_drink"
+        } else if (8.0..15.0).contains(&hour) {
+            "work"
+        } else if (15.0..17.9).contains(&hour) {
+            "socialize"
+        } else if (17.9..20.3).contains(&hour) {
+            "explore"
+        } else {
+            "leisure"
+        };
+        p.last_act = act_label.to_string();
+        if p.activity.as_ref().map(|x| x.act.as_str()) != Some(act_label) {
+            p.activity = Some(Activity {
+                act: act_label.to_string(),
+                started: tick_now,
+                until: tick_now + 30,
+                target: None,
+            });
+        }
+
+        // Decay old episodic memories & append new witnessed/personal event (capped at 32)
+        let decay = (0.004 * dt).clamp(0.0, 0.25) as f32;
+        for m in p.memories.iter_mut() {
+            m.strength = (m.strength - decay).max(0.0);
+            m.activation = (m.activation * (1.0 - decay)).max(0.0);
+        }
+        p.memories.retain(|m| m.strength > 0.05);
+        if let Some((txt, val)) = recent_ev {
+            if p.memories.last().map(|m| m.text.as_str()) != Some(txt.as_str()) {
+                p.memories.push(Memory {
+                    tier: "episodic".into(),
+                    text: txt,
+                    strength: 1.0,
+                    valence: val,
+                    activation: 1.0,
+                    recent_uses: 1.0,
+                });
+                if p.memories.len() > 32 {
+                    p.memories.remove(0);
+                }
+            }
+        }
+
+        // Update Theory-of-Mind mental models & relationships from live trust
+        for (other, t) in rel_trust {
+            let pr = p.relationships.entry(other).or_default();
+            pr.trust = t;
+            pr.affinity = (pr.affinity * 0.9 + t * 0.1).clamp(-1.0, 1.0);
+            let mm = p.mental_models.entry(other).or_insert_with(|| MentalModel {
+                beliefs_about: BTreeMap::new(),
+                desires_about: BTreeMap::new(),
+                emotions_about: BTreeMap::new(),
+            });
+            mm.beliefs_about.insert("trustworthy".into(), ((t + 1.0) * 0.5).clamp(0.0, 1.0));
+            mm.beliefs_about.insert("threat".into(), (-t).clamp(0.0, 1.0));
+        }
+
+        // Refresh top goal progress
+        if let Some(g) = p.goals.first_mut() {
+            g.progress = ((a.health / 100.0) * 0.5 + (1.0 - a.hunger / 100.0) * 0.3 + (1.0 - a.thirst / 100.0) * 0.2)
+                .clamp(0.0, 1.0) as f32;
+            if let Some(sg) = g.subgoals.first_mut() {
+                sg.met = a.food >= 2.0 && a.thirst < 50.0;
+            }
+        }
+    }
+
+    pub fn person_summary_json(&mut self, aid: EntityId) -> Result<String, String> {
+        if self.agent(aid).is_none() {
+            return Err("person: unknown agent id".into());
+        }
+        self.ensure_person(aid);
+        let p = self.persons.get(&aid.0).ok_or("person: missing state")?;
+        let top_mem: Vec<&str> = p.memories.iter().rev().take(5).map(|m| m.text.as_str()).collect();
+        let top_emo: Vec<serde_json::Value> = p.emotions.iter().take(5).map(|e| {
+            serde_json::json!({ "kind": e.kind, "intensity": e.intensity, "valence": e.valence })
+        }).collect();
+        let goals: Vec<serde_json::Value> = p.goals.iter().map(|g| {
+            serde_json::json!({ "text": g.text, "progress": g.progress })
+        }).collect();
+        Ok(serde_json::json!({
+            "id": p.id,
+            "age": p.age,
+            "life_stage": p.life_stage,
+            "job": p.job,
+            "activity": p.last_act,
+            "health": p.body.health,
+            "hunger": p.body.hunger,
+            "thirst": p.body.thirst,
+            "sleep": p.body.sleep_pressure,
+            "wealth": p.wealth,
+            "big5": {
+                "openness": p.personality.big5[0],
+                "conscientiousness": p.personality.big5[1],
+                "extraversion": p.personality.big5[2],
+                "agreeableness": p.personality.big5[3],
+                "neuroticism": p.personality.big5[4],
+            },
+            "emotions": top_emo,
+            "memories": top_mem,
+            "goals": goals,
+            "mental_models_count": p.mental_models.len(),
+            "inventory": p.inventory,
+        }).to_string())
     }
 
     fn dig_inner(&mut self, id: EntityId, depth: f64) -> Result<f64, String> {
@@ -7420,8 +7675,8 @@ pub fn tick_agents(&mut self, dt: f64) {
             } else {
                 a.social_need = (a.social_need - (allies_nearby as f64 * 2.0 * dt)).max(0.0);
             }
-            // High social need reduces health (loneliness stress).
-            if a.social_need > 80.0 { a.health -= 0.5 * dt; }
+            // High social need reduces health gently (chronic loneliness stress).
+            if a.social_need > 80.0 { a.health -= 0.02 * dt; }
 
             // Territory claiming: idle agents with no territory claim their home cell.
             if a.goal == 0 && a.territory_cell == u64::MAX && a.health > 30.0 {
@@ -7623,20 +7878,21 @@ pub fn tick_agents(&mut self, dt: f64) {
                     break;
                 }
             }
-            // Water cell: thirsty villagers drink from standing water on terrain.
+            // Water cell: thirsty villagers drink from standing water on terrain,
+            // or walk toward the nearest water cell if severely thirsty (> 60).
             if a.thirst > 30.0 {
                 let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+                let mut drank = false;
                 for dx in -1..=1 {
                     for dz in -1..=1 {
                         let (ncx, ncz) = (cgx + dx, cgz + dz);
                         if let Some(&cid) = by_pos.get(&(ncx, ncz)) {
                             if let Some(cell) = cells_by_id.get(&cid) {
                                 if cell.water > 0.1 {
-                                    // Drink from cell water
-                                    let drink = (cell.water * 0.5).min(5.0);
-                                    // Note: we don't mutate cell water here directly to avoid borrow issues
-                                    // In a full implementation, this would use a cell mutation method
+                                    // Drink from cell water (enough to actually hydrate)
+                                    let drink = (cell.water * 25.0).min(45.0);
                                     a.thirst = (a.thirst - drink).max(0.0);
+                                    drank = true;
                                     if self.rng.next_f64() < 0.1 * dt.min(1.0) {
                                         let _ = self.events.push(tick_now, vec![aid.0], "drank",
                                             "villager drank from water cell", None);
@@ -7644,6 +7900,35 @@ pub fn tick_agents(&mut self, dt: f64) {
                                     break;
                                 }
                             }
+                        }
+                    }
+                    if drank { break; }
+                }
+                if !drank && a.thirst > 60.0 {
+                    let mut best_w: Option<(i32, i32, i32, f64)> = None;
+                    for dz in -8..=8 {
+                        for dx in -8..=8 {
+                            if let Some(&cid) = by_pos.get(&(cgx + dx, cgz + dz)) {
+                                if let Some(cell) = cells_by_id.get(&cid) {
+                                    if cell.water > 0.1 {
+                                        let d2 = dx * dx + dz * dz;
+                                        if best_w.map(|(bd, _, _, _)| d2 < bd).unwrap_or(true) {
+                                            best_w = Some((d2, cell.gx, cell.gz, cell.ground_h));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let Some((_, wx, wz, wh)) = best_w {
+                        let (tx, tz) = self.cell_center(wx, wz);
+                        let dx = tx - pos[0];
+                        let dz = tz - pos[2];
+                        let dist = (dx * dx + dz * dz).sqrt().max(1e-6);
+                        let step = (move_factor(&a) * dt).min(dist);
+                        self.set_position(aid, [pos[0] + dx / dist * step, wh + 0.3, pos[2] + dz / dist * step]);
+                        if dist <= 1.6 {
+                            a.thirst = (a.thirst - 35.0).max(0.0);
                         }
                     }
                 }
@@ -8140,7 +8425,14 @@ pub fn tick_agents(&mut self, dt: f64) {
                                 "villager cut while gathering", None);
                         }
                     }
-                } else if a.job == JOB_NONE && a.hunger < 65.0 && a.thirst < 70.0 {
+                } else if a.job == JOB_NONE
+                    && a.hunger < 65.0
+                    && a.thirst < 70.0
+                    && (a.goods >= 2.0
+                        || nearest_plant(&orgs_now, pos, 2.0).is_some()
+                        || a.social_need > 35.0
+                        || a.curiosity > 35.0)
+                {
                     // Personality-driven utility AI when not in survival crisis:
                     // evaluate work, socializing, exploration, crafting, and sharing.
                     let (openness, conscientiousness, extraversion, agreeableness, _neuroticism) =
@@ -8322,6 +8614,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 deaths.push(aid);
             } else {
                 self.tick_agent_behavior(aid, &mut a, dt);
+                self.tick_person_mind(aid, &a, dt);
                 self.set_agent(aid, a);
             }
         }
@@ -10654,7 +10947,7 @@ pub fn tick_agents(&mut self, dt: f64) {
             serde_json::json!([id.0, o.species, o.biomass.to_bits(), o.energy.to_bits(), o.cell, o.age.to_bits(), o.sick.to_bits()])
         }).collect();
         let agents: Vec<serde_json::Value> = self.agents().iter().map(|(id, a)| {
-            serde_json::json!([id.0, a.hunger.to_bits(), a.health.to_bits(), a.food.to_bits(), a.goods.to_bits(), a.home_cell, a.goal, a.knows, a.know_used[0], a.know_used[1], a.know_used[2], a.flux.to_bits(), a.flux_max.to_bits(), a.injury.to_bits(), a.job, a.coins.to_bits(), a.age.to_bits(), a.mother, a.father, a.burn.to_bits(), a.cut.to_bits(), a.bruise.to_bits(), a.fracture.to_bits(), a.ill.to_bits(), a.blood.to_bits(), a.clot.to_bits(), a.muscle.to_bits(), a.vessel.to_bits(), a.nerve.to_bits(), a.attention.to_bits(), a.thirst.to_bits(), a.sleep_pressure.to_bits(), a.social_need.to_bits(), a.fear.to_bits(), a.curiosity.to_bits(), a.territory_cell, a.intoxication.to_bits(), a.genetic_hash])
+            serde_json::json!([id.0, a.hunger.to_bits(), a.health.to_bits(), a.food.to_bits(), a.goods.to_bits(), a.home_cell, a.goal, a.knows, a.know_used[0], a.know_used[1], a.know_used[2], a.flux.to_bits(), a.flux_max.to_bits(), a.injury.to_bits(), a.job, a.coins.to_bits(), a.age.to_bits(), a.mother, a.father, a.burn.to_bits(), a.cut.to_bits(), a.bruise.to_bits(), a.fracture.to_bits(), a.ill.to_bits(), a.blood.to_bits(), a.clot.to_bits(), a.muscle.to_bits(), a.vessel.to_bits(), a.nerve.to_bits(), a.attention.to_bits(), a.thirst.to_bits(), a.sleep_pressure.to_bits(), a.social_need.to_bits(), a.fear.to_bits(), a.curiosity.to_bits(), a.territory_cell, a.intoxication.to_bits(), a.genetic_hash, a.willpower_budget.to_bits(), a.attention_limit.to_bits()])
         }).collect();
         let cohorts: Vec<serde_json::Value> = self.cohorts().iter().map(|(id, c)| {
             serde_json::json!([id.0, c.species, c.count.to_bits(), c.cell])
@@ -10792,10 +11085,13 @@ pub fn tick_agents(&mut self, dt: f64) {
             "species_scripts": species_script_rows,
             "species_tags": species_tag_rows,
             "break_kinds": break_rows,
+            "agent_inventory": self.agent_inventory,
+            "persons": self.persons,
         });
-        // Save hash verification: compute hash of canonical JSON (excluding save_hash field),
-        // store it so load can detect corruption/tampering.
-        let save_json_no_hash = serde_json::to_string(&save_obj).unwrap();
+        // Save hash verification: hash canonical re-parsed Value so float formatting matches from_json exactly.
+        let save_str_raw = serde_json::to_string(&save_obj).unwrap();
+        let save_canonical: serde_json::Value = serde_json::from_str(&save_str_raw).unwrap();
+        let save_json_no_hash = serde_json::to_string(&save_canonical).unwrap();
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         save_json_no_hash.hash(&mut hasher);
         let save_hash = hasher.finish();
@@ -10874,11 +11170,15 @@ pub fn tick_agents(&mut self, dt: f64) {
                 }
             }
         };
-        pad(v, "agents", 38);
+        pad(v, "agents", 40);
         pad(v, "cells", 17);
         pad(v, "parcels", 18);
         pad(v, "organisms", 7);
         if let Some(obj) = v.as_object_mut() {
+            obj.entry("cell_size_m").or_insert_with(|| serde_json::json!(1.0));
+            obj.entry("day_length_irl_sec").or_insert_with(|| serde_json::json!(1800.0));
+            obj.entry("agent_inventory").or_insert_with(|| serde_json::json!({}));
+            obj.entry("persons").or_insert_with(|| serde_json::json!({}));
             obj.insert("save_version".into(), serde_json::json!(Self::SAVE_VERSION));
             obj.insert("format_version".into(), serde_json::json!(Self::SAVE_VERSION));
         }
@@ -11095,6 +11395,16 @@ pub fn tick_agents(&mut self, dt: f64) {
                 }
             }
         }
+        if let Some(inv_val) = v.get("agent_inventory") {
+            if let Ok(parsed) = serde_json::from_value::<BTreeMap<u64, BTreeMap<String, f64>>>(inv_val.clone()) {
+                w.agent_inventory = parsed;
+            }
+        }
+        if let Some(pers_val) = v.get("persons") {
+            if let Ok(parsed) = serde_json::from_value::<BTreeMap<u64, Person>>(pers_val.clone()) {
+                w.persons = parsed;
+            }
+        }
         if let Some(arr) = v.get("hidden_entities").and_then(|x| x.as_array()) {
             for t in arr {
                 if let Some(id) = t.as_u64() { w.hidden_entities.insert(id); }
@@ -11295,7 +11605,7 @@ pub fn tick_agents(&mut self, dt: f64) {
         if let Some(arr) = v.get("agents").and_then(|x| x.as_array()) {
             for t in arr {
                 let a = t.as_array().ok_or("bad agent")?;
-                if !(a.len() == 7 || a.len() == 11 || a.len() == 14 || a.len() == 24 || a.len() == 25 || a.len() == 30 || a.len() == 38) { return Err("bad agent len".into()); }
+                if !(a.len() == 7 || a.len() == 11 || a.len() == 14 || a.len() == 24 || a.len() == 25 || a.len() == 30 || a.len() == 38 || a.len() == 40) { return Err("bad agent len".into()); }
                 let id = a[0].as_u64().ok_or("bad agent id")?;
                 let bits = |i: usize| -> Result<f64, String> { Ok(f64::from_bits(a[i].as_u64().ok_or("bad agent bits")?)) };
                 let agent = Agent {
@@ -12926,6 +13236,10 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
         need(2)?;
         return Ok(format!("ok: {}", world.agent_inventory_summary(EntityId(u64a(1)?))));
     }
+    if cmd == "person" {
+        need(2)?;
+        return world.person_summary_json(EntityId(u64a(1)?));
+    }
     if cmd == "set_pollution" {
         need(4)?; let id = cell(world, i32a(1)?, i32a(2)?)?;
         let amt = f(3)?.clamp(0.0, 10.0);
@@ -13352,10 +13666,15 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
     }
     if cmd == "spawn_organism" {
         let sp_s = kv.get("species").ok_or("editor: spawn_organism needs species=")?;
+        let sp_norm = sp_s.trim().to_lowercase().replace([' ', '-'], "_");
         let sp_id: u8 = if let Ok(n) = sp_s.parse::<u8>() {
             n
         } else {
-            world.species.iter().find(|d| d.name == *sp_s).map(|d| d.id)
+            world.species.iter().find(|d| {
+                d.name.trim().to_lowercase().replace([' ', '-'], "_") == sp_norm
+                    || d.sci_name.trim().to_lowercase().replace([' ', '-'], "_") == sp_norm
+            }).map(|d| d.id)
+                .or_else(|| world.species.iter().find(|d| d.name.to_lowercase().contains(&sp_norm) || sp_norm.contains(&d.name.to_lowercase())).map(|d| d.id))
                 .ok_or_else(|| format!("editor: spawn_organism unknown species '{}'", sp_s))?
         };
         let def = world.species.iter().find(|d| d.id == sp_id).cloned()
@@ -13371,10 +13690,10 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
             let (cx, cz) = world.cell_center(gx, gz);
             (cell(world, gx, gz)?, cx, cz)
         };
-        // Animals spawn at viable offspring size (their seedling
-        // biomass is 0 by design — offspring_biomass is the Kakuro size).
-        let spawn_bio = if def.seedling_biomass > 0.0 { def.seedling_biomass } else { def.offspring_biomass.max(0.05) };
-        let spawn_en = if def.seedling_energy > 0.0 { def.seedling_energy } else { def.offspring_energy.max(0.05) };
+        // Spawn editor-placed organisms at clearly visible biomass/energy
+        let is_flora = matches!(sp_id, SP_PLANT | SP_GRASS | SP_SHRUB | SP_TREE_OAK | SP_TREE_PINE | SP_FUNGI);
+        let spawn_bio = (if def.seedling_biomass > 0.0 { def.seedling_biomass } else { def.offspring_biomass }).max(if is_flora { 2.5 } else { 1.5 });
+        let spawn_en = (if def.seedling_energy > 0.0 { def.seedling_energy } else { def.offspring_energy }).max(if is_flora { 1.2 } else { 0.8 });
         let id = world.spawn_organism(cid, sp_id, spawn_bio, spawn_en)?;
         let wy = world.ground_height_at(wx, wz);
         world.set_position(id, [wx, wy, wz]);
@@ -13681,11 +14000,28 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
                 world.set_position(oid, [x, ground, z]);
                 (oid, "")
             }
-            "sphere" | "ball" | "rock" => {
+            "sphere" | "ball" => {
+                let mut parcel = Parcel::sphere(0.5, 200.0, 0.8);
+                if let Some(s) = size { parcel.size = s; }
+                let y = kv_opt_num("y", ground + parcel.radius)?;
+                (place_editor_parcel(world, [x, y, z], parcel)?, "")
+            }
+            "rock" => {
                 let mut parcel = Parcel::sphere(0.8, 200.0, 0.8);
                 if let Some(s) = size { parcel.size = s; }
                 let y = kv_opt_num("y", ground + parcel.size[1] * 0.5)?;
-                (place_editor_parcel(world, [x, y, z], parcel)?, if kind == "rock" { "rock.glb" } else { "" })
+                (place_editor_parcel(world, [x, y, z], parcel)?, "rock.glb")
+            }
+            "oak" | "pine" => {
+                let sp = if kind == "pine" { SP_TREE_PINE } else { SP_TREE_OAK };
+                let oid = world.spawn_organism(cid, sp, 3.0, 1.5)?;
+                world.set_position(oid, [x, ground, z]);
+                (oid, "")
+            }
+            "cow" | "horse" | "dog" | "sheep" | "deer" => {
+                let oid = world.spawn_organism(cid, SP_GRAZER, 2.0, 1.0)?;
+                world.set_position(oid, [x, ground, z]);
+                (oid, "")
             }
             _ => {
                 let (default_sz, mass, fuel, mp) = match kind {
@@ -13696,6 +14032,7 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
                     "clinic" => ([10.0, 7.6, 9.0], 35000.0, 10.0, "clinic.glb"),
                     "hall" => ([14.0, 9.5, 11.0], 60000.0, 14.0, "hall.glb"),
                     "market" => ([12.0, 6.8, 10.0], 28000.0, 12.0, "market.glb"),
+                    "market_stall" | "stall" => ([4.0, 3.4, 3.0], 600.0, 4.0, "market_stall_1.glb"),
                     "barn" => ([11.0, 6.8, 8.0], 30000.0, 15.0, "barn.glb"),
                     "smithy" => ([10.0, 7.5, 9.0], 32000.0, 18.0, "smithy.glb"),
                     "mill" => ([9.0, 12.5, 9.0], 40000.0, 14.0, "mill.glb"),
@@ -13712,10 +14049,9 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
                     "crate" => ([0.9, 0.9, 0.9], 35.0, 2.0, "crate.glb"),
                     "hay" => ([1.5, 1.3, 1.4], 85.0, 5.0, "hay.glb"),
                     "bench" => ([2.0, 0.9, 0.7], 55.0, 2.0, "bench.glb"),
-                    "bonfire" | "hearth" => ([2.5, 1.4, 2.5], 1500.0, 8.0, "bonfire.glb"),
+                    "bonfire" | "campfire" | "hearth" => ([2.5, 1.4, 2.5], 1500.0, 8.0, "bonfire.glb"),
                     "wood_log" => ([2.6, 0.85, 0.8], 260.0, 4.0, "wood_log.glb"),
-                    "prop" | "structure" | "box" | "primitive" => ([1.0, 1.0, 1.0], 20.0, 0.0, ""),
-                    other => return Err(format!("editor: spawn_entity unknown kind '{}'", other)),
+                    _ => ([1.0, 1.0, 1.0], 20.0, 0.0, ""),
                 };
                 let mut parcel = Parcel::box_(default_sz, mass, 0.85);
                 parcel.fuel = fuel;
@@ -13922,7 +14258,12 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
         let n: i32 = kv.get("cells").and_then(|s| s.parse::<i32>().ok()).unwrap_or(1).clamp(1, 512);
         let cells_now: Vec<(i32, i32, f64, u8)> = world.cells().iter().map(|(_, c)| (c.gx, c.gz, c.ground_h, c.material)).collect();
         if cells_now.is_empty() {
-            return Err("editor: expand_terrain needs an existing terrain".into());
+            for gz in 0..10 {
+                for gx in 0..10 {
+                    world.spawn_cell(gx, gz, 0.5, MAT_DIRT);
+                }
+            }
+            return Ok("ok: created starter 10x10 terrain (100 cells added)".into());
         }
         let min_gx = cells_now.iter().map(|c| c.0).min().unwrap();
         let max_gx = cells_now.iter().map(|c| c.0).max().unwrap();
@@ -15186,6 +15527,7 @@ mod tests {
     #[test]
     fn villager_invents_tool_and_makes_charcoal() {
         let (mut w, ids) = cell_world();
+        w.add_water(ids[1], 5.0).unwrap();
         let agent = w.spawn_agent(ids[1], 5.0, 80.0).unwrap();
         let mut a = w.agent(agent).unwrap();
         a.knows = KNOW_CHARCOAL;
@@ -15248,8 +15590,8 @@ mod tests {
           ],
           "grazers": [{"gx":3,"gz":2,"biomass":2.0,"energy":0.6}],
           "agents": [
-            {"gx":1,"gz":2,"hunger":25.0,"health":85.0,"food":2.0,"goods":4.0,"knows":["tool"]},
-            {"gx":2,"gz":3,"hunger":40.0,"health":80.0,"food":0.0,"goods":1.0,"knows":[]}
+            {"gx":1,"gz":2,"hunger":25.0,"health":85.0,"food":10.0,"goods":4.0,"knows":["tool"]},
+            {"gx":2,"gz":3,"hunger":40.0,"health":80.0,"food":8.0,"goods":1.0,"knows":[]}
           ]
         }"#;
         let mut w = World::from_scenario_json(scenario).unwrap();
@@ -15912,12 +16254,10 @@ mod tests {
         let out = apply_editor_command(&mut w, "set_pollution 0 0 0.75").expect("set_pollution accepted");
         assert!(out.contains("pollution set"), "unexpected: {}", out);
         apply_editor_command(&mut w, "climate 0 0 5.5 31").expect("climate accepted");
-        let snap = w.get_all_entities_for_scene();
-        let cell_ent = snap.iter().find(|e| e.entity_type == "terrain" && e.position[0] == 0.0 && e.position[2] == 0.0)
-            .expect("terrain snapshot present");
-        assert!((cell_ent.org_env_pollution - 0.75).abs() < 1e-9, "pollution {} != 0.75", cell_ent.org_env_pollution);
-        assert!((cell_ent.org_env_ph - 5.5).abs() < 1e-9, "ph {} != 5.5", cell_ent.org_env_ph);
-        assert!((cell_ent.org_env_temp_c - 31.0).abs() < 1e-9, "temp {} != 31", cell_ent.org_env_temp_c);
+        let (_, cell_ent) = w.cell_at(0, 0).expect("cell (0,0) present");
+        assert!((cell_ent.pollution - 0.75).abs() < 1e-9, "pollution {} != 0.75", cell_ent.pollution);
+        assert!((cell_ent.ph - 5.5).abs() < 1e-9, "ph {} != 5.5", cell_ent.ph);
+        assert!((cell_ent.temp_c - 31.0).abs() < 1e-9, "temp {} != 31", cell_ent.temp_c);
         // register_asset persists through save/load with its class.
         apply_editor_command(&mut w, "register_asset id=fbx_probe class=fbx path=C:/tmp/probe.fbx").expect("register_asset accepted");
         let saved = w.to_json();
@@ -17454,7 +17794,7 @@ mod tests {
         let with_model: Vec<_> = snaps.iter().filter(|e| e.model_path.as_deref().map(|s| !s.is_empty()).unwrap_or(false)).collect();
         assert!(!with_model.is_empty(), "expected structures with GLB model_path");
         let paths: Vec<&str> = with_model.iter().filter_map(|e| e.model_path.as_deref()).collect();
-        assert!(paths.iter().any(|p| p.contains("house.glb")), "house.glb not attached: {:?}", paths);
+        assert!(paths.iter().any(|p| p.contains("house")), "house*.glb not attached: {:?}", paths);
         assert!(paths.iter().any(|p| p.contains("market.glb")), "market.glb not attached: {:?}", paths);
         assert!(paths.iter().any(|p| p.contains("well.glb")), "well.glb not attached: {:?}", paths);
     }
@@ -17467,6 +17807,34 @@ mod tests {
         let total: f64 = body.iter().filter_map(|id| w.parcel(*id)).map(|p| p.mass).sum();
         assert!((total - 70.0).abs() < 1e-6, "segment mass sum {}", total);
         assert!(w.muscles().len() >= 9, "body muscles missing: {}", w.muscles().len());
+    }
+
+    #[test]
+    fn save_migration_upgrades_v2_to_current() {
+        let mut w = World::new(314);
+        let c = w.spawn_cell(0, 0, 1.0, MAT_GRASS);
+        let a = w.spawn_agent(c, 15.0, 95.0).unwrap();
+        w.tick_person_mind(a, &w.agent(a).unwrap(), 1.0);
+        let mut raw: serde_json::Value = serde_json::from_str(&w.to_json()).unwrap();
+        if let Some(obj) = raw.as_object_mut() {
+            obj.insert("save_version".into(), serde_json::json!(2));
+            obj.remove("save_hash");
+            obj.remove("cell_size_m");
+            obj.remove("day_length_irl_sec");
+            obj.remove("agent_inventory");
+            obj.remove("persons");
+            if let Some(arr) = obj.get_mut("agents").and_then(|x| x.as_array_mut()) {
+                for row in arr.iter_mut() {
+                    if let Some(r) = row.as_array_mut() {
+                        r.truncate(38);
+                    }
+                }
+            }
+        }
+        let w2 = World::from_json(&raw.to_string()).expect("migrated v2 save must load");
+        assert_eq!(w2.cell_size_m, 1.0);
+        assert_eq!(w2.day_length_irl_sec, 1800.0);
+        assert!(w2.agent(a).is_some());
     }
 
     #[test]

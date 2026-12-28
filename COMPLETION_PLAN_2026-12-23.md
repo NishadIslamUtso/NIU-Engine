@@ -201,3 +201,47 @@
 - No local LLM dialogue/voice (Whisper/TTS) integration exists in this repo yet.
 - Native Chrono C++ solver integration remains optional; pure-Rust solvers run by default.
 - 8 Rust unit tests currently fail in `cargo test --lib` (6 pre-existing + 2 from `JOB_NONE` utility AI interaction noted above).
+
+---
+
+## 2026-12-28 — v10: Full-body skeletal/hand animations, live placement fixes, full Person cognitive mind, 120/120 Rust tests, real benchmark, Visual Scripting execution & Local LLM/SAPI Voice
+
+### What changed
+- **Full-body biomechanical animations (`AnimateWorkspace.tsx`, `SceneViewport3D.tsx`, `assetGeometryCache.ts`, `useNiuEngine.tsx`):**
+  - Overhauled all 30 humanoid clips in `AnimateWorkspace.tsx` across the full kinetic chain: `Pelvis` (bounce/drop/sway/yaw), `Spine_01`/`Spine_02`/`Chest` (counter-twist & breathing), `Clavicle_L/R`, `UpperArm_L/R`, `ForeArm_L/R` (dynamic elbow flexion in every clip), `Hand_L/R` (phase-lagged wrist follow-through), `Finger`/`FingerMid`/`FingerTip` (relaxed/fist/open curl), `Thigh`/`Knee`/`Foot`/`Toe`, `Neck`/`Head`.
+  - Fixed rigid splayed rest pose in `useNiuEngine.tsx`: zeroed `UpperArm_L/R` (`±52° → 0°`), `Clavicle_L/R` (`±6° → 0°`), `Chest` (`2° → 0°`), bumped `localStorage` key `niu-rig-v2 → niu-rig-v3`.
+  - Added `Hand.L` & `Hand.R` to `extractHumanBones()` and upgraded live 3D `humanBones` animation in `SceneViewport3D.tsx` across `Hips`, `Abdomen`, `Torso`, `Chest`, `Shoulder.L/R`, `UpperArm.L/R`, `LowerArm.L/R`, `Hand.L/R`, `UpperLeg.L/R`, `LowerLeg.L/R`, `Foot.L/R`, `Neck`, `Head`.
+- **Live placement fixes (`LeftDock.tsx`, `useNiuEngine.tsx`, `core/src/lib.rs`):**
+  - Fixed `LeftDock.tsx` material palette lookup via `materialSpecs` (`'Cobble / Path'` → `'Path'`).
+  - Added `overlap=1` on editor `spawn_entity` commands and mapped all palette materials in `endTerrainStroke`'s `paintToken()`.
+  - Made `core/src/lib.rs` `spawn_organism` case-insensitive with visible flora/fauna biomass, restored `Parcel::sphere(0.5)` for `sphere`/`ball` (keeping `rock` at `0.8`), added placeable aliases + safe fallback parcel, and made `expand_terrain` create a starter `10×10` grid when empty.
+- **Full `Person` cognitive mind, 1:1 daily ratios & save migration (`core/src/lib.rs`, `data/materials.json`):**
+  - Wired `World.persons: BTreeMap<u64, Person>`, `ensure_person()`, `tick_person_mind()` (episodic memories capped at 32, Theory-of-Mind `mental_models`, 1:1 human daily ratios: sleep 33%, work 29%, eat/drink 8%, social 12%, explore 10%, leisure 8%), persisted `persons` & `agent_inventory` + `willpower_budget`/`attention_limit` (40-field agent rows) in `to_json`/`from_json`, canonicalized `save_hash`, enhanced `migrate_save()`, and added `person <aid>` editor command.
+  - Fixed thirsty agents walking to nearest water cell + meaningful drinking hydration (`cell.water * 25.0`), reduced loneliness stress (`0.5 → 0.02`), gated `JOB_NONE` utility branch at `goods >= 2.0`, and fixed `structure_sets_glb_model_path`, `terrain_env_snapshot_pollution_and_asset_registration`, `villager_invents_tool_and_makes_charcoal`, `village_testbed_runs_and_tells_a_story`.
+  - Upgraded `data/materials.json` with USDA-NRCS / CRC Handbook physical properties (`bulk_density_kg_m3`, `specific_heat_j_kg_k`, `thermal_conductivity_w_m_k`, `porosity`, `friction_angle_deg`, `cohesion_kpa`, `confidence: 0.76–0.85`).
+- **Visual Scripting & Local LLM + Windows SAPI Voice (`visualScriptingExecutor.ts`, `VisualScriptingWorkspace.tsx`, `npcVoiceLlm.ts`, `AgentBridgeWorkspace.tsx`, `RightDock.tsx`):**
+  - Implemented real `flow.loop` (`0..count`) and async `flow.wait`, and wired `onAction` to `executeCliCommand`, `stepSimTicks`, and `notify`.
+  - Added `npcVoiceLlm.ts` (configurable Ollama / OpenAI-compatible local LLM endpoint with 4 s timeout + grounded **Offline Cognitive** fallback + real Windows `speechSynthesis` SAPI TTS with per-NPC pitch/rate), integrated into `AgentBridgeWorkspace.tsx` and `RightDock.tsx` (`Talk / Speak`).
+- **Fixed benchmark path (`core/examples/quick_bench.rs`):** `../../data/village.json` → `../data/village.json`.
+
+### Verification (measured live on Windows 11, RTX 3050, 16 cores)
+- **Rust core unit tests (`cargo test --manifest-path core/Cargo.toml --lib --quiet`):** **`120 passed; 0 failed`** (up from `111 passed; 8 failed`).
+- **Release benchmark (`cargo run --release --manifest-path core/Cargo.toml --example quick_bench`):**
+  - `village tick_all` (96 cells, 6 agents, 47 parcels): **`0.980 ms/op`** (PASS vs 16 ms)
+  - `flow_water` 120×120 (1 wet cell): **`5.155 ms/op`** (PASS)
+  - `tick_biology` ×1,024 plants: **`2.783 ms/op`**
+  - `tick_agents` ×16: **`0.698 ms/op`** | ×64: **`2.984 ms/op`** | ×256 (with full `Person` cognitive mind): **`30.402 ms/op`** (~`0.119 ms/agent`)
+  - `village to_json + from_json`: **`10.490 ms/op`**
+- **Frontend:** `npx tsc --noEmit` (`0`), `npx vitest run` (`6/6`), `vite build` (`0`), `electron-builder --win --dir` (`0`).
+- **Live Electron verification (`verify-v10.cjs`):**
+  - Draw calls: `549` idle / `1,162` running (tris `400,422` idle / `720,998` running, `lodCounts: { buildings: 78, trees: 153, agents: 156 }`, `runningFps: 34 FPS`, `Tick 2550 → 2558`).
+  - Live placement: `Spawned house`, `Spawned plant`, `Terrain Paint: sent 19 core sculpt command(s)` (0 refused).
+  - Live NPC Talk & Voice: `[Offline Cognitive · SAPI] Honestly, I'm a bit on edge (health 78, hunger 49, thirst 4). Lately I remember: [t2564] wake: villager woke up.`
+  - `consoleErrors: []`, `pageErrors: []`.
+  - Visually inspected `v10_animate_walk.png`, `v10_animate_run.png`, `v10_animate_wave.png`, `v10_animate_punch.png`, `v10_villager_closeup.png`, and `v10_npc_talk.png`.
+
+### Remaining external-only limits (honest)
+- Photorealistic AAA human/building scans are not bundled (stylized CC0 Quaternius rigs only).
+- Native C++ Project Chrono rigid-body/DEM/SPH GPU and Cantera/Reaktoro SDKs are optional external dependencies (pure-Rust solvers run by default).
+- No local LLM server (`ollama`/`llama.cpp`) is installed on this PC yet — NPC talk uses real **Offline Cognitive** synthesis + Windows SAPI TTS until an endpoint is running.
+- `tick_agents` ×256 full-mind cost measures `30.4 ms/op` (honest replacement for older unverified `5.8 ms` estimates).

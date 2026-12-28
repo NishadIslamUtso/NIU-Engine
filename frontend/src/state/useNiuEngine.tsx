@@ -766,7 +766,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         kp: 110,
         kd: 14,
         maxTorque: 120,
-        rot: [0, 0, 6],
+        rot: [0, 0, 0],
         limitLabel: 'Swing (-15° .. 25°)',
         segmentMassKg: 2.1,
         capsuleRadiusM: 0.055,
@@ -782,7 +782,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         kp: 95,
         kd: 12,
         maxTorque: 110,
-        rot: [0, 0, -52],
+        rot: [0, 0, 0],
         limitLabel: 'Ball (-60° .. 145°)',
         segmentMassKg: 2.4,
         capsuleRadiusM: 0.055,
@@ -894,7 +894,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         kp: 110,
         kd: 14,
         maxTorque: 120,
-        rot: [0, 0, -6],
+        rot: [0, 0, 0],
         limitLabel: 'Swing (-25° .. 15°)',
         segmentMassKg: 2.1,
         capsuleRadiusM: 0.055,
@@ -910,7 +910,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         kp: 95,
         kd: 12,
         maxTorque: 110,
-        rot: [0, 0, 52],
+        rot: [0, 0, 0],
         limitLabel: 'Ball (-60° .. 145°)',
         segmentMassKg: 2.4,
         capsuleRadiusM: 0.055,
@@ -927,7 +927,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         kp: 175,
         kd: 21,
         maxTorque: 240,
-        rot: [2, 0, 0],
+        rot: [0, 0, 0],
         limitLabel: 'Ball (-20° .. 30°)',
         segmentMassKg: 8.2,
         capsuleRadiusM: 0.15,
@@ -1159,7 +1159,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     if (rigLoadedRef.current) return;
     rigLoadedRef.current = true;
     try {
-      const raw = localStorage.getItem('niu-rig-v2');
+      const raw = localStorage.getItem('niu-rig-v3');
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<RigState>;
         if (parsed && Array.isArray(parsed.bones) && parsed.bones.length) {
@@ -1179,7 +1179,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
   }, []);
   useEffect(() => {
     try {
-      localStorage.setItem('niu-rig-v2', JSON.stringify(rigState));
+      localStorage.setItem('niu-rig-v3', JSON.stringify(rigState));
     } catch {
       /* storage unavailable */
     }
@@ -1730,9 +1730,9 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         coreCmd = `apply_editor_command ${sub} ${cgx} ${cgz}`;
       } else if (assetTag.startsWith('kind:')) {
         const k = assetTag.slice(5);
-        coreCmd = `apply_editor_command spawn_entity kind=${k} x=${x.toFixed(2)} z=${z.toFixed(2)}${customName ? ` name=${customName.replace(/\s+/g, '_')}` : ''}`;
+        coreCmd = `apply_editor_command spawn_entity kind=${k} overlap=1 x=${x.toFixed(2)} z=${z.toFixed(2)}${customName ? ` name=${customName.replace(/\s+/g, '_')}` : ''}`;
       } else {
-        coreCmd = `apply_editor_command spawn_entity kind=${kind} x=${x.toFixed(2)} z=${z.toFixed(2)}${customName ? ` name=${customName.replace(/\s+/g, '_')}` : ''}`;
+        coreCmd = `apply_editor_command spawn_entity kind=${kind} overlap=1 x=${x.toFixed(2)} z=${z.toFixed(2)}${customName ? ` name=${customName.replace(/\s+/g, '_')}` : ''}`;
       }
 
       commitWorldEdit(
@@ -2182,7 +2182,9 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
             ) {
               return lower;
             }
-            if (lower === 'topsoil') return 'dirt';
+            if (lower === 'topsoil' || lower === 'coastalmoss') return 'grass';
+            if (lower === 'cobble / path' || lower === 'woodplanks' || lower === 'pinewood') return 'path';
+            if (lower === 'copperbronze' || lower === 'galvanizedsteel') return 'stone';
             const spec = materialSpecs.find((m) => m.name === matName || m.id === matName);
             if (spec && /^\d+$/.test(spec.id)) return spec.id;
             return null;

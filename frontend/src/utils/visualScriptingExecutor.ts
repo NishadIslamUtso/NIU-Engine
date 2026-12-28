@@ -166,18 +166,20 @@ export class VisualScriptExecutor {
       }
 
       case 'flow.loop': {
-        const count = Math.max(0, Math.floor(inputs.count ?? 10));
-        // In a real implementation, this would create a loop frame
-        // For now, just execute body once with index
-        this.setOutput(node.id, 'index', 0);
-        this.setOutput(node.id, 'body', 'exec');
+        const count = Math.max(0, Math.min(100, Math.floor(inputs.count ?? props.count ?? 1)));
+        for (let i = 0; i < count; i++) {
+          this.setOutput(node.id, 'index', i);
+          await this.continueFlow(node.id, 'body', graphId);
+        }
+        this.setOutput(node.id, 'completed', 'exec');
         break;
       }
 
       case 'flow.wait': {
-        // Wait is async - would need coroutine support
-        // For now, just pass through after logging
-        this.log(`Wait ${inputs.time}s (not fully implemented)`, 'warn');
+        const waitSec = Math.max(0, Math.min(5, Number(inputs.time ?? props.time ?? 0.1)));
+        if (waitSec > 0) {
+          await new Promise((res) => setTimeout(res, Math.round(waitSec * 1000)));
+        }
         this.setOutput(node.id, 'exec', 'exec');
         break;
       }

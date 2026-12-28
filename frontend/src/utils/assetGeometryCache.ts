@@ -690,7 +690,8 @@ function extractHumanBones(root: THREE.Object3D): Record<string, HumanBoneBindin
   const found: Record<string, HumanBoneBinding> = {};
   const wanted = [
     'Hips', 'Abdomen', 'Torso', 'Chest', 'Neck', 'Head',
-    'Shoulder.L', 'UpperArm.L', 'LowerArm.L', 'Shoulder.R', 'UpperArm.R', 'LowerArm.R',
+    'Shoulder.L', 'UpperArm.L', 'LowerArm.L', 'Hand.L',
+    'Shoulder.R', 'UpperArm.R', 'LowerArm.R', 'Hand.R',
     'UpperLeg.L', 'LowerLeg.L', 'Foot.L', 'UpperLeg.R', 'LowerLeg.R', 'Foot.R',
   ];
   const byNorm = new Map<string, string>();

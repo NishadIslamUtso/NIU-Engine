@@ -53,7 +53,7 @@ function canConnectPortTypes(fromPort: any, toPort: any): boolean {
 }
 
 export const VisualScriptingWorkspace: React.FC<VisualScriptingWorkspaceProps> = ({ onClose }) => {
-  const { notify } = useNiuEngine();
+  const { notify, executeCliCommand, stepSimTicks } = useNiuEngine();
   const [graph, setGraph] = useState<VisualScriptGraph>(() => createDefaultGraph());
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
@@ -90,9 +90,29 @@ export const VisualScriptingWorkspace: React.FC<VisualScriptingWorkspaceProps> =
       onLog: (message, level) => {
         setExecLogs((prev) => [`[${level}] ${message}`, ...prev.slice(0, 49)]);
       },
+      onAction: async (action, params) => {
+        if (action === 'command' && params?.command) {
+          const r = executeCliCommand(String(params.command));
+          setExecLogs((prev) => [`[action] ${params.command} -> ${r.ok ? 'ok' : r.output}`, ...prev.slice(0, 49)]);
+          return r;
+        }
+        if (action === 'step' || action === 'tick') {
+          const n = Math.max(1, Math.min(20, Number(params?.ticks ?? 1)));
+          stepSimTicks(n);
+          setExecLogs((prev) => [`[action] stepped +${n} tick(s)`, ...prev.slice(0, 49)]);
+          return { ok: true, ticks: n };
+        }
+        if (action === 'notify' && params?.message) {
+          notify(String(params.message), 'info');
+          return { ok: true };
+        }
+        const r = executeCliCommand(`${action} ${params ? JSON.stringify(params) : ''}`.trim());
+        setExecLogs((prev) => [`[action] ${action} -> ${r.ok ? 'ok' : 'logged'}`, ...prev.slice(0, 49)]);
+        return r;
+      },
     });
     setExecutor(exec);
-  }, [graph]);
+  }, [graph, executeCliCommand, stepSimTicks, notify]);
 
   const toWorld = useCallback(
     (clientX: number, clientY: number) => {
