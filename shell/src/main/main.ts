@@ -6,6 +6,9 @@ import path from 'path';
 import * as fs from 'fs';
 import readline from 'readline';
 
+// Enable WebGPU hardware/software adapter access in Electron 32
+app.commandLine.appendSwitch('enable-unsafe-webgpu');
+
 // Phase 0 Electron shell: main supervises niu-core over stdio JSON-lines
 // (protocol mirror: frontend/src/bridge/protocol.ts, PROTOCOL_VERSION 1).
 // Requests are serialized FIFO — the Rust core answers in request order.

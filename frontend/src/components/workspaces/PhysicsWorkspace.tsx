@@ -154,8 +154,26 @@ export const PhysicsWorkspace: React.FC = () => {
     for (let gz = 0; gz < t.depth; gz++) {
       for (let gx = 0; gx < t.width; gx++) {
         const idx = gz * t.width + gx;
-        posAttr.setY(idx, t.heights[idx] ?? 0);
-        tmpCol.set(getMaterialColorHex(t.materials[idx] || 'Sand', materialSpecs));
+        const h = t.heights[idx] ?? 0;
+        posAttr.setY(idx, h);
+        const matLower = (t.materials[idx] || 'Dirt').toLowerCase();
+        if (h < t.waterLevel) {
+          tmpCol.set('#163F5C');
+        } else if (h < t.waterLevel + 0.9) {
+          tmpCol.set('#8A7754');
+        } else if (matLower.includes('path')) {
+          tmpCol.set('#5E5040');
+        } else if (matLower.includes('stone') || h > 19.5) {
+          tmpCol.set(h > 28 ? '#6E7580' : '#565D68');
+        } else if (matLower.includes('sand')) {
+          tmpCol.set('#A89164');
+        } else if (matLower.includes('clay')) {
+          tmpCol.set('#6E4F3A');
+        } else {
+          const jitter = Math.sin(gx * 0.37 + gz * 0.23) * 0.028;
+          tmpCol.set(h > 15 ? '#4E5E35' : '#37692E');
+          tmpCol.offsetHSL(0, 0, jitter);
+        }
         colors[idx * 3] = tmpCol.r;
         colors[idx * 3 + 1] = tmpCol.g;
         colors[idx * 3 + 2] = tmpCol.b;
@@ -165,8 +183,9 @@ export const PhysicsWorkspace: React.FC = () => {
     terrainGeo.computeVertexNormals();
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.9,
-      metalness: 0.04,
+      roughness: 0.92,
+      metalness: 0.02,
+      envMapIntensity: 0.28,
       side: THREE.DoubleSide,
     });
     const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
@@ -177,7 +196,7 @@ export const PhysicsWorkspace: React.FC = () => {
     scene.add(terrainMesh);
 
     const camFar = Math.max(500, Math.max(worldW, worldD) * 2.5);
-    cam.near = csM > 1 ? 1.0 : 0.1;
+    cam.near = csM > 1 ? 2.0 : 0.1;
     cam.far = camFar;
     cam.updateProjectionMatrix();
     const focusEnt = world.entities.find((e) => e.name.startsWith('fixture_'))
@@ -193,10 +212,13 @@ export const PhysicsWorkspace: React.FC = () => {
     const water = new THREE.Mesh(
       new THREE.PlaneGeometry(worldW + 16 * csM, worldD + 16 * csM),
       new THREE.MeshStandardMaterial({
-        color: 0x205579,
+        color: 0x1b6291,
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.85,
         roughness: 0.15,
+        polygonOffset: true,
+        polygonOffsetFactor: 2,
+        polygonOffsetUnits: 2,
       })
     );
     water.rotation.x = -Math.PI / 2;

@@ -616,7 +616,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     fresnel: 0.45,
     metallic: 0.06,
     uvScale: 2.0,
-    liveSyncToScene: true,
+    liveSyncToScene: false,
     graphNodes: ['uv', 'albedo', 'moss', 'fresnel', 'out'],
     entityMaterials: {},
   });
@@ -3819,32 +3819,50 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
           if (c.gz < minGz) minGz = c.gz;
           if (c.gz > maxGz) maxGz = c.gz;
         }
+        const DEFAULT_CORE_MATS: Record<number, string> = {
+          0: 'Dirt',
+          1: 'Clay',
+          2: 'Sand',
+          3: 'Stone',
+          4: 'Path',
+        };
         const width = maxGx - minGx + 1;
         const depth = maxGz - minGz + 1;
         const heights = new Array<number>(width * depth).fill(0);
-        const materials = new Array<string>(width * depth).fill('Stone');
+        const materials = new Array<string>(width * depth).fill('Dirt');
         const moisture = new Array<number>(width * depth).fill(0);
         const heat = new Array<number>(width * depth).fill(0);
         const pollution = new Array<number>(width * depth).fill(0);
         let minHeight = Infinity;
         let basinWaterSum = 0;
         let basinCount = 0;
+        let wetCount = 0;
         for (const c of cells) {
           const idx = (c.gz - minGz) * width + (c.gx - minGx);
           heights[idx] = c.height;
           if (c.height < minHeight) minHeight = c.height;
-          materials[idx] = coreMaterialNamesRef.current.get(c.material) ?? String(c.material);
+          materials[idx] =
+            coreMaterialNamesRef.current.get(c.material) ??
+            DEFAULT_CORE_MATS[c.material] ??
+            'Dirt';
           moisture[idx] = Math.min(1, Math.max(0, c.water));
           heat[idx] = c.heat;
           pollution[idx] = c.pollution;
-          if (c.water > 0.05 && c.height <= 0.25) {
-            basinWaterSum += Math.min(0.18, c.height + Math.min(c.water, 0.35));
-            basinCount += 1;
+          if (c.water > 0.05) {
+            wetCount += 1;
+            if (c.height <= 0.25) {
+              basinWaterSum += Math.min(0.18, c.height + Math.min(c.water, 0.35));
+              basinCount += 1;
+            }
           }
         }
-        const hasWater = basinCount > 0;
+        const hasWater = wetCount > 0 || basinCount > 0;
         const waterLevel = hasWater
-          ? basinWaterSum / basinCount
+          ? minHeight < -0.5
+            ? -0.35
+            : basinCount > 0
+              ? basinWaterSum / basinCount
+              : minHeight + 0.35
           : Number.isFinite(minHeight)
             ? minHeight - 0.5
             : -0.5;

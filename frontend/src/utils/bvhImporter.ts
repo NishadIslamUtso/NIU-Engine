@@ -162,8 +162,6 @@ export function bvhToRigClip(
     'RightLeg': 'Shin_R',
     'RightFoot': 'Foot_R',
     'RightToeBase': 'Toe_R',
-    'LeftArm': 'UpperArm_L',
-    'RightArm': 'UpperArm_R',
   };
 
   // Build tracks for each bone

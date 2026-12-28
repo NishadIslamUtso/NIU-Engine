@@ -4793,10 +4793,15 @@ impl World {
     /// sampled regions (Reaktoro generic inputs).
     pub fn tick_cell_chemistry(&mut self, dt: f64) {
         let cells = self.cells();
+        let need_condense = cells.iter().any(|(_, c)| c.temp_c < 8.0 && c.water < 0.3)
+            && cells.iter().any(|(_, c)| c.heat > 2.0);
         let mut by_pos: BTreeMap<(i32, i32), TerrainCell> = BTreeMap::new();
-        for (_, c) in &cells { by_pos.insert((c.gx, c.gz), *c); }
+        if need_condense {
+            for (_, c) in &cells { by_pos.insert((c.gx, c.gz), *c); }
+        }
         let tick = self.clock.tick;
         for (id, mut c) in cells {
+            let orig = c;
             let dt = dt * c.time_scale;
             // pH: acid load from pollution and CO2, mineral buffering.
             c.co2 += c.detritus.min(1.0) * 0.01 * dt;
@@ -4828,7 +4833,7 @@ impl World {
             }
             // Condensation: vapour off hot neighbours settles on cold,
             // dry cells (carries a little CO2 with it).
-            if c.temp_c < 8.0 && c.water < 0.3 {
+            if need_condense && c.temp_c < 8.0 && c.water < 0.3 {
                 let mut hot = 0.0f64;
                 for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                     if let Some(n) = by_pos.get(&(c.gx + dx, c.gz + dz)) { hot = hot.max(n.heat); }
@@ -4843,7 +4848,7 @@ impl World {
                 let _ = self.events.push(tick, vec![id.0], "froze",
                     &format!("cell water froze at ({},{})", c.gx, c.gz), None);
             }
-            self.set_cell(id, c);
+            if c != orig { self.set_cell(id, c); }
         }
         // Wells refill slowly from groundwater.
         for (wid, mut wl) in self.wells() {
@@ -6512,7 +6517,11 @@ impl World {
                 deaths.push((oid, org, cause));
             }
         }
-        for (raw, c) in &cells { self.set_cell(EntityId(*raw), *c); }
+        for (raw, c) in &cells {
+            if read_cells.get(raw) != Some(c) {
+                self.set_cell(EntityId(*raw), *c);
+            }
+        }
         for (raw, o) in &orgs { self.set_organism(EntityId(*raw), *o); }
         for oid in infection_events {
             let tick = self.clock.tick;
@@ -7366,7 +7375,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 a.pregnancy_day = (a.pregnancy_day + 1).min(PREGNANCY_TICKS);
             }
 
-            let (_, _, tod) = self.calendar.date(tick_now);
+            let (_, _, _tod) = self.calendar.date(tick_now);
 
             // Intoxication decay: drugs/substances wear off over time.
             if a.intoxication > 0.0 {
@@ -9775,28 +9784,53 @@ pub fn tick_agents(&mut self, dt: f64) {
     /// When the `chem` feature is disabled, this is a no-op stub and
     /// cell chemistry-lite (tick_cell_chemistry) handles chemistry instead.
     #[cfg(feature = "chem")]
-    pub fn tick_chemistry(&mut self, _dt: f64) {
+    pub fn tick_chemistry(&mut self, dt: f64) {
         let cells: Vec<(EntityId, TerrainCell)> = self.cells();
         let tick = self.clock.tick;
+        let coarse_stride = cells.len() > 1024;
         for (id, mut c) in cells {
-            // Only run real chemistry on cells with water or significant heat
-            if c.water <= 0.0 && c.temp_c <= 15.0 { continue; }
-            let temp_c = c.temp_c.clamp(0.0, 100.0);
-            let pressure_bar = 1.0 + c.water * 0.1;
-            let h2o_kg = c.water.max(0.001);
-            let co2_mol = c.co2.max(0.0);
-            let acid_mol = c.pollution.max(0.0) * 0.01;
-            match waken_chem::equilibrate_aqueous_generic(temp_c, pressure_bar, h2o_kg, co2_mol, acid_mol) {
-                Ok(aq) => {
-                    c.ph = aq.ph.clamp(0.0, 14.0);
-                    c.co2 = aq.co2aq_mol * 1000.0;
-                    c.temp_c = (aq.t_k - 273.15).clamp(-50.0, 60.0);
-                    self.set_cell(id, c);
+            let is_wet = c.water > 1e-4;
+            let is_hot = c.heat > 2.5;
+            if !is_wet && !is_hot { continue; }
+            if coarse_stride && ((id.0.wrapping_add(tick)) & 7) != 0 { continue; }
+
+            let orig = c;
+            if is_wet {
+                let temp_c = c.temp_c.clamp(0.0, 100.0);
+                let pressure_bar = 1.0 + c.water * 0.098;
+                let h2o_kg = c.water.max(0.001);
+                let co2_mol = c.co2.max(1e-5);
+                let acid_mol = c.pollution.max(0.0) * 0.002;
+                if let Ok(aq) = waken_chem::equilibrate_aqueous_generic(temp_c, pressure_bar, h2o_kg, co2_mol, acid_mol) {
+                    let target_ph = if c.material == MAT_STONE {
+                        (aq.ph + 0.6).min(7.8)
+                    } else {
+                        aq.ph
+                    };
+                    let blend = (0.35 * dt).clamp(0.05, 1.0);
+                    c.ph = (c.ph + (target_ph - c.ph) * blend).clamp(0.0, 14.0);
+                    c.co2 = (aq.co2aq_mol + aq.hco3_mol).clamp(0.0, co2_mol.max(0.05));
+                    c.temp_c = (aq.t_k - 273.15).clamp(-50.0, 100.0);
                 }
-                Err(_) => { /* chemistry-lite fallback already applied in tick_cell_chemistry */ }
+                if c.temp_c < 0.0 && c.water > 0.0 {
+                    let _ = self.events.push(tick, vec![id.0], "chem_freeze", "cell water froze", None);
+                }
             }
-            if c.temp_c < 0.0 && c.water > 0.0 {
-                let _ = self.events.push(tick, vec![id.0], "chem_freeze", "cell water froze", None);
+
+            if is_hot {
+                let t0 = (c.temp_c + 273.15).clamp(298.15, 2500.0);
+                if let Ok(eq) = waken_chem::equilibrate_hp_gas("gri30.yaml", t0, 101325.0, "CH4:1, O2:2, N2:7.52") {
+                    let flame_frac = (c.heat / 25.0).clamp(0.0, 1.0);
+                    let target_c = (eq.t - 273.15) * flame_frac + c.temp_c * (1.0 - flame_frac);
+                    c.temp_c = (c.temp_c + (target_c - c.temp_c) * (0.15 * dt).clamp(0.02, 0.5)).clamp(-50.0, 2200.0);
+                }
+            }
+
+            if (c.ph - orig.ph).abs() > 1e-4
+                || (c.co2 - orig.co2).abs() > 1e-6
+                || (c.temp_c - orig.temp_c).abs() > 1e-3
+            {
+                self.set_cell(id, c);
             }
         }
     }
@@ -10025,29 +10059,38 @@ pub fn tick_agents(&mut self, dt: f64) {
     /// Flowing water carries soil off steep/fast cells and drops it on
     /// gentler ones. Ground volume is conserved (src -e, dst +e).
     pub fn erode(&mut self, flows: &[((i32, i32), (i32, i32), f64)]) {
-        let cells = self.cells();
-        let mut by_pos: BTreeMap<(i32, i32), EntityId> = BTreeMap::new();
+        if flows.is_empty() { return; }
         let mut state: BTreeMap<u64, TerrainCell> = BTreeMap::new();
-        for (id, c) in &cells {
-            by_pos.insert((c.gx, c.gz), *id);
-            state.insert(id.0, *c);
-        }
+        let mut dirty: std::collections::BTreeSet<u64> = std::collections::BTreeSet::new();
         for &(src_pos, dst_pos, amt) in flows {
-            let (Some(&sid), Some(&did)) = (by_pos.get(&src_pos), by_pos.get(&dst_pos)) else { continue };
-            let (slope_surf, erod, avail) = {
-                let sc = state[&sid.0]; let dc = state[&did.0];
-                ((sc.surface() - dc.surface()).clamp(0.0, 2.0),
-                 self.erodibility(sc.material),
-                 (sc.ground_h - MIN_GROUND_H).max(0.0))
+            let (Some(&sid), Some(&did)) = (self.cell_pos.get(&src_pos), self.cell_pos.get(&dst_pos)) else { continue };
+            let sc = match state.get(&sid.0) {
+                Some(c) => *c,
+                None => match self.cell(sid) {
+                    Some(c) => { state.insert(sid.0, c); c }
+                    None => continue,
+                },
             };
+            let dc = match state.get(&did.0) {
+                Some(c) => *c,
+                None => match self.cell(did) {
+                    Some(c) => { state.insert(did.0, c); c }
+                    None => continue,
+                },
+            };
+            let slope_surf = (sc.surface() - dc.surface()).clamp(0.0, 2.0);
+            let erod = self.erodibility(sc.material);
+            let avail = (sc.ground_h - MIN_GROUND_H).max(0.0);
             let e = (amt * 0.03 * erod * slope_surf).min(0.2).min(avail);
             if e > 0.0 {
                 state.get_mut(&sid.0).unwrap().ground_h -= e;
                 state.get_mut(&did.0).unwrap().ground_h += e;
+                dirty.insert(sid.0);
+                dirty.insert(did.0);
             }
         }
-        for (raw, c) in state {
-            self.set_cell(EntityId(raw), c);
+        for raw in dirty {
+            self.set_cell(EntityId(raw), state[&raw]);
         }
     }
 
@@ -10073,7 +10116,7 @@ pub fn tick_agents(&mut self, dt: f64) {
             let Some((nid, nc)) = lowest else { continue };
             let slope = c.ground_h - nc.ground_h;
             let wet_factor = 1.0 - c.water.min(0.5) * 0.5;
-            let thresh = self.stable_slope(c.material) * wet_factor;
+            let thresh = self.stable_slope(c.material) * self.cell_size_m.max(1.0) * wet_factor;
             // Hysteresis: cells sitting within 0.02 of the limit do not
             // re-fail every tick in microscopic slumps (event spam).
             if slope > thresh + 0.02 {
@@ -11693,7 +11736,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                     let mut p = Parcel::box_([sx, sy, sz], mass, 0.85);
                     p.fuel = fuel;
                     p.fixed = true;
-                    let pid = root_parcel!([wx, base_y + sy * 0.5, wz], p);
+                    let pid = w.spawn_parcel([wx, base_y + sy * 0.5, wz], p);
                     if kind == "school" { w.set_school(pid, School { lessons: 0 }); }
                     if kind == "shrine" { w.set_shrine(pid, Shrine { ceremonies: 0 }); }
                     if kind == "well" { w.set_well(pid, Well { level: 1.0 }); }

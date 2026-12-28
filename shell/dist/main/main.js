@@ -43,6 +43,8 @@ const crypto = __importStar(require("crypto"));
 const path_1 = __importDefault(require("path"));
 const fs = __importStar(require("fs"));
 const readline_1 = __importDefault(require("readline"));
+// Enable WebGPU hardware/software adapter access in Electron 32
+electron_1.app.commandLine.appendSwitch('enable-unsafe-webgpu');
 // Game-only player mode: NIU_PLAYER=1 (playable-export start.bat) or
 // --player. Editor chrome/IPC writes are disabled; scene autoload runs.
 const PLAYER_MODE = process.env.NIU_PLAYER === '1' || process.argv.includes('--player');

@@ -419,4 +419,16 @@ The following were removed to clean up the repository:
 | `tsc --noEmit` & `vitest run` (`jsdom` + RTL) | verified | `0` TS errors; `6/6` tests passing |
 | `frontend` build, `shell` build & `electron-builder --win --dir` | verified | `dist/win-unpacked/NIU Engine.exe`, `resources/niu-core.exe`, `resources/data/grand_village_150km2.json`, `65` packaged `.glb`s |
 | Live Electron `verify-v4.cjs` & screenshot inspection | verified | `consoleErrors=[]`, `pageErrors=[]`, `spawn 995→997`, `has30mClock=true`, `spawnBtns=65`, Serpent `Slither`/`Coil`/`Strike`/`Swim` + `Reset Rig`, resize rails OK, visual village/physics/snake/emotion/visual-script/assetlib confirmed |
-| Optional `waken-chem` | missing (opt-in) | Gated behind `chem` Cargo feature; requires local Cantera/Reaktoro build artifacts |
+| Optional `waken-chem` | superseded (v5) | Now active by default (`default = ["chem"]`) via pure-Rust + native FFI dual backend |
+
+---
+
+## 21. 2026-12-28 — v5 Verification Receipt (Active Chemistry, Real WebGPU Toggle, Terrain PBR & Zero Water Z-Fighting)
+
+| Check | Status | Evidence |
+|---|---|---|
+| `waken-chem` active by default (`default = ["chem"]`) | verified | `solvers/chem/build.rs` auto-detects native Cantera/Reaktoro; built-in pure-Rust `TP`/`HP` gas & 2-phase aqueous charge-balance backend passes `4/4` tests (`rho=0.280628`, `T_ad=2235 K`, `ns=53`, aqueous `ns=7`, acid pH drop) in `0.00s`; `Debugger` shows `waken-chem (Active · Aqueous & Gas Equilibrium)` |
+| Zero-warning Rust build & 10-tick Grand Village benchmark | verified | `core` & `niu-core` release builds emit `0` compiler warnings; `check_slope_failures` scaled by `cell_size_m`, sparse `erode`/`tick_biology`/`tick_cell_chemistry`; `step_sim ticks=10` averages **`188.1 ms/tick`** (`withinBudget: true`, budget `250.0 ms/tick`) on `15,625` cells + `1,387` live entities |
+| Live `WebGL / WebGPU` renderer toggle | verified | `enable-unsafe-webgpu` in `shell/src/main/main.ts`; lazy `three/webgpu` `WebGPURenderer` chunk (`208.94 kB` gzip) on isolated float-attribute scene mirror; `verify-v5b.cjs` confirmed `label: "Renderer: WebGPU"`, `18 FPS · WebGPU` rendered live, `0` `GL_INVALID_OPERATION`, `consoleErrors=[]`, `pageErrors=[]` |
+| Terrain PBR & 15 km water separation | verified | `liveSyncToScene: false`, terrain fresnel off + micro-detail on, rich biome palette + `dry >= 2.4 m` / `water <= -1.6 m` (`dryLow=0`, `wetCells=3012`), `polygonOffset` water & `camNear=2.0`; visually verified in `v5_3d_village.png`, `v5_3d_fullmap.png`, `v5b_webgpu.png`, `v5b_physics.png` |
+| Frontend/shell checks & packaging | verified | `tsc --noEmit` (`0` errors), `vitest run` (`6/6`), `vite build` (`0` duplicate-key warnings), `shell build:main` (`0` errors), `electron-builder --win --dir` passed |

@@ -16,7 +16,7 @@ flecs_ecs = "0.2"
 fastrand = "2.0"
 
 [features]
-default = []
+default = ["chem"]
 chem = ["dep:waken-chem"]
 
 [dev-dependencies]

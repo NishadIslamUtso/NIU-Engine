@@ -42,27 +42,52 @@ function riverCenterX(gz) {
   return 74 + Math.sin(gz * 0.068) * 12 + Math.cos(gz * 0.032) * 6;
 }
 
-// Compute terrain height in real meters at cell (gx, gz)
+// Compute terrain height in real meters at cell (gx, gz) with sharp bank separation
+// so dry land stays >= 2.4 m and submerged river/bay beds stay <= -1.8 m (zero Z-fighting at 15 km).
 function heightAt(gx, gz) {
   const rx = riverCenterX(gz);
   const distRiver = Math.abs(gx - rx);
   const northHills = Math.max(0, (40 - gz) / 40) * (22 + Math.sin(gx * 0.13) * 10 + Math.cos(gz * 0.17) * 6);
   const westRidge = Math.max(0, (28 - gx) / 28) * (14 + Math.cos(gz * 0.11) * 7);
-  const rolling = Math.sin(gx * 0.072) * Math.cos(gz * 0.072) * 3.2 + Math.sin((gx + gz) * 0.15) * 1.4;
-  // Southern harbor / coastal bay
-  const coastalDrop = gz > 95 ? ((gz - 95) / 30) * 16 : 0;
-  let h = 5.5 + northHills + westRidge + rolling - coastalDrop;
-  // Carve flat river bed
-  if (distRiver < 5.5 && gz < 103) {
-    const t = distRiver / 5.5;
-    h = h * (t * t) + (-1.8) * (1 - t * t);
-  }
+  const rolling = Math.sin(gx * 0.072) * Math.cos(gz * 0.072) * 3.0 + Math.sin((gx + gz) * 0.15) * 1.2;
+  let h = 6.2 + northHills + westRidge + rolling;
+
   // Flatten central town square around (55, 60) -> (6660 m, 7260 m)
   const dt = Math.hypot(gx - 55, gz - 60);
   if (dt < 14) {
     const f = dt / 14;
     h = h * f + 6.0 * (1 - f);
   }
+
+  // Southern coastal bay: crisp shoreline drop across gz = 102..106
+  const inBay = gz >= 106;
+  if (gz >= 102 && gz < 106) {
+    const t = (gz - 102) / 4;
+    h = h * (1 - t) + 2.4 * t;
+  } else if (inBay) {
+    const depthFactor = Math.min(1, (gz - 105) / 6);
+    h = -1.8 - depthFactor * 3.2;
+  }
+
+  // Winding river channel carved deep below water surface
+  const inRiver = !inBay && distRiver <= 3.0 && gz < 106;
+  if (!inBay && distRiver < 4.8 && gz < 106) {
+    if (distRiver <= 2.6) {
+      h = -2.4;
+    } else if (distRiver <= 3.0) {
+      const t = (distRiver - 2.6) / 0.4;
+      h = -2.4 * (1 - t) + (-1.6) * t;
+    } else {
+      const t = (distRiver - 3.0) / 1.8;
+      h = 2.4 + (Math.max(2.6, h) - 2.4) * t;
+    }
+  }
+
+  // Enforce clean vertical bank separation (dry >= 2.4 m, water <= -1.6 m)
+  if (!inBay && !inRiver) {
+    h = Math.max(2.4, h);
+  }
+
   return Number(h.toFixed(2));
 }
 
@@ -76,8 +101,8 @@ for (let gz = 0; gz < GRID; gz++) {
   for (let gx = 0; gx < GRID; gx++) {
     const h = heightAt(gx, gz);
     row.push(h);
-    if (h < 0.0) {
-      water.push({ gx, gz, amount: Number((0.4 - h).toFixed(2)) });
+    if (h < -0.4) {
+      water.push({ gx, gz, amount: Number((-0.15 - h).toFixed(2)) });
     } else if (h > 19.0) {
       stone.push([gx, gz]);
     }

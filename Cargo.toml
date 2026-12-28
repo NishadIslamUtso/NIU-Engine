@@ -13,7 +13,6 @@ members = [
 [workspace.dependencies]
 libloading = "0.9.1"
 serde = { version = "1.0", features = ["derive"] }
-waken-chem = { path = "../solvers/chem" }
 
 [patch.crates-io]
 libloading = { path = "vendor/libloading" }

@@ -307,12 +307,12 @@ export const DebuggerWorkspace: React.FC = () => {
                   </tr>
                   <tr>
                     <td className="px-gutter-md py-gutter-xs text-on-surface">
-                      waken-chem (Optional feature = "chem")
+                      waken-chem (Active · Aqueous &amp; Gas Equilibrium)
                     </td>
                     <td className="px-gutter-md py-gutter-xs text-success">Verified</td>
                     <td className="px-gutter-md py-gutter-xs text-primary">Serialized Mutex</td>
                     <td className="px-gutter-md py-gutter-xs text-on-surface-variant">
-                      Ambient salt {settings.ambientSaltMolKg.toFixed(2)} mol/kg
+                      2-phase H2O-CO2-Acid pH + adiabatic HP combustion · Ambient salt {settings.ambientSaltMolKg.toFixed(2)} mol/kg
                     </td>
                   </tr>
                 </tbody>

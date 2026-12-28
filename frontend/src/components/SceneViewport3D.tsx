@@ -56,23 +56,23 @@ type GraphUniforms = {
   uFresnel: { value: number };
   uFresnelOn: { value: number };
   uFresnelPow: { value: number };
+  uMicroDetail: { value: number };
 };
 
 /**
  * Shader-graph rendering in the WebGL viewport: injects GLSL compiled
  * from the graph's live node set into a MeshStandardMaterial
- * (moss colonisation by world-normal Y, fresnel grazing rim).
- * Uniforms are mutated live from the Shaders workspace (nodes +
- * params); the WGSL export in that workspace is the same graph
- * serialized for wgpu targets. Returns the shared uniforms object.
+ * (moss colonisation by world-normal Y, fresnel grazing rim, subtle
+ * meter-scale terrain micro-detail).
  */
 function installGraphShader(mat: THREE.MeshStandardMaterial): GraphUniforms {
   const uniforms: GraphUniforms = {
     uMossBlend: { value: 0.22 },
-    uMossOn: { value: 1 },
+    uMossOn: { value: 0 },
     uFresnel: { value: 0.45 },
-    uFresnelOn: { value: 1 },
+    uFresnelOn: { value: 0 },
     uFresnelPow: { value: 2.5 },
+    uMicroDetail: { value: 0 },
   };
   (mat as unknown as { userData: { niuGraph?: GraphUniforms } }).userData.niuGraph = uniforms;
   mat.onBeforeCompile = (shader) => {
@@ -92,6 +92,7 @@ function installGraphShader(mat: THREE.MeshStandardMaterial): GraphUniforms {
       'varying vec3 vNiuWN;\nvarying vec3 vNiuWP;\n' +
       'uniform float uMossBlend;\nuniform float uMossOn;\n' +
       'uniform float uFresnel;\nuniform float uFresnelOn;\nuniform float uFresnelPow;\n' +
+      'uniform float uMicroDetail;\n' +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         [
@@ -101,6 +102,8 @@ function installGraphShader(mat: THREE.MeshStandardMaterial): GraphUniforms {
           '  float upv = clamp(wn.y, 0.0, 1.0);',
           '  float mossMask = smoothstep(0.55, 0.95, upv) * uMossBlend * uMossOn;',
           '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.32, 0.10), clamp(mossMask, 0.0, 1.0));',
+          '  float micro = 1.0 + uMicroDetail * (0.055 * sin(vNiuWP.x * 0.65) * cos(vNiuWP.z * 0.65) + 0.03 * sin(vNiuWP.x * 2.1 + vNiuWP.z * 1.6));',
+          '  diffuseColor.rgb *= micro;',
           '  vec3 viewDirW = normalize(cameraPosition - vNiuWP);',
           '  float fr = pow(clamp(1.0 - abs(dot(wn, viewDirW)), 0.0, 1.0), uFresnelPow);',
           '  diffuseColor.rgb += fr * uFresnel * vec3(0.35, 0.55, 0.75) * uFresnelOn;',
@@ -109,7 +112,7 @@ function installGraphShader(mat: THREE.MeshStandardMaterial): GraphUniforms {
       );
     }
   };
-  mat.customProgramCacheKey = () => 'niu-shader-graph-v1';
+  mat.customProgramCacheKey = () => 'niu-shader-graph-v2';
   return uniforms;
 }
 
@@ -178,6 +181,192 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
   } = useNiuEngine();
 
   const [autoSun, setAutoSun] = useState(true);
+  const [webgpuSupported, setWebgpuSupported] = useState(false);
+  const [rendererBackend, setRendererBackend] = useState<'webgl' | 'webgpu'>('webgl');
+  const [rendererNote, setRendererNote] = useState<string | null>(null);
+  const rendererBackendRef = useRef<'webgl' | 'webgpu'>('webgl');
+  const wgpuRendererRef = useRef<{
+    render: (s: THREE.Scene, c: THREE.Camera) => void;
+    setSize: (w: number, h: number) => void;
+    dispose: () => void;
+    domElement: HTMLCanvasElement;
+  } | null>(null);
+  const wgpuSceneRef = useRef<{
+    scene: THREE.Scene;
+    pairs: Array<{ src: THREE.Mesh; dst: THREE.Mesh }>;
+    dirLight: THREE.DirectionalLight;
+    hemiLight: THREE.HemisphereLight;
+    ambientLight: THREE.AmbientLight;
+    dispose: () => void;
+  } | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const nav = navigator as unknown as { gpu?: { requestAdapter?: () => Promise<unknown> } };
+    if (nav.gpu && typeof nav.gpu.requestAdapter === 'function') {
+      nav.gpu.requestAdapter().then((adapter) => {
+        if (alive) setWebgpuSupported(Boolean(adapter));
+      }).catch(() => {
+        if (alive) setWebgpuSupported(false);
+      });
+    }
+    return () => { alive = false; };
+  }, []);
+
+  const buildIsolatedWebGpuScene = (ctx: NonNullable<typeof threeRef.current>) => {
+    const isoScene = new THREE.Scene();
+    isoScene.background = ctx.scene.background instanceof THREE.Color ? ctx.scene.background.clone() : new THREE.Color('#6b95be');
+    const hemiLight = new THREE.HemisphereLight(ctx.hemiLight.color.clone(), ctx.hemiLight.groundColor.clone(), ctx.hemiLight.intensity);
+    const ambientLight = new THREE.AmbientLight(ctx.ambientLight.color.clone(), ctx.ambientLight.intensity);
+    const dirLight = new THREE.DirectionalLight(ctx.dirLight.color.clone(), ctx.dirLight.intensity * 1.45);
+    dirLight.position.copy(ctx.dirLight.position);
+    dirLight.target.position.copy(ctx.dirLight.target.position);
+    isoScene.add(hemiLight, ambientLight, dirLight, dirLight.target);
+
+    const gizmoHelper = ctx.transform.getHelper();
+    const isGizmoDescendant = (obj: THREE.Object3D): boolean => {
+      let cur: THREE.Object3D | null = obj;
+      while (cur) {
+        if (cur === gizmoHelper || cur === ctx.brushRing || cur === ctx.activeChunkBox) return true;
+        cur = cur.parent;
+      }
+      return false;
+    };
+
+    const pairs: Array<{ src: THREE.Mesh; dst: THREE.Mesh }> = [];
+    const geosToDispose: THREE.BufferGeometry[] = [];
+    const matsToDispose: THREE.Material[] = [];
+
+    ctx.scene.updateMatrixWorld(true);
+    ctx.scene.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (!m.isMesh || (m as unknown as THREE.InstancedMesh).isInstancedMesh) return;
+      if (isGizmoDescendant(m)) return;
+      const srcGeo = m.geometry;
+      if (!srcGeo || !srcGeo.attributes.position) return;
+
+      // Deep-clone only float attributes (position, normal, color, uv) and index;
+      // NEVER copy integer skinIndex/skinWeight attributes or share BufferAttributes with WebGL!
+      const g = new THREE.BufferGeometry();
+      for (const attrName of ['position', 'normal', 'color', 'uv'] as const) {
+        const attr = srcGeo.attributes[attrName] as THREE.BufferAttribute | undefined;
+        if (attr && attr.array) {
+          g.setAttribute(attrName, new THREE.BufferAttribute(new Float32Array(attr.array as ArrayLike<number>), attr.itemSize));
+        }
+      }
+      const srcIdx = srcGeo.getIndex();
+      if (srcIdx && srcIdx.array) {
+        const idxCopy = srcIdx.array instanceof Uint32Array
+          ? new Uint32Array(srcIdx.array)
+          : new Uint16Array(srcIdx.array as Uint16Array);
+        g.setIndex(new THREE.BufferAttribute(idxCopy, 1));
+      }
+      if (!g.attributes.normal) g.computeVertexNormals();
+      geosToDispose.push(g);
+
+      const srcMatRaw = Array.isArray(m.material) ? m.material[0] : m.material;
+      const sm = srcMatRaw as THREE.MeshStandardMaterial | undefined;
+      const cleanMat = new THREE.MeshStandardMaterial({
+        color: sm && sm.color ? sm.color.clone() : new THREE.Color('#999999'),
+        vertexColors: Boolean(g.attributes.color && sm?.vertexColors),
+        roughness: typeof sm?.roughness === 'number' ? sm.roughness : 0.85,
+        metalness: typeof sm?.metalness === 'number' ? sm.metalness : 0.05,
+        transparent: Boolean(sm?.transparent),
+        opacity: typeof sm?.opacity === 'number' ? sm.opacity : 1.0,
+        side: sm?.side ?? THREE.FrontSide,
+      });
+      matsToDispose.push(cleanMat);
+
+      const dst = new THREE.Mesh(g, cleanMat);
+      dst.matrixAutoUpdate = false;
+      dst.matrix.copy(m.matrixWorld);
+      dst.matrixWorld.copy(m.matrixWorld);
+      dst.visible = m.visible;
+      isoScene.add(dst);
+      pairs.push({ src: m, dst });
+    });
+
+    return {
+      scene: isoScene,
+      pairs,
+      dirLight,
+      hemiLight,
+      ambientLight,
+      dispose: () => {
+        geosToDispose.forEach((g) => g.dispose());
+        matsToDispose.forEach((mt) => mt.dispose());
+      },
+    };
+  };
+
+  const disableWebGpuOverlay = () => {
+    if (wgpuSceneRef.current) {
+      try { wgpuSceneRef.current.dispose(); } catch { /* ignore */ }
+      wgpuSceneRef.current = null;
+    }
+    const wgpu = wgpuRendererRef.current;
+    if (wgpu) {
+      try {
+        if (wgpu.domElement.parentNode) wgpu.domElement.parentNode.removeChild(wgpu.domElement);
+        wgpu.dispose();
+      } catch { /* ignore disposal errors */ }
+      wgpuRendererRef.current = null;
+    }
+    if (threeRef.current) {
+      threeRef.current.scene.environment = threeRef.current.envTexture;
+    }
+    rendererBackendRef.current = 'webgl';
+    setRendererBackend('webgl');
+  };
+
+  const toggleRendererBackend = async () => {
+    if (rendererBackendRef.current === 'webgpu') {
+      disableWebGpuOverlay();
+      setRendererNote(null);
+      return;
+    }
+    const container = mountRef.current;
+    const ctx = threeRef.current;
+    if (!container || !ctx) return;
+    try {
+      const mod = await import('three/webgpu');
+      const WebGPURendererCtor = (mod as unknown as {
+        WebGPURenderer: new (opts: { antialias?: boolean }) => {
+          init: () => Promise<void>;
+          setPixelRatio: (r: number) => void;
+          setSize: (w: number, h: number) => void;
+          render: (s: THREE.Scene, c: THREE.Camera) => void;
+          dispose: () => void;
+          outputColorSpace: THREE.ColorSpace;
+          toneMapping: THREE.ToneMapping;
+          toneMappingExposure: number;
+          domElement: HTMLCanvasElement;
+        };
+      }).WebGPURenderer;
+      const wgpu = new WebGPURendererCtor({ antialias: true });
+      await wgpu.init();
+      wgpu.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      wgpu.setSize(container.clientWidth || 800, container.clientHeight || 500);
+      wgpu.outputColorSpace = THREE.SRGBColorSpace;
+      wgpu.toneMapping = THREE.ACESFilmicToneMapping;
+      wgpu.toneMappingExposure = 0.88;
+      wgpu.domElement.style.position = 'absolute';
+      wgpu.domElement.style.inset = '0';
+      wgpu.domElement.style.width = '100%';
+      wgpu.domElement.style.height = '100%';
+      wgpu.domElement.style.pointerEvents = 'none';
+      wgpu.domElement.style.zIndex = '1';
+      container.appendChild(wgpu.domElement);
+      wgpuSceneRef.current = buildIsolatedWebGpuScene(ctx);
+      wgpuRendererRef.current = wgpu;
+      rendererBackendRef.current = 'webgpu';
+      setRendererBackend('webgpu');
+      setRendererNote('WebGPU active');
+    } catch (err) {
+      disableWebGpuOverlay();
+      setRendererNote(`WebGPU fallback: ${err instanceof Error ? err.message : 'unavailable'}`);
+    }
+  };
   const formatClock = (hod: number) => {
     const h = Math.floor(((hod % 24) + 24) % 24);
     const m = Math.floor((((hod % 24) + 24) % 24 - h) * 60);
@@ -500,7 +689,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         renderer.setSize(width, height);
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 0.92;
+        renderer.toneMappingExposure = 0.88;
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFShadowMap;
         renderer.domElement.style.display = 'block';
@@ -597,11 +786,13 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     // Terrain mesh
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.9,
+      roughness: 0.92,
       metalness: 0.02,
+      envMapIntensity: 0.14,
       side: THREE.DoubleSide,
     });
-    installGraphShader(terrainMat);
+    const terrainGraph = installGraphShader(terrainMat);
+    terrainGraph.uMicroDetail.value = 1;
     const terrainMesh = new THREE.Mesh(new THREE.BufferGeometry(), terrainMat);
     terrainMesh.receiveShadow = true;
     terrainMesh.castShadow = false;
@@ -610,13 +801,16 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     terrainMesh.name = 'niu_terrain_mesh';
     scene.add(terrainMesh);
 
-    // Water mesh
+    // Water mesh (polygonOffset eliminates depth-buffer Z-fighting at 15 km scale)
     const waterMat = new THREE.MeshStandardMaterial({
-      color: '#205579',
+      color: '#1B6291',
       roughness: 0.14,
-      metalness: 0.28,
+      metalness: 0.22,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.86,
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 2,
     });
     const waterGraph = installGraphShader(waterMat);
     waterGraph.uMossOn.value = 0; // water gets fresnel only
@@ -932,6 +1126,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
       renderer.setSize(w, h);
       composer.setSize(w, h);
+      wgpuRendererRef.current?.setSize(w, h);
     });
     ro.observe(container);
 
@@ -1164,7 +1359,41 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       if (bloomPassRef.current) {
         bloomPassRef.current.enabled = Boolean(postBloomRef.current);
       }
-      if (postBloomRef.current && ctx.activeCam === ctx.perspCam) {
+      if (rendererBackendRef.current === 'webgpu' && wgpuRendererRef.current && wgpuSceneRef.current) {
+        try {
+          const wScene = wgpuSceneRef.current;
+          ctx.scene.updateMatrixWorld(true);
+          if (ctx.scene.background instanceof THREE.Color) {
+            wScene.scene.background = ctx.scene.background;
+          }
+          wScene.dirLight.position.copy(ctx.dirLight.position);
+          wScene.dirLight.target.position.copy(ctx.dirLight.target.position);
+          wScene.dirLight.target.updateMatrixWorld();
+          wScene.dirLight.color.copy(ctx.dirLight.color);
+          // Compensate for absence of WebGL PMREM IBL in isolated WebGPU scene
+          wScene.dirLight.intensity = ctx.dirLight.intensity * 1.45;
+          wScene.hemiLight.intensity = ctx.hemiLight.intensity * 2.1;
+          wScene.ambientLight.intensity = ctx.ambientLight.intensity * 3.0;
+          for (const pair of wScene.pairs) {
+            let v = true;
+            let p: THREE.Object3D | null = pair.src;
+            while (p) {
+              if (!p.visible) { v = false; break; }
+              p = p.parent;
+            }
+            pair.dst.visible = v;
+            if (v) {
+              pair.dst.matrix.copy(pair.src.matrixWorld);
+              pair.dst.matrixWorld.copy(pair.src.matrixWorld);
+            }
+          }
+          wgpuRendererRef.current.render(wScene.scene, ctx.activeCam);
+        } catch (err) {
+          disableWebGpuOverlay();
+          setRendererNote(`WebGPU fallback: ${err instanceof Error ? err.message : 'render error'}`);
+          ctx.renderer.render(ctx.scene, ctx.activeCam);
+        }
+      } else if (postBloomRef.current && ctx.activeCam === ctx.perspCam) {
         ctx.composer.render();
       } else {
         ctx.renderer.render(ctx.scene, ctx.activeCam);
@@ -1196,6 +1425,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       envRT.dispose();
       controls.dispose();
       transform.dispose();
+      disableWebGpuOverlay();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
@@ -1219,7 +1449,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     const centerX = t.originX * csM + worldW / 2;
     const centerZ = t.originZ * csM + worldD / 2;
     const camFar = Math.max(600, Math.max(worldW, worldD) * 3.0);
-    const camNear = csM > 1 ? 1.0 : 0.1;
+    const camNear = csM > 1 ? 2.0 : 0.1;
     if (ctx.perspCam.far < camFar || ctx.perspCam.near !== camNear) {
       ctx.perspCam.near = camNear;
       ctx.perspCam.far = camFar;
@@ -1303,10 +1533,31 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             const pol = t.pollution[idx] ?? 0;
             tmpCol.setRGB(0.22 + pol * 0.75, 0.42 * (1 - pol * 0.7), 0.26 + pol * 0.55);
           } else {
-            const matName = t.materials[idx] || 'Sand';
-            tmpCol.set(getMaterialColorHex(matName, materialSpecs));
-            if (h < t.waterLevel + 0.22) {
-              tmpCol.multiplyScalar(0.72); // wet shoreline darkening
+            const matName = t.materials[idx] || 'Dirt';
+            const matLower = matName.toLowerCase();
+            if (h < t.waterLevel) {
+              tmpCol.set('#163F5C'); // deep riverbed / harbor bay
+            } else if (h < t.waterLevel + 0.9) {
+              tmpCol.set('#8A7754'); // wet shoreline bank
+            } else if (matLower.includes('path')) {
+              tmpCol.set('#5E5040'); // warm packed earth / cobblestone village road
+            } else if (matLower.includes('stone') || h > 19.5) {
+              tmpCol.set(h > 28 ? '#6E7580' : '#565D68'); // slate hills / alpine ridges
+            } else if (matLower.includes('sand')) {
+              tmpCol.set('#A89164'); // dry riverbank sand
+            } else if (matLower.includes('clay')) {
+              tmpCol.set('#6E4F3A'); // terracotta loam
+            } else if (matLower.includes('dirt')) {
+              // Rich natural meadow grass in valley transitioning to upland heather
+              const m = t.moisture[idx] ?? 0;
+              const elevMix = Math.min(1, Math.max(0, (h - 14.5) / 5.0));
+              const meadow = new THREE.Color(m > 0.25 ? '#2F5E28' : '#37692E');
+              const upland = new THREE.Color('#4E5E35');
+              tmpCol.copy(meadow).lerp(upland, elevMix);
+              const jitter = Math.sin(gx * 0.37 + gz * 0.23) * 0.026;
+              tmpCol.offsetHSL(0, 0, jitter);
+            } else {
+              tmpCol.set(getMaterialColorHex(matName, materialSpecs));
             }
           }
           colors[idx * 3] = tmpCol.r;
@@ -1336,8 +1587,10 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         const ids = shaderGraph.graphNodes ?? [];
         tg.uMossOn.value = shaderGraph.liveSyncToScene && ids.includes('moss') ? 1 : 0;
         tg.uMossBlend.value = shaderGraph.mossBlend;
-        tg.uFresnelOn.value = shaderGraph.liveSyncToScene && ids.includes('fresnel') ? 1 : 0;
+        // Soil/grass never emits additive blue fresnel rim glow
+        tg.uFresnelOn.value = 0;
         tg.uFresnel.value = shaderGraph.fresnel;
+        tg.uMicroDetail.value = 1;
       }
       if (shaderGraph.liveSyncToScene) {
         // Moss/patina tint from graph mossBlend (multiplies vertex colors).
@@ -1358,9 +1611,9 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       wMat.color.set(shaderGraph.activePreset === 'copper' ? '#2c6e73' : '#205579');
     } else {
       wMat.roughness = 0.14;
-      wMat.metalness = 0.28;
-      wMat.opacity = 0.78;
-      wMat.color.set('#205579');
+      wMat.metalness = 0.22;
+      wMat.opacity = 0.86;
+      wMat.color.set('#1B6291');
     }
     const wg = graphUniformsOf(wMat);
     if (wg) {
@@ -1631,8 +1884,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       ? new THREE.FogExp2(fogColor, isLargeWorld ? 0.000045 : (realistic ? 0.008 : 0.012))
       : null;
     ctx.dirLight.color.set(isNight ? '#9db8e0' : isTwilight ? '#e8b082' : '#fff1d9');
-    ctx.hemiLight.intensity = isNight ? 0.35 : realistic ? 0.95 : 0.55;
-    ctx.dirLight.intensity = isNight ? 0.55 : isTwilight ? 1.8 : realistic ? 2.6 : 2.0;
+    ctx.hemiLight.intensity = isNight ? 0.35 : realistic ? 0.62 : 0.55;
+    ctx.dirLight.intensity = isNight ? 0.55 : isTwilight ? 1.55 : realistic ? 1.85 : 1.75;
 
     ctx.transform.setTranslationSnap(settings.snapEnabled ? settings.snapStepM : null);
     ctx.transform.setRotationSnap(
@@ -2095,6 +2348,27 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           <div className="flex min-w-0 flex-wrap items-center gap-gutter-2xs">
             <button
               type="button"
+              onClick={() => void toggleRendererBackend()}
+              disabled={!webgpuSupported && rendererBackend !== 'webgpu'}
+              title={
+                rendererNote ??
+                (webgpuSupported
+                  ? 'Switch between Three.js WebGLRenderer and WebGPURenderer'
+                  : 'No WebGPU adapter exposed on this device — running WebGLRenderer')
+              }
+              className={`shrink-0 whitespace-nowrap rounded-xs border px-gutter-xs py-gutter-2xs font-label text-label-sm ${
+                rendererBackend === 'webgpu'
+                  ? 'border-primary/60 bg-surface-container-highest text-primary'
+                  : webgpuSupported
+                    ? 'border-outline-variant bg-surface-container text-on-surface-variant hover:border-primary hover:text-primary'
+                    : 'cursor-not-allowed border-outline-variant bg-surface-container text-on-surface-variant/60'
+              }`}
+            >
+              Renderer: {rendererBackend === 'webgpu' ? 'WebGPU' : 'WebGL'}
+            </button>
+
+            <button
+              type="button"
               onClick={() => {
                 toggleDisplayFlag('realisticPbr');
                 setViewMode(displayFlags.realisticPbr ? 'lit' : 'realistic');
@@ -2351,7 +2625,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
         {/* Bottom-Left HUD */}
         <div className="pointer-events-none absolute bottom-2 left-2 z-20 flex items-center gap-gutter-sm rounded-xs border border-outline-variant bg-surface-dim/85 px-gutter-sm py-gutter-2xs font-mono text-mono-sm">
-          <span className="tabular-nums text-on-surface">{fpsEstimate} FPS · WebGL</span>
+          <span className="tabular-nums text-on-surface">{fpsEstimate} FPS · {rendererBackend === 'webgpu' ? 'WebGPU' : 'WebGL'}</span>
           <span className="text-outline-variant">·</span>
           <span className="text-primary">Tool: {activeTool}</span>
           {selectedEntity && (

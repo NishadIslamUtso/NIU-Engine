@@ -514,6 +514,7 @@ struct PluginRegistry {
 }
 
 #[derive(serde::Deserialize, Clone)]
+#[allow(dead_code)]
 struct RegistryPluginEntry {
     name: String,
     version: String,
