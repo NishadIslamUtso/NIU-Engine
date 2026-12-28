@@ -163,11 +163,13 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     paintOrSculptTerrainAt,
     endTerrainStroke,
     expandTerrain,
+    resizeTerrainMeters,
     setActiveChunk,
     settings,
     updateSettings,
     displayFlags,
     toggleDisplayFlag,
+    setActiveWorkspace,
     simState,
     simTick,
     worldTime,
@@ -182,6 +184,29 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
   const [autoSun, setAutoSun] = useState(true);
   const [webgpuSupported, setWebgpuSupported] = useState(false);
+  const userElevatedIdsRef = useRef<Set<string>>(new Set());
+  const mixersRef = useRef<
+    Map<
+      string,
+      {
+        mixer: THREE.AnimationMixer;
+        walkAction: THREE.AnimationAction | null;
+        idleAction: THREE.AnimationAction | null;
+        mode: 'walk' | 'idle';
+      }
+    >
+  >(new Map());
+  const keysDownRef = useRef<Set<string>>(new Set());
+  const camAnimRef = useRef<{
+    startPos: THREE.Vector3;
+    endPos: THREE.Vector3;
+    startTgt: THREE.Vector3;
+    endTgt: THREE.Vector3;
+    startMs: number;
+    durMs: number;
+  } | null>(null);
+  const terrainTexLoaderRef = useRef<THREE.TextureLoader | null>(null);
+  const terrainPbrRef = useRef<Record<string, { map: THREE.Texture; nor: THREE.Texture }> | null>(null);
   const [rendererBackend, setRendererBackend] = useState<'webgl' | 'webgpu'>('webgl');
   const [rendererNote, setRendererNote] = useState<string | null>(null);
   const rendererBackendRef = useRef<'webgl' | 'webgpu'>('webgl');
@@ -391,6 +416,20 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
   const [showViewMenu, setShowViewMenu] = useState(false);
   const [showExpandMenu, setShowExpandMenu] = useState(false);
   const [showSunPopover, setShowSunPopover] = useState(false);
+  const [showCameraPopover, setShowCameraPopover] = useState(false);
+  const closeAllPopovers = () => {
+    setShowViewMenu(false);
+    setShowExpandMenu(false);
+    setShowSunPopover(false);
+    setShowCameraPopover(false);
+  };
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeAllPopovers();
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, []);
   const [customTerrainW, setCustomTerrainW] = useState(world.terrain.width);
   const [customTerrainD, setCustomTerrainD] = useState(world.terrain.depth);
   const [camQuat, setCamQuat] = useState<[number, number, number, number]>([0, 0, 0, 1]);
@@ -637,6 +676,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     ambientLight: THREE.AmbientLight;
     terrainMesh: THREE.Mesh;
     waterMesh: THREE.Mesh;
+    terrainScatterGroup: THREE.Group;
+    sunDiscMesh: THREE.Mesh;
     chunkGridGroup: THREE.Group;
     activeChunkBox: THREE.LineSegments;
     brushRing: THREE.Mesh;
@@ -653,6 +694,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
   // or rises far from it re-frames vertically (x/z user pan preserved).
   const framedTerrainYRef = useRef<number | null>(null);
   const framedTerrainSigRef = useRef<string | null>(null);
+  const terrainBuildSigRef = useRef<string>('');
+  const chunkGridSigRef = useRef<string>('');
   // Refs for path tracer useEffect to access main useEffect variables
   const viewportWidthRef = useRef<number>(0);
   const viewportHeightRef = useRef<number>(0);
@@ -685,13 +728,15 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         isSoftwareGl = false;
       }
       if (renderer) {
-        renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.25));
         renderer.setSize(width, height);
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 0.88;
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFShadowMap;
+        renderer.shadowMap.autoUpdate = false;
+        renderer.shadowMap.needsUpdate = true;
         renderer.domElement.style.display = 'block';
         renderer.domElement.style.width = '100%';
         renderer.domElement.style.height = '100%';
@@ -706,6 +751,25 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
     const handleContextLost = (ev: Event) => {
       ev.preventDefault();
+      console.warn('[SceneViewport3D] WebGL context lost — awaiting restore');
+    };
+    const handleContextRestored = () => {
+      console.info('[SceneViewport3D] WebGL context restored — re-uploading resources');
+      terrainBuildSigRef.current = '';
+      chunkGridSigRef.current = '';
+      const ctxNow = threeRef.current;
+      if (ctxNow) {
+        (ctxNow.terrainMesh.material as THREE.Material).needsUpdate = true;
+        (ctxNow.waterMesh.material as THREE.Material).needsUpdate = true;
+        ctxNow.entityMap.forEach((grp) => {
+          grp.traverse((o) => {
+            const m = o as THREE.Mesh;
+            if (!m.isMesh) return;
+            if (Array.isArray(m.material)) m.material.forEach((mat) => { mat.needsUpdate = true; });
+            else if (m.material) m.material.needsUpdate = true;
+          });
+        });
+      }
     };
     if (!renderer) {
       // WebGL failed — show error UI instead of crashing
@@ -719,6 +783,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       return;
     }
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#131922');
@@ -752,10 +817,15 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
     const controls = new OrbitControls(perspCam, renderer.domElement);
     controls.enableDamping = !isSoftwareGl;
-    controls.dampingFactor = 0.07;
+    controls.dampingFactor = 0.08;
+    controls.rotateSpeed = settings.mouseSensitivity ?? 0.45;
+    controls.zoomSpeed = settings.zoomSensitivity ?? 0.65;
+    controls.panSpeed = settings.panSensitivity ?? 0.65;
+    // Free 3-axis panning (X, Y vertical elevation, and Z) like Blender/Godot
+    controls.screenSpacePanning = true;
     controls.target.set(0, 1.0, 0);
     if (lockRotate) controls.enableRotate = false;
-    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.maxPolarAngle = Math.PI * 0.96;
 
     const transform = new TransformControls(perspCam, renderer.domElement);
     transform.setSize(0.85);
@@ -783,16 +853,83 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     dirLight.shadow.bias = -0.0005;
     scene.add(dirLight);
 
-    // Terrain mesh
+    // Terrain mesh — multi-texture 1K Poly Haven PBR splat across Grass, Dirt, Mud, Rock, Sand & Cobble
+    const tLoader = new THREE.TextureLoader();
+    terrainTexLoaderRef.current = tLoader;
+    const loadRepTex = (url: string, isColor: boolean) => {
+      const tx = tLoader.load(url);
+      tx.wrapS = THREE.RepeatWrapping;
+      tx.wrapT = THREE.RepeatWrapping;
+      if (isColor) tx.colorSpace = THREE.SRGBColorSpace;
+      tx.anisotropy = 4;
+      return tx;
+    };
+    const pbrSets = {
+      grass: { map: loadRepTex('./assets/textures/grass_diff.jpg', true), nor: loadRepTex('./assets/textures/grass_nor.jpg', false) },
+      dirt: { map: loadRepTex('./assets/textures/dirt_diff.jpg', true), nor: loadRepTex('./assets/textures/dirt_nor.jpg', false) },
+      mud: { map: loadRepTex('./assets/textures/mud_diff.jpg', true), nor: loadRepTex('./assets/textures/mud_nor.jpg', false) },
+      rock: { map: loadRepTex('./assets/textures/rock_diff.jpg', true), nor: loadRepTex('./assets/textures/rock_nor.jpg', false) },
+      sand: { map: loadRepTex('./assets/textures/sand_diff.jpg', true), nor: loadRepTex('./assets/textures/sand_nor.jpg', false) },
+      cobble: { map: loadRepTex('./assets/textures/cobble_diff.jpg', true), nor: loadRepTex('./assets/textures/cobble_nor.jpg', false) },
+    };
+    terrainPbrRef.current = pbrSets;
+
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
+      map: pbrSets.grass.map,
       roughness: 0.92,
       metalness: 0.02,
-      envMapIntensity: 0.14,
+      envMapIntensity: 0.16,
       side: THREE.DoubleSide,
     });
     const terrainGraph = installGraphShader(terrainMat);
     terrainGraph.uMicroDetail.value = 1;
+    // Inject real 6-element world-space PBR splat blending (anti-tiled dual-scale UVs)
+    const baseTerrainCompile = terrainMat.onBeforeCompile;
+    terrainMat.onBeforeCompile = (shader, r) => {
+      baseTerrainCompile(shader, r);
+      shader.uniforms.uTexGrass = { value: pbrSets.grass.map };
+      shader.uniforms.uTexDirt = { value: pbrSets.dirt.map };
+      shader.uniforms.uTexMud = { value: pbrSets.mud.map };
+      shader.uniforms.uTexRock = { value: pbrSets.rock.map };
+      shader.uniforms.uTexSand = { value: pbrSets.sand.map };
+      shader.uniforms.uTexCobble = { value: pbrSets.cobble.map };
+      shader.uniforms.uSplatOn = { value: 1 };
+      shader.vertexShader =
+        'attribute vec4 aSplatA;\nattribute vec2 aSplatB;\nvarying vec4 vSplatA;\nvarying vec2 vSplatB;\n' +
+        shader.vertexShader.replace(
+          '#include <worldpos_vertex>',
+          '#include <worldpos_vertex>\nvSplatA = aSplatA;\nvSplatB = aSplatB;'
+        );
+      shader.fragmentShader =
+        'uniform sampler2D uTexGrass;\nuniform sampler2D uTexDirt;\nuniform sampler2D uTexMud;\n' +
+        'uniform sampler2D uTexRock;\nuniform sampler2D uTexSand;\nuniform sampler2D uTexCobble;\n' +
+        'uniform float uSplatOn;\nvarying vec4 vSplatA;\nvarying vec2 vSplatB;\n' +
+        shader.fragmentShader.replace(
+          '#include <map_fragment>',
+          [
+            '#ifdef USE_MAP',
+            '  if (uSplatOn > 0.5) {',
+            '    vec2 uvFine = vNiuWP.xz * 0.14;',
+            '    vec2 uvMacro = vNiuWP.xz * 0.031 + vec2(0.37, 0.71);',
+            '    vec3 cG = mix(texture2D(uTexGrass, uvFine).rgb, texture2D(uTexGrass, uvMacro).rgb, 0.35);',
+            '    vec3 cD = mix(texture2D(uTexDirt, uvFine).rgb, texture2D(uTexDirt, uvMacro).rgb, 0.35);',
+            '    vec3 cM = mix(texture2D(uTexMud, uvFine).rgb, texture2D(uTexMud, uvMacro).rgb, 0.30);',
+            '    vec3 cR = mix(texture2D(uTexRock, uvFine * 0.85).rgb, texture2D(uTexRock, uvMacro).rgb, 0.40);',
+            '    vec3 cS = mix(texture2D(uTexSand, uvFine * 1.1).rgb, texture2D(uTexSand, uvMacro).rgb, 0.35);',
+            '    vec3 cC = texture2D(uTexCobble, vNiuWP.xz * 0.28).rgb;',
+            '    float wSum = max(0.0001, vSplatA.x + vSplatA.y + vSplatA.z + vSplatA.w + vSplatB.x + vSplatB.y);',
+            '    vec3 splat = (cG * vSplatA.x + cD * vSplatA.y + cM * vSplatA.z + cR * vSplatA.w + cS * vSplatB.x + cC * vSplatB.y) / wSum;',
+            '    diffuseColor.rgb *= mix(vec3(1.0), splat * 1.38, 0.86);',
+            '  } else {',
+            '    vec4 sampledDiffuseColor = texture2D( map, vMapUv );',
+            '    diffuseColor *= sampledDiffuseColor;',
+            '  }',
+            '#endif',
+          ].join('\n')
+        );
+    };
+    terrainMat.customProgramCacheKey = () => 'niu-terrain-splat-v6';
     const terrainMesh = new THREE.Mesh(new THREE.BufferGeometry(), terrainMat);
     terrainMesh.receiveShadow = true;
     terrainMesh.castShadow = false;
@@ -800,6 +937,19 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     terrainMesh.frustumCulled = false;
     terrainMesh.name = 'niu_terrain_mesh';
     scene.add(terrainMesh);
+
+    // GPU-instanced grass tufts, wheat crop rows, rocks & riverbank reeds
+    const terrainScatterGroup = new THREE.Group();
+    terrainScatterGroup.name = 'niu_terrain_scatter';
+    scene.add(terrainScatterGroup);
+
+    // Visible glowing solar sphere moving along the real 30-min day/night arc
+    const sunDiscMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(22, 16, 12),
+      new THREE.MeshBasicMaterial({ color: '#FFF2C6', fog: false })
+    );
+    sunDiscMesh.name = 'niu_sun_disc';
+    scene.add(sunDiscMesh);
 
     // Water mesh (polygonOffset eliminates depth-buffer Z-fighting at 15 km scale)
     const waterMat = new THREE.MeshStandardMaterial({
@@ -902,6 +1052,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       ambientLight,
       terrainMesh,
       waterMesh,
+      terrainScatterGroup,
+      sunDiscMesh,
       chunkGridGroup,
       activeChunkBox,
       brushRing,
@@ -930,6 +1082,14 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             Number(transform.object.position.y.toFixed(2)),
             Number(transform.object.position.z.toFixed(2)),
           ];
+          const gY = stateRef.current.world.terrain.hasTerrain
+            ? sampleTerrainHeight(stateRef.current.world.terrain, pos[0], pos[2])
+            : 0;
+          if (Math.abs(pos[1] - gY) > 0.08) {
+            userElevatedIdsRef.current.add(eid);
+          } else {
+            userElevatedIdsRef.current.delete(eid);
+          }
           const rot: [number, number, number] = [
             Number(THREE.MathUtils.radToDeg(transform.object.rotation.x).toFixed(1)),
             Number(THREE.MathUtils.radToDeg(transform.object.rotation.y).toFixed(1)),
@@ -1104,9 +1264,19 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       }
     };
 
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const tag = (ev.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      keysDownRef.current.add(ev.key.toLowerCase());
+    };
+    const onKeyUp = (ev: KeyboardEvent) => {
+      keysDownRef.current.delete(ev.key.toLowerCase());
+    };
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
 
     // ResizeObserver
     const ro = new ResizeObserver((entries) => {
@@ -1133,16 +1303,61 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     // Render loop
     let rafId = 0;
     let lastQuatTick = 0;
+    let lastShadowTick = 0;
     const trackPrev = new Map<string, number>();
     // Baseline bone lengths captured on first swing frame; editable
     // lengths in Animate scale limbs relative to these.
     const boneBaseline = new Map<string, number>();
     const tmpQuat = new THREE.Quaternion();
+    const cullFrustum = new THREE.Frustum();
+    const cullProjMat = new THREE.Matrix4();
+    const cullSphere = new THREE.Sphere();
+
+    (window as unknown as { __niuRenderStats?: () => unknown }).__niuRenderStats = () => ({
+      calls: renderer!.info.render.calls,
+      triangles: renderer!.info.render.triangles,
+      totalGroups: entityMap.size,
+      visibleGroups: Array.from(entityMap.values()).filter((g) => g.visible).length,
+    });
 
     const animate = (timeMs: number) => {
       rafId = requestAnimationFrame(animate);
       const ctx = threeRef.current;
       if (!ctx) return;
+
+      // Smooth Blender/Godot compass snap animation
+      const anim = camAnimRef.current;
+      if (anim) {
+        const u = Math.min(1, (timeMs - anim.startMs) / Math.max(1, anim.durMs));
+        const ease = 1 - Math.pow(1 - u, 3);
+        ctx.activeCam.position.lerpVectors(anim.startPos, anim.endPos, ease);
+        ctx.controls.target.lerpVectors(anim.startTgt, anim.endTgt, ease);
+        if (u >= 1) camAnimRef.current = null;
+      }
+
+      // WASD + QE 3-axis fly/pan camera movement (X, Y elevation, Z)
+      const kd = keysDownRef.current;
+      if (kd.size > 0 && !ctx.isDraggingGizmo && !ctx.isSculpting) {
+        const distScale = Math.max(12, ctx.activeCam.position.distanceTo(ctx.controls.target));
+        const flyMul = stateRef.current.settings.flySpeed ?? 0.8;
+        const speed = (kd.has('shift') ? 2.6 : 1.0) * flyMul * distScale * 0.014;
+        const fwd = new THREE.Vector3();
+        ctx.activeCam.getWorldDirection(fwd);
+        fwd.y = 0;
+        if (fwd.lengthSq() > 1e-5) fwd.normalize();
+        const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+        const delta = new THREE.Vector3();
+        if (kd.has('w') || kd.has('arrowup')) delta.addScaledVector(fwd, speed);
+        if (kd.has('s') || kd.has('arrowdown')) delta.addScaledVector(fwd, -speed);
+        if (kd.has('d') || kd.has('arrowright')) delta.addScaledVector(right, speed);
+        if (kd.has('a') || kd.has('arrowleft')) delta.addScaledVector(right, -speed);
+        if (kd.has('e') || kd.has(' ')) delta.y += speed * 0.85;
+        if (kd.has('q') || kd.has('c')) delta.y -= speed * 0.85;
+        if (delta.lengthSq() > 0) {
+          ctx.activeCam.position.add(delta);
+          ctx.controls.target.add(delta);
+        }
+      }
 
       ctx.controls.update();
 
@@ -1172,62 +1387,62 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         attr.needsUpdate = true;
       }
 
-      // Rig preview (Animate workspace authoring): when the rig preview is
-      // playing, drive agent limb pivots with an FK walk swing so authored
-      // clips are visible on scene agents. Core sim transforms still own
-      // entity positions; this only poses limbs presentation-side.
-      for (const ent of stLoop.world.entities) {
-        if (ent.partKind !== 'agent') continue;
-        const grp = ctx.entityMap.get(ent.id);
-        if (!grp) continue;
-        const legL = grp.getObjectByName('leg_l');
-        const legR = grp.getObjectByName('leg_r');
-        const armL = grp.getObjectByName('arm_l');
-        const armR = grp.getObjectByName('arm_r');
-        const torso = grp.getObjectByName('torso');
-        // Per-bone editable lengths (Animate rig): mirrored pairs are
-        // averaged so left/right stay exactly equal.
-        {
-          const bonesNow = stLoop.rigState.bones;
-          if (boneBaseline.size === 0) {
-            for (const b of bonesNow) boneBaseline.set(b.name, b.lengthM);
+      // Rig preview (Animate workspace authoring): only scan entities when
+      // rig playback is active or bone lengths were edited, saving per-frame work.
+      if (stLoop.rigState.playing || boneBaseline.size === 0) {
+        for (const ent of stLoop.world.entities) {
+          if (ent.partKind !== 'agent') continue;
+          const grp = ctx.entityMap.get(ent.id);
+          if (!grp) continue;
+          const legL = grp.getObjectByName('leg_l');
+          const legR = grp.getObjectByName('leg_r');
+          const armL = grp.getObjectByName('arm_l');
+          const armR = grp.getObjectByName('arm_r');
+          const torso = grp.getObjectByName('torso');
+          // Per-bone editable lengths (Animate rig): mirrored pairs are
+          // averaged so left/right stay exactly equal.
+          {
+            const bonesNow = stLoop.rigState.bones;
+            if (boneBaseline.size === 0) {
+              for (const b of bonesNow) boneBaseline.set(b.name, b.lengthM);
+            }
+            const pairScale = (a: string, b: string) => {
+              const cur = bonesNow.find((x) => x.name === a)?.lengthM;
+              const curB = bonesNow.find((x) => x.name === b)?.lengthM;
+              const base = boneBaseline.get(a) ?? 0;
+              const baseB = boneBaseline.get(b) ?? 0;
+              if (!base || !baseB || cur == null || curB == null) return 1;
+              return ((cur + curB) / 2) / ((base + baseB) / 2);
+            };
+            const legScale = pairScale('Thigh_L', 'Thigh_R');
+            const armScale = pairScale('UpperArm_L', 'UpperArm_R');
+            if (legL) legL.scale.y = legScale;
+            if (legR) legR.scale.y = legScale;
+            if (armL) armL.scale.y = armScale;
+            if (armR) armR.scale.y = armScale;
           }
-          const pairScale = (a: string, b: string) => {
-            const cur = bonesNow.find((x) => x.name === a)?.lengthM;
-            const curB = bonesNow.find((x) => x.name === b)?.lengthM;
-            const base = boneBaseline.get(a) ?? 0;
-            const baseB = boneBaseline.get(b) ?? 0;
-            if (!base || !baseB || cur == null || curB == null) return 1;
-            return ((cur + curB) / 2) / ((base + baseB) / 2);
-          };
-          const legScale = pairScale('Thigh_L', 'Thigh_R');
-          const armScale = pairScale('UpperArm_L', 'UpperArm_R');
-          if (legL) legL.scale.y = legScale;
-          if (legR) legR.scale.y = legScale;
-          if (armL) armL.scale.y = armScale;
-          if (armR) armR.scale.y = armScale;
-        }
-        if (stLoop.rigState.playing) {
-          // Use wall-clock animation phase so villagers/creatures animate live even outside AnimateWorkspace
-          const phase = timeMs * 0.0045;
-          if (grp.userData?.isGlb) {
-            grp.position.y += Math.abs(Math.sin(phase)) * 0.04;
-            grp.rotation.z = Math.sin(phase) * 0.025;
+          if (stLoop.rigState.playing) {
+            // Use wall-clock animation phase so villagers/creatures animate live even outside AnimateWorkspace
+            const phase = timeMs * 0.0045;
+            if (grp.userData?.isGlb) {
+              grp.position.y += Math.abs(Math.sin(phase)) * 0.04;
+              grp.rotation.z = Math.sin(phase) * 0.025;
+            } else {
+              grp.rotation.z = Math.sin(phase) * 0.04;
+              if (legL) legL.rotation.x = Math.sin(phase) * 0.55;
+              if (legR) legR.rotation.x = Math.sin(phase + Math.PI) * 0.55;
+              if (armL) armL.rotation.x = Math.sin(phase + Math.PI) * 0.45;
+              if (armR) armR.rotation.x = Math.sin(phase) * 0.45;
+              if (torso) torso.position.y = 1.05 + Math.abs(Math.sin(phase)) * 0.03;
+            }
           } else {
-            grp.rotation.z = Math.sin(phase) * 0.04;
-            if (legL) legL.rotation.x = Math.sin(phase) * 0.55;
-            if (legR) legR.rotation.x = Math.sin(phase + Math.PI) * 0.55;
-            if (armL) armL.rotation.x = Math.sin(phase + Math.PI) * 0.45;
-            if (armR) armR.rotation.x = Math.sin(phase) * 0.45;
-            if (torso) torso.position.y = 1.05 + Math.abs(Math.sin(phase)) * 0.03;
+            grp.rotation.z = 0;
+            if (legL) legL.rotation.x = 0;
+            if (legR) legR.rotation.x = 0;
+            if (armL) armL.rotation.x = 0;
+            if (armR) armR.rotation.x = 0;
+            if (torso) torso.position.y = 1.05;
           }
-        } else {
-          grp.rotation.z = 0;
-          if (legL) legL.rotation.x = 0;
-          if (legR) legR.rotation.x = 0;
-          if (armL) armL.rotation.x = 0;
-          if (armR) armR.rotation.x = 0;
-          if (torso) torso.position.y = 1.05;
         }
       }
 
@@ -1322,39 +1537,133 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         lastTickTimeRef.current = now;
       }
 
+      const dtSec = 1 / 60;
+      const camPos = ctx.activeCam.position;
+      ctx.activeCam.updateMatrixWorld();
+      cullProjMat.multiplyMatrices(ctx.activeCam.projectionMatrix, ctx.activeCam.matrixWorldInverse);
+      cullFrustum.setFromProjectionMatrix(cullProjMat);
+      const maxAnimDistSq = 110 * 110;
       ctx.entityMap.forEach((grp, id) => {
         // Never overwrite an entity while the user is actively dragging its gizmo!
-        if (ctx.isDraggingGizmo && id === stLoop.world.selectedId) return;
+        const isGizmoTarget = ctx.isDraggingGizmo && id === stLoop.world.selectedId;
         const prev = prevEntityStateRef.current.get(id);
         const curr = currEntityStateRef.current.get(id);
-        if (prev && curr) {
+        let speedXZ = 0;
+        if (!isGizmoTarget && prev && curr) {
           // Interpolate position
           const ix = prev.pos[0] + (curr.pos[0] - prev.pos[0]) * alpha;
           const iy = prev.pos[1] + (curr.pos[1] - prev.pos[1]) * alpha;
           const iz = prev.pos[2] + (curr.pos[2] - prev.pos[2]) * alpha;
           grp.position.set(ix, iy, iz);
 
-          // Interpolate rotation (slerp for quaternions, lerp for euler)
-          const rx = prev.rot[0] + (curr.rot[0] - prev.rot[0]) * alpha;
-          const ry = prev.rot[1] + (curr.rot[1] - prev.rot[1]) * alpha;
-          const rz = prev.rot[2] + (curr.rot[2] - prev.rot[2]) * alpha;
-          grp.rotation.set(
-            THREE.MathUtils.degToRad(rx),
-            THREE.MathUtils.degToRad(ry),
-            THREE.MathUtils.degToRad(rz)
-          );
+          const dx = curr.pos[0] - prev.pos[0];
+          const dz = curr.pos[2] - prev.pos[2];
+          speedXZ = Math.hypot(dx, dz);
 
-          // Interpolate scale (keep 1:1 SI meter scale for pre-normalized GLBs)
-          if (grp.userData?.isGlb) {
-            grp.scale.set(1, 1, 1);
+          // Face walk direction when moving; otherwise interpolate rotation
+          if (speedXZ > 0.08 && (grp.userData?.hasSkin || grp.userData?.humanBones)) {
+            const targetYaw = Math.atan2(dx, dz);
+            const curYaw = grp.rotation.y;
+            let diff = targetYaw - curYaw;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            grp.rotation.y = curYaw + diff * 0.12;
           } else {
-            const sx = prev.scale[0] + (curr.scale[0] - prev.scale[0]) * alpha;
-            const sy = prev.scale[1] + (curr.scale[1] - prev.scale[1]) * alpha;
-            const sz = prev.scale[2] + (curr.scale[2] - prev.scale[2]) * alpha;
-            grp.scale.set(sx, sy, sz);
+            const rx = prev.rot[0] + (curr.rot[0] - prev.rot[0]) * alpha;
+            const ry = prev.rot[1] + (curr.rot[1] - prev.rot[1]) * alpha;
+            const rz = prev.rot[2] + (curr.rot[2] - prev.rot[2]) * alpha;
+            grp.rotation.set(
+              THREE.MathUtils.degToRad(rx),
+              THREE.MathUtils.degToRad(ry),
+              THREE.MathUtils.degToRad(rz)
+            );
           }
+
+          // Respect real 1:1 SI scale (1,1,1 default for GLBs, or user scale_overrides!)
+          const sx = prev.scale[0] + (curr.scale[0] - prev.scale[0]) * alpha;
+          const sy = prev.scale[1] + (curr.scale[1] - prev.scale[1]) * alpha;
+          const sz = prev.scale[2] + (curr.scale[2] - prev.scale[2]) * alpha;
+          grp.scale.set(Math.max(0.05, sx), Math.max(0.05, sy), Math.max(0.05, sz));
+        }
+
+        // Respect user visibility flag first
+        if (grp.userData.entVisible === false) {
+          grp.visible = false;
+          return;
+        }
+
+        const ddx = grp.position.x - camPos.x;
+        const ddy = grp.position.y - camPos.y;
+        const ddz = grp.position.z - camPos.z;
+        const distSq = ddx * ddx + ddy * ddy + ddz * ddz;
+
+        // Per-frame frustum + distance LOD culling (selected entity always stays visible)
+        if (id === stLoop.world.selectedId) {
+          grp.visible = true;
+        } else {
+          const pk = grp.userData.partKind as string | undefined;
+          const oh = Number(grp.userData.orgHeightM ?? 0);
+          let maxDist = 110;
+          let cullR = 4;
+          if (pk === 'structure') {
+            maxDist = 480;
+            cullR = 20;
+          } else if (pk === 'plant' && oh >= 3.0) {
+            maxDist = 420;
+            cullR = 14;
+          } else if (pk === 'agent' || grp.userData.hasSkin) {
+            maxDist = 115;
+            cullR = 4;
+          }
+          const inView =
+            distSq <= maxDist * maxDist &&
+            cullFrustum.intersectsSphere(cullSphere.set(grp.position, cullR));
+          grp.visible = inView;
+          if (!inView) return;
+        }
+
+        // Skip distant skeletal / mixer updates beyond 110 m from camera for smooth FPS
+        if (distSq > maxAnimDistSq) return;
+
+        // Drive embedded GLB AnimationMixers (animals: Cow, Horse, Dog, Deer, Sheep, Snake, Fish, Rat, Frog)
+        const mxEntry = mixersRef.current.get(id);
+        if (mxEntry) {
+          const wantMode: 'walk' | 'idle' = speedXZ > 0.08 ? 'walk' : 'idle';
+          if (wantMode !== mxEntry.mode) {
+            mxEntry.mode = wantMode;
+            const fromAct = wantMode === 'walk' ? mxEntry.idleAction : mxEntry.walkAction;
+            const toAct = wantMode === 'walk' ? mxEntry.walkAction : mxEntry.idleAction;
+            if (toAct) {
+              toAct.reset().fadeIn(0.25).play();
+              if (fromAct && fromAct !== toAct) fromAct.fadeOut(0.25);
+            }
+          }
+          mxEntry.mixer.update(dtSec);
+        }
+
+        // Drive live procedural skeletal animations on rigged Human NPCs (walk, breathe, look, work)
+        const hb = grp.userData?.humanBones as Record<string, THREE.Bone> | null | undefined;
+        if (hb) {
+          const seedOff = Number(grp.userData?.animPhase ?? 0);
+          const ph = tSec * 5.2 + seedOff;
+          const moving = speedXZ > 0.06 || stLoop.simState === 'running';
+          const walkW = speedXZ > 0.06 ? 1.0 : stLoop.simState === 'running' ? 0.35 : 0.0;
+          if (hb['UpperLeg.L']) hb['UpperLeg.L'].rotation.x = Math.sin(ph) * 0.52 * walkW;
+          if (hb['UpperLeg.R']) hb['UpperLeg.R'].rotation.x = -Math.sin(ph) * 0.52 * walkW;
+          if (hb['LowerLeg.L']) hb['LowerLeg.L'].rotation.x = Math.max(0, -Math.cos(ph)) * 0.65 * walkW;
+          if (hb['LowerLeg.R']) hb['LowerLeg.R'].rotation.x = Math.max(0, Math.cos(ph)) * 0.65 * walkW;
+          if (hb['UpperArm.L']) hb['UpperArm.L'].rotation.x = -Math.sin(ph) * 0.38 * walkW + (moving ? 0 : Math.sin(tSec * 1.4 + seedOff) * 0.05);
+          if (hb['UpperArm.R']) hb['UpperArm.R'].rotation.x = Math.sin(ph) * 0.38 * walkW + (moving ? 0 : Math.sin(tSec * 1.4 + seedOff + 1) * 0.06);
+          if (hb['Torso']) hb['Torso'].rotation.y = Math.sin(ph) * 0.08 * walkW;
+          if (hb['Chest']) hb['Chest'].rotation.x = Math.sin(tSec * 1.9 + seedOff) * 0.03;
+          if (hb['Head']) hb['Head'].rotation.y = Math.sin(tSec * 0.65 + seedOff * 1.7) * 0.22;
         }
       });
+
+      if (ctx.isDraggingGizmo || (stLoop.simState === 'running' && timeMs - lastShadowTick > 500)) {
+        lastShadowTick = timeMs;
+        ctx.renderer.shadowMap.needsUpdate = true;
+      }
 
       if (bloomPassRef.current) {
         bloomPassRef.current.enabled = Boolean(postBloomRef.current);
@@ -1407,10 +1716,14 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       if (renderer) {
         renderer.domElement.removeEventListener('pointerdown', onPointerDown);
         renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+        renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
       }
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
       transform.removeEventListener('dragging-changed', onDraggingChanged);
+      mixersRef.current.clear();
 
       entityMap.forEach((g) => disposeObject3D(g));
       entityMap.clear();
@@ -1426,6 +1739,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       controls.dispose();
       transform.dispose();
       disableWebGpuOverlay();
+      delete (window as unknown as { __niuRenderStats?: unknown }).__niuRenderStats;
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
@@ -1500,28 +1814,116 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       }
     }
 
-    // Position & resize water plane to span full terrain + margin
+    // Position & resize water plane to span full terrain + margin (only when dimensions changed)
     const wSpan = worldW + 24 * csM;
     const dSpan = worldD + 24 * csM;
-    ctx.waterMesh.geometry.dispose();
-    ctx.waterMesh.geometry = new THREE.PlaneGeometry(wSpan, dSpan);
     ctx.waterMesh.position.set(centerX, t.waterLevel, centerZ);
 
-    if (t.hasTerrain && t.width > 1 && t.depth > 1) {
-      const segW = t.width - 1;
-      const segD = t.depth - 1;
+    // Fast deterministic fingerprint: skip rebuilding 40k terrain vertices + 5k scatter instances
+    // when a simulation snapshot arrives with unchanged terrain geometry & materials!
+    let tHash = 2166136261 >>> 0;
+    const hLen = t.heights.length;
+    const stride = hLen > 2500 ? Math.max(1, Math.floor(hLen / 900)) : 1;
+    for (let i = 0; i < hLen; i += stride) {
+      const hv = Math.round((t.heights[i] ?? 0) * 100);
+      tHash = Math.imul(tHash ^ hv, 16777619) >>> 0;
+      const ms = t.materials[i] || '';
+      if (ms.length > 0) tHash = Math.imul(tHash ^ ms.charCodeAt(0) ^ (ms.length << 8), 16777619) >>> 0;
+      if (viewMode === 'moisture') tHash = Math.imul(tHash ^ Math.round((t.moisture[i] ?? 0) * 100), 16777619) >>> 0;
+      else if (viewMode === 'heat') tHash = Math.imul(tHash ^ Math.round((t.heat[i] ?? 0) * 100), 16777619) >>> 0;
+      else if (viewMode === 'pollution') tHash = Math.imul(tHash ^ Math.round((t.pollution[i] ?? 0) * 100), 16777619) >>> 0;
+    }
+    const isWireMode = viewMode === 'wireframe';
+    const nextTerrainSig = `${t.hasTerrain}|${t.width}|${t.depth}|${t.originX}|${t.originZ}|${csM}|${t.waterLevel.toFixed(2)}|${viewMode === 'moisture' || viewMode === 'heat' || viewMode === 'pollution' ? viewMode : 'base'}|${isWireMode ? 'w' : 's'}|${hLen}|${tHash}`;
+    const shouldRebuildTerrain = terrainBuildSigRef.current !== nextTerrainSig;
+    if (shouldRebuildTerrain) {
+      terrainBuildSigRef.current = nextTerrainSig;
+      ctx.waterMesh.geometry.dispose();
+      ctx.waterMesh.geometry = new THREE.PlaneGeometry(wSpan, dSpan);
+      ctx.renderer.shadowMap.needsUpdate = true;
+    }
+
+    if (shouldRebuildTerrain && t.hasTerrain && t.width > 1 && t.depth > 1) {
+      // Subdivide up to 2x for smooth banks, micro-relief & crisp PBR material transitions
+      const subMul = t.width <= 110 && t.depth <= 110 ? 2 : 1;
+      const segW = (t.width - 1) * subMul;
+      const segD = (t.depth - 1) * subMul;
       const geo = new THREE.PlaneGeometry(worldW, worldD, segW, segD);
       geo.rotateX(-Math.PI / 2);
 
       const posAttr = geo.attributes.position as THREE.BufferAttribute;
       const colors = new Float32Array(posAttr.count * 3);
+      const splatA = new Float32Array(posAttr.count * 4); // grass, dirt, mud, rock
+      const splatB = new Float32Array(posAttr.count * 2); // sand, cobble
       const tmpCol = new THREE.Color();
 
-      for (let gz = 0; gz < t.depth; gz++) {
-        for (let gx = 0; gx < t.width; gx++) {
+      const vertsX = segW + 1;
+      const vertsZ = segD + 1;
+      for (let vz = 0; vz < vertsZ; vz++) {
+        const fgz = (vz / segD) * (t.depth - 1);
+        const gz0 = Math.floor(fgz);
+        const gz1 = Math.min(t.depth - 1, gz0 + 1);
+        const tz = fgz - gz0;
+        for (let vx = 0; vx < vertsX; vx++) {
+          const fgx = (vx / segW) * (t.width - 1);
+          const gx0 = Math.floor(fgx);
+          const gx1 = Math.min(t.width - 1, gx0 + 1);
+          const tx = fgx - gx0;
+          const vIdx = vz * vertsX + vx;
+
+          const h00 = t.heights[gz0 * t.width + gx0] ?? 0;
+          const h10 = t.heights[gz0 * t.width + gx1] ?? 0;
+          const h01 = t.heights[gz1 * t.width + gx0] ?? 0;
+          const h11 = t.heights[gz1 * t.width + gx1] ?? 0;
+          let h = (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
+
+          const gx = Math.round(fgx);
+          const gz = Math.round(fgz);
           const idx = gz * t.width + gx;
-          const h = t.heights[idx] ?? 0;
-          posAttr.setY(idx, h);
+          const matName = t.materials[idx] || 'Grass';
+          const matLower = matName.toLowerCase();
+
+          // Subtle physical micro-relief (craggy stone, plowed farm furrows, worn roads)
+          if (h > t.waterLevel + 0.5) {
+            if (matLower.includes('stone') || matLower.includes('rock')) {
+              h += Math.sin(fgx * 1.9 + fgz * 1.3) * 0.28 + Math.cos(fgx * 3.1 - fgz * 2.4) * 0.14;
+            } else if (matLower.includes('farmland')) {
+              h += Math.sin(fgx * 6.2) * 0.08;
+            } else if (matLower.includes('path') || matLower.includes('cobble')) {
+              h -= 0.04;
+            }
+          }
+          posAttr.setY(vIdx, h);
+
+          // Per-vertex PBR splat weights (grass, dirt, mud, rock, sand, cobble)
+          let wG = 0, wD = 0, wM = 0, wR = 0, wS = 0, wC = 0;
+          if (h < t.waterLevel) {
+            wM = 0.65; wS = 0.35;
+          } else if (matLower.includes('mud')) {
+            wM = 1.0;
+          } else if (matLower.includes('path') || matLower.includes('cobble')) {
+            wC = 1.0;
+          } else if (matLower.includes('gravel')) {
+            wR = 0.55; wS = 0.45;
+          } else if (matLower.includes('stone') || matLower.includes('rock') || h > 16.0) {
+            wR = 1.0;
+          } else if (matLower.includes('sand')) {
+            wS = 1.0;
+          } else if (matLower.includes('clay')) {
+            wM = 0.5; wD = 0.5;
+          } else if (matLower.includes('farmland')) {
+            wD = 0.72; wM = 0.28;
+          } else if (matLower.includes('dirt')) {
+            wD = 0.85; wG = 0.15;
+          } else {
+            wG = 1.0;
+          }
+          splatA[vIdx * 4] = wG;
+          splatA[vIdx * 4 + 1] = wD;
+          splatA[vIdx * 4 + 2] = wM;
+          splatA[vIdx * 4 + 3] = wR;
+          splatB[vIdx * 2] = wS;
+          splatB[vIdx * 2 + 1] = wC;
 
           if (viewMode === 'moisture') {
             const m = t.moisture[idx] ?? 0;
@@ -1533,45 +1935,143 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             const pol = t.pollution[idx] ?? 0;
             tmpCol.setRGB(0.22 + pol * 0.75, 0.42 * (1 - pol * 0.7), 0.26 + pol * 0.55);
           } else {
-            const matName = t.materials[idx] || 'Dirt';
-            const matLower = matName.toLowerCase();
             if (h < t.waterLevel) {
-              tmpCol.set('#163F5C'); // deep riverbed / harbor bay
-            } else if (h < t.waterLevel + 0.9) {
-              tmpCol.set('#8A7754'); // wet shoreline bank
-            } else if (matLower.includes('path')) {
-              tmpCol.set('#5E5040'); // warm packed earth / cobblestone village road
-            } else if (matLower.includes('stone') || h > 19.5) {
-              tmpCol.set(h > 28 ? '#6E7580' : '#565D68'); // slate hills / alpine ridges
+              tmpCol.set('#143B57'); // deep riverbed / harbor bay
+            } else if (matLower.includes('mud')) {
+              tmpCol.set('#5A4838'); // dark rich wet mud
+            } else if (matLower.includes('path') || matLower.includes('cobble')) {
+              tmpCol.set('#9E968B'); // sunlit village cobblestone
+            } else if (matLower.includes('gravel')) {
+              tmpCol.set('#93928D'); // river shoal gravel
+            } else if (matLower.includes('stone') || matLower.includes('rock') || h > 16.0) {
+              tmpCol.set(h > 24 ? '#8A909A' : '#737982'); // slate hills / ridges
             } else if (matLower.includes('sand')) {
-              tmpCol.set('#A89164'); // dry riverbank sand
+              tmpCol.set('#BFA97E'); // riverbank sand
             } else if (matLower.includes('clay')) {
-              tmpCol.set('#6E4F3A'); // terracotta loam
+              tmpCol.set('#9C694C'); // potter's clay
+            } else if (matLower.includes('farmland')) {
+              tmpCol.set('#7A5F42'); // tilled agricultural loam
             } else if (matLower.includes('dirt')) {
-              // Rich natural meadow grass in valley transitioning to upland heather
-              const m = t.moisture[idx] ?? 0;
-              const elevMix = Math.min(1, Math.max(0, (h - 14.5) / 5.0));
-              const meadow = new THREE.Color(m > 0.25 ? '#2F5E28' : '#37692E');
-              const upland = new THREE.Color('#4E5E35');
-              tmpCol.copy(meadow).lerp(upland, elevMix);
-              const jitter = Math.sin(gx * 0.37 + gz * 0.23) * 0.026;
-              tmpCol.offsetHSL(0, 0, jitter);
+              tmpCol.set('#866E54'); // earthy dirt lane
             } else {
-              tmpCol.set(getMaterialColorHex(matName, materialSpecs));
+              // Lush meadow grass tinted over Poly Haven forest-ground texture
+              const jitter = Math.sin(gx * 0.37 + gz * 0.23) * 0.04;
+              tmpCol.set('#6E9B56');
+              tmpCol.offsetHSL(0, 0.04, jitter);
             }
           }
-          colors[idx * 3] = tmpCol.r;
-          colors[idx * 3 + 1] = tmpCol.g;
-          colors[idx * 3 + 2] = tmpCol.b;
+          colors[vIdx * 3] = tmpCol.r;
+          colors[vIdx * 3 + 1] = tmpCol.g;
+          colors[vIdx * 3 + 2] = tmpCol.b;
         }
       }
 
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geo.setAttribute('aSplatA', new THREE.BufferAttribute(splatA, 4));
+      geo.setAttribute('aSplatB', new THREE.BufferAttribute(splatB, 2));
       geo.computeVertexNormals();
 
       ctx.terrainMesh.geometry.dispose();
       ctx.terrainMesh.geometry = geo;
       ctx.terrainMesh.position.set(centerX, 0, centerZ);
+
+      // Rebuild GPU-instanced grass tufts, wheat crop rows, rocks & mud reeds
+      const scGrp = ctx.terrainScatterGroup;
+      while (scGrp.children.length > 0) {
+        const ch = scGrp.children[0] as THREE.InstancedMesh;
+        ch.geometry?.dispose();
+        if (Array.isArray(ch.material)) ch.material.forEach((m) => m.dispose());
+        else ch.material?.dispose();
+        scGrp.remove(ch);
+      }
+      if (csM >= 1 && t.width >= 12 && viewMode !== 'wireframe') {
+        const dummy = new THREE.Object3D();
+        const col = new THREE.Color();
+        const grassPts: Array<[number, number, number, number]> = [];
+        const wheatPts: Array<[number, number, number, number]> = [];
+        const rockPts: Array<[number, number, number, number]> = [];
+        const reedPts: Array<[number, number, number, number]> = [];
+        let seed = 918273;
+        const rnd = () => {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+          return seed / 4294967296;
+        };
+        for (let gz = 1; gz < t.depth - 1; gz++) {
+          for (let gx = 1; gx < t.width - 1; gx++) {
+            const idx = gz * t.width + gx;
+            const h = t.heights[idx] ?? 0;
+            if (h < t.waterLevel + 0.1) continue;
+            const ml = (t.materials[idx] || 'Grass').toLowerCase();
+            const bx = (t.originX + gx + 0.5) * csM;
+            const bz = (t.originZ + gz + 0.5) * csM;
+            if (ml.includes('grass') && grassPts.length < 3000) {
+              const n = rnd() < 0.35 ? 1 : 0;
+              for (let k = 0; k < n; k++) {
+                const px = bx + (rnd() - 0.5) * csM * 0.92;
+                const pz = bz + (rnd() - 0.5) * csM * 0.92;
+                grassPts.push([px, sampleTerrainHeight(t, px, pz), pz, 0.7 + rnd() * 0.75]);
+              }
+            } else if (ml.includes('farmland') && wheatPts.length < 1400) {
+              for (let r = 0; r < 4; r++) {
+                const px = bx + ((r / 3) - 0.5) * csM * 0.78;
+                const pz = bz + (rnd() - 0.5) * csM * 0.7;
+                wheatPts.push([px, sampleTerrainHeight(t, px, pz), pz, 0.85 + rnd() * 0.4]);
+              }
+            } else if ((ml.includes('stone') || ml.includes('rock') || ml.includes('gravel')) && rockPts.length < 320 && rnd() < 0.18) {
+              const px = bx + (rnd() - 0.5) * csM * 0.85;
+              const pz = bz + (rnd() - 0.5) * csM * 0.85;
+              rockPts.push([px, sampleTerrainHeight(t, px, pz), pz, 0.55 + rnd() * 1.4]);
+            } else if ((ml.includes('mud') || ml.includes('sand')) && h < t.waterLevel + 3.2 && reedPts.length < 220 && rnd() < 0.25) {
+              const px = bx + (rnd() - 0.5) * csM * 0.85;
+              const pz = bz + (rnd() - 0.5) * csM * 0.85;
+              reedPts.push([px, sampleTerrainHeight(t, px, pz), pz, 0.8 + rnd() * 0.9]);
+            }
+          }
+        }
+        const addLayer = (
+          pts: Array<[number, number, number, number]>,
+          geoL: THREE.BufferGeometry,
+          matL: THREE.Material,
+          palette: string[]
+        ) => {
+          if (pts.length === 0) { geoL.dispose(); matL.dispose(); return; }
+          const im = new THREE.InstancedMesh(geoL, matL, pts.length);
+          im.receiveShadow = true;
+          im.castShadow = false;
+          pts.forEach(([x, y, z, s], i) => {
+            dummy.position.set(x, y, z);
+            dummy.rotation.set(0, rnd() * Math.PI * 2, 0);
+            dummy.scale.set(s, s, s);
+            dummy.updateMatrix();
+            im.setMatrixAt(i, dummy.matrix);
+            col.set(palette[i % palette.length]);
+            im.setColorAt(i, col);
+          });
+          im.instanceMatrix.needsUpdate = true;
+          if (im.instanceColor) im.instanceColor.needsUpdate = true;
+          scGrp.add(im);
+        };
+        const tuftGeo = new THREE.ConeGeometry(0.32, 0.72, 4);
+        tuftGeo.translate(0, 0.34, 0);
+        addLayer(grassPts, tuftGeo, new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 }), ['#4D7F37', '#5E8D40', '#3F6C2E', '#6C9846']);
+
+        const wheatGeo = new THREE.CylinderGeometry(0.08, 0.16, 1.15, 5);
+        wheatGeo.translate(0, 0.55, 0);
+        addLayer(wheatPts, wheatGeo, new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 }), ['#C8AA52', '#B99842', '#D4B860']);
+
+        const pebbleGeo = new THREE.DodecahedronGeometry(0.55, 0);
+        pebbleGeo.scale(1.2, 0.72, 1.0);
+        pebbleGeo.translate(0, 0.24, 0);
+        addLayer(rockPts, pebbleGeo, new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0.04 }), ['#696E77', '#595E67', '#7A7E85']);
+
+        const reedGeo = new THREE.CylinderGeometry(0.04, 0.08, 1.55, 4);
+        reedGeo.translate(0, 0.72, 0);
+        addLayer(reedPts, reedGeo, new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0 }), ['#4F6A3B', '#677C44', '#5A6338']);
+      }
+    }
+
+    // Lightweight material-only sync (runs fast even when terrain geometry is unchanged)
+    {
       const tMat = ctx.terrainMesh.material as THREE.MeshStandardMaterial;
       tMat.wireframe = viewMode === 'wireframe';
       tMat.roughness = shaderGraph.liveSyncToScene
@@ -1580,20 +2080,16 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           ? 0.85
           : 0.92;
       tMat.metalness = shaderGraph.liveSyncToScene ? shaderGraph.metallic * 0.6 : 0.0;
-      // Shader-graph GLSL (graph-compiled): moss + fresnel effects,
-      // enabled by node presence in the graph.
       const tg = graphUniformsOf(tMat);
       if (tg) {
         const ids = shaderGraph.graphNodes ?? [];
         tg.uMossOn.value = shaderGraph.liveSyncToScene && ids.includes('moss') ? 1 : 0;
         tg.uMossBlend.value = shaderGraph.mossBlend;
-        // Soil/grass never emits additive blue fresnel rim glow
         tg.uFresnelOn.value = 0;
         tg.uFresnel.value = shaderGraph.fresnel;
         tg.uMicroDetail.value = 1;
       }
       if (shaderGraph.liveSyncToScene) {
-        // Moss/patina tint from graph mossBlend (multiplies vertex colors).
         const mb = Math.min(1, Math.max(0, shaderGraph.mossBlend));
         tMat.color.setRGB(1 - mb * 0.3, 1 - mb * 0.08, 1 - mb * 0.38);
       } else {
@@ -1602,8 +2098,9 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       tMat.needsUpdate = true;
     }
 
-    // Apply live Shader Graph sync to water surface when enabled
+    // Apply live Shader Graph sync & wireframe state to water surface
     const wMat = ctx.waterMesh.material as THREE.MeshStandardMaterial;
+    wMat.wireframe = viewMode === 'wireframe';
     if (shaderGraph.liveSyncToScene) {
       wMat.roughness = Math.max(0.05, shaderGraph.roughness * 0.45);
       wMat.metalness = Math.min(0.92, 0.22 + shaderGraph.fresnel * 0.55);
@@ -1624,37 +2121,40 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     }
     wMat.needsUpdate = true;
 
-    // Rebuild fixed 10m chunk grid overlay
-    while (ctx.chunkGridGroup.children.length > 0) {
-      const c = ctx.chunkGridGroup.children[0] as THREE.Line;
-      c.geometry.dispose();
-      (c.material as THREE.Material).dispose();
-      ctx.chunkGridGroup.remove(c);
-    }
+    // Rebuild fixed 10m chunk grid overlay only when bounds change
     ctx.chunkGridGroup.visible = displayFlags.chunkGrid;
     ctx.activeChunkBox.visible = displayFlags.chunkGrid;
+    const gridSig = `${t.originX},${t.originZ},${t.width},${t.depth},${displayFlags.chunkGrid}`;
+    if (displayFlags.chunkGrid && chunkGridSigRef.current !== gridSig) {
+      chunkGridSigRef.current = gridSig;
+      while (ctx.chunkGridGroup.children.length > 0) {
+        const c = ctx.chunkGridGroup.children[0] as THREE.Line;
+        c.geometry.dispose();
+        (c.material as THREE.Material).dispose();
+        ctx.chunkGridGroup.remove(c);
+      }
+      const minCx = Math.floor(t.originX / CHUNK_SIZE_M);
+      const maxCx = Math.ceil((t.originX + t.width) / CHUNK_SIZE_M);
+      const minCz = Math.floor(t.originZ / CHUNK_SIZE_M);
+      const maxCz = Math.ceil((t.originZ + t.depth) / CHUNK_SIZE_M);
 
-    const minCx = Math.floor(t.originX / CHUNK_SIZE_M);
-    const maxCx = Math.ceil((t.originX + t.width) / CHUNK_SIZE_M);
-    const minCz = Math.floor(t.originZ / CHUNK_SIZE_M);
-    const maxCz = Math.ceil((t.originZ + t.depth) / CHUNK_SIZE_M);
-
-    const gridPts: number[] = [];
-    for (let cx = minCx; cx <= maxCx; cx++) {
-      const x = cx * CHUNK_SIZE_M;
-      gridPts.push(x, 0.08, minCz * CHUNK_SIZE_M, x, 0.08, maxCz * CHUNK_SIZE_M);
+      const gridPts: number[] = [];
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const x = cx * CHUNK_SIZE_M;
+        gridPts.push(x, 0.08, minCz * CHUNK_SIZE_M, x, 0.08, maxCz * CHUNK_SIZE_M);
+      }
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const z = cz * CHUNK_SIZE_M;
+        gridPts.push(minCx * CHUNK_SIZE_M, 0.08, z, maxCx * CHUNK_SIZE_M, 0.08, z);
+      }
+      const gridGeo = new THREE.BufferGeometry();
+      gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridPts, 3));
+      const gridLines = new THREE.LineSegments(
+        gridGeo,
+        new THREE.LineBasicMaterial({ color: '#4B5563', transparent: true, opacity: 0.42 })
+      );
+      ctx.chunkGridGroup.add(gridLines);
     }
-    for (let cz = minCz; cz <= maxCz; cz++) {
-      const z = cz * CHUNK_SIZE_M;
-      gridPts.push(minCx * CHUNK_SIZE_M, 0.08, z, maxCx * CHUNK_SIZE_M, 0.08, z);
-    }
-    const gridGeo = new THREE.BufferGeometry();
-    gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridPts, 3));
-    const gridLines = new THREE.LineSegments(
-      gridGeo,
-      new THREE.LineBasicMaterial({ color: '#4B5563', transparent: true, opacity: 0.42 })
-    );
-    ctx.chunkGridGroup.add(gridLines);
 
     const [acx, acz] = world.activeChunk;
     ctx.activeChunkBox.position.set(
@@ -1706,36 +2206,54 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       }
       activeIds.add(ent.id);
 
-      // Snapshot interpolation: store current state before updating
-      const curr = currEntityStateRef.current.get(ent.id);
-      if (curr) {
-        prevEntityStateRef.current.set(ent.id, { ...curr });
-      }
-      currEntityStateRef.current.set(ent.id, {
-        pos: ent.position,
-        rot: ent.rotation,
-        scale: ent.scale,
-      });
-
-      const existing = ctx.entityMap.get(ent.id);
-      if (existing) {
-        ctx.scene.remove(existing);
-        disposeObject3D(existing);
-      }
-
       const ecx = Math.floor(ent.position[0] / CHUNK_SIZE_M);
       const ecz = Math.floor(ent.position[2] / CHUNK_SIZE_M);
       const isOutOfActiveChunk = ecx !== acx || ecz !== acz;
       const isSelectedNode = selectedIds.includes(ent.id) || ent.id === world.selectedId;
       const isLargeWorld = (world.terrain.cellSizeM || 1) > 1;
       const useProxy = !isLargeWorld && displayFlags.proxies && isOutOfActiveChunk && !isSelectedNode;
+      const visualKey = `${ent.partKind}|${ent.sourcePath}|${ent.material}|${isWire}|${useProxy}|${glbVersion}`;
+      const existing = ctx.entityMap.get(ent.id);
+
+      // Compute grounded Y without overriding manual Y-axis elevation!
+      let posY = ent.position[1];
+      const existingIsGlb = Boolean(existing?.userData?.isGlb);
+      if (world.terrain.hasTerrain && ent.placement !== 'Free' && !userElevatedIdsRef.current.has(ent.id)) {
+        const gY = sampleTerrainHeight(world.terrain, ent.position[0], ent.position[2]);
+        if ((existingIsGlb || ent.sourcePath?.endsWith('.glb')) && (ent.partKind === 'structure' || ent.partKind === 'prop' || ent.partKind === 'rock' || ent.partKind === 'plant' || ent.partKind === 'agent')) {
+          posY = gY;
+        } else if ((ent.partKind === 'plant' || ent.partKind === 'agent') && Math.abs(posY - gY) <= 1.5) {
+          posY = gY;
+        }
+      }
+
+      // Fast incremental path: NEVER destroy/rebuild unchanged meshes on every sim tick!
+      if (existing && existing.userData?.visualKey === visualKey) {
+        const prevCurr = currEntityStateRef.current.get(ent.id);
+        if (prevCurr) prevEntityStateRef.current.set(ent.id, { ...prevCurr });
+        const scl: [number, number, number] = [ent.scale[0] || 1, ent.scale[1] || 1, ent.scale[2] || 1];
+        currEntityStateRef.current.set(ent.id, {
+          pos: [ent.position[0], posY, ent.position[2]],
+          rot: ent.rotation,
+          scale: scl,
+        });
+        existing.userData.entVisible = ent.visible;
+        existing.userData.partKind = ent.partKind;
+        existing.userData.orgHeightM = ent.orgHeightM ?? 0;
+        if (!ent.visible) existing.visible = false;
+        continue;
+      }
+
+      if (existing) {
+        ctx.scene.remove(existing);
+        disposeObject3D(existing);
+        mixersRef.current.delete(ent.id);
+      }
 
       const group = useProxy
         ? buildProxyMeshGroup(ent, materialSpecs, isWire)
         : buildEntityMeshGroup(ent, materialSpecs, isWire, rigState.bones);
-      // Ground every GLB structure/prop/rock/plant/agent flush onto the terrain surface (1:1 SI meters)
-      let posY = ent.position[1];
-      if (world.terrain.hasTerrain && ent.placement !== 'Free') {
+      if (world.terrain.hasTerrain && ent.placement !== 'Free' && !userElevatedIdsRef.current.has(ent.id)) {
         const gY = sampleTerrainHeight(world.terrain, ent.position[0], ent.position[2]);
         if (group.userData?.isGlb && (ent.partKind === 'structure' || ent.partKind === 'prop' || ent.partKind === 'rock' || ent.partKind === 'plant' || ent.partKind === 'agent')) {
           posY = gY;
@@ -1743,18 +2261,55 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           posY = gY;
         }
       }
+      // Deterministic animation phase per entity so creatures/villagers move naturally
+      let phHash = 0;
+      for (let i = 0; i < ent.id.length; i++) phHash = (phHash * 31 + ent.id.charCodeAt(i)) | 0;
+      const animPhase = (Math.abs(phHash) % 628) / 100;
+      group.userData = {
+        ...group.userData,
+        visualKey,
+        animPhase,
+        entVisible: ent.visible,
+        partKind: ent.partKind,
+        orgHeightM: ent.orgHeightM ?? 0,
+      };
+
+      // Attach AnimationMixer for rigged animals with embedded glTF clips (Walk/Idle/Eating/Gallop/Swim)
+      const clonedChild = group.children[0] as THREE.Object3D | undefined;
+      const anims = (clonedChild?.userData?.animations ?? []) as THREE.AnimationClip[];
+      if (clonedChild?.userData?.humanBones) {
+        group.userData.humanBones = clonedChild.userData.humanBones;
+      }
+      if (clonedChild?.userData?.hasSkin) {
+        group.userData.hasSkin = true;
+      }
+      if (anims.length > 0) {
+        const mixer = new THREE.AnimationMixer(clonedChild!);
+        const pickClip = (re: RegExp) => anims.find((c) => re.test(c.name)) ?? null;
+        const walkClip = pickClip(/walk|run|gallop|swim|move|slither/i);
+        const idleClip = pickClip(/idle|eat|stand/i) ?? anims[0];
+        const walkAction = walkClip ? mixer.clipAction(walkClip) : null;
+        const idleAction = idleClip ? mixer.clipAction(idleClip) : null;
+        if (idleAction) {
+          idleAction.time = animPhase % Math.max(0.1, idleClip.duration);
+          idleAction.play();
+        }
+        mixersRef.current.set(ent.id, { mixer, walkAction, idleAction, mode: 'idle' });
+      }
+
       group.position.set(ent.position[0], posY, ent.position[2]);
       group.rotation.set(
         THREE.MathUtils.degToRad(ent.rotation[0]),
         THREE.MathUtils.degToRad(ent.rotation[1]),
         THREE.MathUtils.degToRad(ent.rotation[2])
       );
-      // Pre-normalized CC0 GLB assets are already sized to exact 1:1 SI meters;
-      // never multiply them by the Rust physics bounding-box parcel size!
-      const effectiveScale: [number, number, number] = group.userData?.isGlb
-        ? [1, 1, 1]
-        : [ent.scale[0], ent.scale[1], ent.scale[2]];
+      const effectiveScale: [number, number, number] = [ent.scale[0] || 1, ent.scale[1] || 1, ent.scale[2] || 1];
       group.scale.set(effectiveScale[0], effectiveScale[1], effectiveScale[2]);
+      prevEntityStateRef.current.set(ent.id, {
+        pos: [ent.position[0], posY, ent.position[2]],
+        rot: ent.rotation,
+        scale: effectiveScale,
+      });
       currEntityStateRef.current.set(ent.id, {
         pos: [ent.position[0], posY, ent.position[2]],
         rot: ent.rotation,
@@ -1778,6 +2333,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       }
       ctx.scene.add(group);
       ctx.entityMap.set(ent.id, group);
+      ctx.renderer.shadowMap.needsUpdate = true;
     }
 
     // Remove deleted entities
@@ -1789,6 +2345,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         ctx.scene.remove(grp);
         disposeObject3D(grp);
         ctx.entityMap.delete(id);
+        mixersRef.current.delete(id);
+        ctx.renderer.shadowMap.needsUpdate = true;
       }
     }
 
@@ -1823,7 +2381,6 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     viewMode,
     materialSpecs,
     assets,
-    simTick,
     shaderGraph.entityMaterials,
     assetVersion,
     glbVersion,
@@ -1832,10 +2389,51 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
   // Bundled Quaternius CC0 GLBs load lazily via getBundledGlbClone() in meshFactory.ts
   // (shared geometries/materials, relative ./assets/3d/ URLs, zero loop).
 
-  // Sync Sun, Shadows, Fog, Realistic Sky, Snap
+  // Instant wireframe toggle across EVERY scene & cached material (never gets stuck)
   useEffect(() => {
     const ctx = threeRef.current;
     if (!ctx) return;
+    const isWire = viewMode === 'wireframe';
+    const setWireOnMat = (mat: THREE.Material) => {
+      if ('wireframe' in mat) {
+        const m = mat as THREE.MeshStandardMaterial;
+        if (m.wireframe !== isWire) {
+          m.wireframe = isWire;
+          m.needsUpdate = true;
+        }
+      }
+    };
+    const setWireOnObj = (root: THREE.Object3D) => {
+      root.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.material) return;
+        if (Array.isArray(mesh.material)) mesh.material.forEach(setWireOnMat);
+        else setWireOnMat(mesh.material);
+      });
+    };
+    setWireOnObj(ctx.terrainMesh);
+    setWireOnObj(ctx.waterMesh);
+    setWireOnObj(ctx.terrainScatterGroup);
+    ctx.entityMap.forEach((grp) => setWireOnObj(grp));
+  }, [viewMode, world.entities.length]);
+
+  // Sync Sun, Shadows, Fog, Realistic Sky, Snap, Mouse/Camera Sensitivity
+  useEffect(() => {
+    const ctx = threeRef.current;
+    if (!ctx) return;
+
+    ctx.controls.rotateSpeed = settings.mouseSensitivity ?? 0.45;
+    ctx.controls.zoomSpeed = settings.zoomSensitivity ?? 0.65;
+    ctx.controls.panSpeed = settings.panSensitivity ?? 0.65;
+
+    const wantShadowSize = Math.max(256, Math.min(4096, settings.shadowMapSize || 1024));
+    if (ctx.dirLight.shadow.mapSize.x !== wantShadowSize) {
+      ctx.dirLight.shadow.mapSize.set(wantShadowSize, wantShadowSize);
+      if (ctx.dirLight.shadow.map) {
+        ctx.dirLight.shadow.map.dispose();
+        ctx.dirLight.shadow.map = null;
+      }
+    }
 
     // Realistic 30-min IRL day/night solar cycle driven by core worldTime when autoSun is enabled
     const hod = worldTime.hourOfDay;
@@ -1861,6 +2459,18 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     ctx.dirLight.visible = displayFlags.sun;
     ctx.dirLight.castShadow = displayFlags.shadows && displayFlags.sun;
     ctx.renderer.shadowMap.enabled = displayFlags.shadows;
+
+    // Position visible sun/moon disc along the real solar arc
+    const skyDist = isLargeWorld ? 720 : 140;
+    ctx.sunDiscMesh.position.set(
+      tgt.x + Math.cos(el) * Math.cos(az) * skyDist,
+      tgt.y + Math.max(20, Math.sin(el) * skyDist),
+      tgt.z + Math.cos(el) * Math.sin(az) * skyDist
+    );
+    ctx.sunDiscMesh.visible = displayFlags.sun;
+    (ctx.sunDiscMesh.material as THREE.MeshBasicMaterial).color.set(
+      hod < 5.5 || hod > 18.8 ? '#CBD8F0' : hod < 7.2 || hod > 16.8 ? '#FFD3A1' : '#FFF2C6'
+    );
 
     const realistic = viewMode === 'realistic' || displayFlags.realisticPbr;
     const isTwilight = autoSun && ((hod >= 5.2 && hod < 7.2) || (hod > 16.8 && hod <= 18.8));
@@ -1891,6 +2501,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     ctx.transform.setRotationSnap(
       settings.snapEnabled ? THREE.MathUtils.degToRad(settings.angleSnapDeg) : null
     );
+    ctx.renderer.shadowMap.needsUpdate = true;
   }, [settings, displayFlags, viewMode, world.terrain.cellSizeM, worldTime.hourOfDay, autoSun]);
 
   // Camera Preset Switching (Perspective vs Real Orthographic Top / Front)
@@ -1932,15 +2543,76 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
   const handleCompassSnap = (axis: 'x' | '-x' | 'y' | '-y' | 'z' | '-z') => {
     const ctx = threeRef.current;
     if (!ctx) return;
-    const t = ctx.controls.target;
-    const d = 16;
-    if (axis === 'x') ctx.activeCam.position.set(t.x + d, t.y + 1, t.z);
-    if (axis === '-x') ctx.activeCam.position.set(t.x - d, t.y + 1, t.z);
-    if (axis === 'y') ctx.activeCam.position.set(t.x, t.y + d + 6, t.z + 0.05);
-    if (axis === '-y') ctx.activeCam.position.set(t.x, t.y - d, t.z + 0.05);
-    if (axis === 'z') ctx.activeCam.position.set(t.x, t.y + 1, t.z + d);
-    if (axis === '-z') ctx.activeCam.position.set(t.x, t.y + 1, t.z - d);
-    ctx.activeCam.lookAt(t);
+    const tgt = ctx.controls.target.clone();
+    const curOff = ctx.activeCam.position.clone().sub(tgt);
+    const d = Math.max(4, curOff.length());
+    const dirMap: Record<'x' | '-x' | 'y' | '-y' | 'z' | '-z', THREE.Vector3> = {
+      x: new THREE.Vector3(1, 0, 0),
+      '-x': new THREE.Vector3(-1, 0, 0),
+      y: new THREE.Vector3(0, 1, 0.002).normalize(),
+      '-y': new THREE.Vector3(0, -1, 0.002).normalize(),
+      z: new THREE.Vector3(0, 0, 1),
+      '-z': new THREE.Vector3(0, 0, -1),
+    };
+    const flipMap: Record<'x' | '-x' | 'y' | '-y' | 'z' | '-z', 'x' | '-x' | 'y' | '-y' | 'z' | '-z'> = {
+      x: '-x', '-x': 'x', y: '-y', '-y': 'y', z: '-z', '-z': 'z',
+    };
+    let targetDir = dirMap[axis];
+    // Blender/Godot behavior: clicking an already-aligned axis flips to opposite side
+    if (curOff.clone().normalize().dot(targetDir) > 0.992) {
+      targetDir = dirMap[flipMap[axis]];
+    }
+    const endPos = tgt.clone().addScaledVector(targetDir, d);
+    camAnimRef.current = {
+      startPos: ctx.activeCam.position.clone(),
+      endPos,
+      startTgt: tgt.clone(),
+      endTgt: tgt,
+      startMs: performance.now(),
+      durMs: 200,
+    };
+  };
+
+  const handleCompassOrbit = (dx: number, dy: number) => {
+    const ctx = threeRef.current;
+    if (!ctx) return;
+    camAnimRef.current = null;
+    const offset = ctx.activeCam.position.clone().sub(ctx.controls.target);
+    const sph = new THREE.Spherical().setFromVector3(offset);
+    const sens = settings.mouseSensitivity ?? 0.45;
+    sph.theta -= dx * 0.006 * sens;
+    sph.phi = Math.max(0.05, Math.min(Math.PI - 0.05, sph.phi - dy * 0.006 * sens));
+    offset.setFromSpherical(sph);
+    ctx.activeCam.position.copy(ctx.controls.target).add(offset);
+    ctx.activeCam.lookAt(ctx.controls.target);
+    ctx.controls.update();
+  };
+
+  const handleToggleProjection = () => {
+    const ctx = threeRef.current;
+    if (!ctx) return;
+    if (ctx.activeCam === ctx.perspCam) {
+      const d = Math.max(4, ctx.perspCam.position.distanceTo(ctx.controls.target));
+      const h = d * 2 * Math.tan(THREE.MathUtils.degToRad(ctx.perspCam.fov / 2));
+      const a = ctx.perspCam.aspect || 1.6;
+      ctx.orthoCam.top = h / 2;
+      ctx.orthoCam.bottom = -h / 2;
+      ctx.orthoCam.left = (-h * a) / 2;
+      ctx.orthoCam.right = (h * a) / 2;
+      ctx.orthoCam.zoom = 1;
+      ctx.orthoCam.position.copy(ctx.perspCam.position);
+      ctx.orthoCam.quaternion.copy(ctx.perspCam.quaternion);
+      ctx.orthoCam.updateProjectionMatrix();
+      ctx.activeCam = ctx.orthoCam;
+      setEffectivePreset('Top');
+    } else {
+      ctx.perspCam.position.copy(ctx.orthoCam.position);
+      ctx.perspCam.lookAt(ctx.controls.target);
+      ctx.activeCam = ctx.perspCam;
+      setEffectivePreset('Perspective');
+    }
+    ctx.controls.object = ctx.activeCam;
+    ctx.transform.camera = ctx.activeCam;
     ctx.controls.update();
   };
 
@@ -2183,21 +2855,28 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             <button
               type="button"
               onClick={() => {
-                setCustomTerrainW(world.terrain.width);
-                setCustomTerrainD(world.terrain.depth);
-                setShowExpandMenu((v) => !v);
+                const csM = Math.max(1, world.terrain.cellSizeM || 1);
+                setCustomTerrainW(Math.round(world.terrain.width * csM));
+                setCustomTerrainD(Math.round(world.terrain.depth * csM));
+                const next = !showExpandMenu;
+                closeAllPopovers();
+                setShowExpandMenu(next);
               }}
               className="whitespace-nowrap rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-mono text-mono-sm text-on-surface hover:border-primary"
             >
               Terrain:{' '}
-              {(world.terrain.cellSizeM || 1) > 1
-                ? `${((world.terrain.width * (world.terrain.cellSizeM || 1)) / 1000).toFixed(1)}×${((world.terrain.depth * (world.terrain.cellSizeM || 1)) / 1000).toFixed(1)} km (${(((world.terrain.width * world.terrain.depth * (world.terrain.cellSizeM || 1) * (world.terrain.cellSizeM || 1)) / 1_000_000)).toFixed(0)} km²)`
-                : `${world.terrain.width}×${world.terrain.depth}m`}
+              {(() => {
+                const csM = Math.max(1, world.terrain.cellSizeM || 1);
+                const wm = Math.round(world.terrain.width * csM);
+                const dm = Math.round(world.terrain.depth * csM);
+                const km2 = (wm * dm) / 1_000_000;
+                return km2 >= 0.5 ? `${wm}×${dm} m (${km2.toFixed(2)} km²)` : `${wm}×${dm} m`;
+              })()}
             </button>
             {showExpandMenu && (
-              <div className="absolute right-0 top-full z-40 mt-9 flex w-64 flex-col gap-1.5 rounded-xs border border-primary/60 bg-surface-container-high p-gutter-sm font-mono text-mono-sm">
+              <div className="absolute right-0 top-full z-40 mt-2 flex w-72 flex-col gap-2 rounded-xs border border-primary/60 bg-surface-container-high p-gutter-sm font-mono text-mono-sm shadow-lg">
                 <div className="flex items-center justify-between font-label text-label-sm text-primary">
-                  <span>Expand Terrain Any Direction</span>
+                  <span>Terrain Size (1:1 SI Meters)</span>
                   <button
                     type="button"
                     onClick={() => setShowExpandMenu(false)}
@@ -2206,76 +2885,90 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                     ×
                   </button>
                 </div>
-                <div className="grid grid-cols-2 gap-1">
-                  <button
-                    type="button"
-                    onClick={() => expandTerrain('north', 10)}
-                    className="rounded-xs bg-surface-container px-gutter-xs py-1 text-on-surface hover:bg-secondary-container"
-                  >
-                    +10m North (-Z)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => expandTerrain('south', 10)}
-                    className="rounded-xs bg-surface-container px-gutter-xs py-1 text-on-surface hover:bg-secondary-container"
-                  >
-                    +10m South (+Z)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => expandTerrain('west', 10)}
-                    className="rounded-xs bg-surface-container px-gutter-xs py-1 text-on-surface hover:bg-secondary-container"
-                  >
-                    +10m West (-X)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => expandTerrain('east', 10)}
-                    className="rounded-xs bg-surface-container px-gutter-xs py-1 text-on-surface hover:bg-secondary-container"
-                  >
-                    +10m East (+X)
-                  </button>
+                <div className="flex items-center gap-1.5">
+                  <label className="flex flex-1 flex-col gap-0.5 text-mono-xs text-on-surface-variant">
+                    Width (m)
+                    <input
+                      type="number"
+                      min={20}
+                      max={20000}
+                      step={10}
+                      value={customTerrainW}
+                      onChange={(e) => setCustomTerrainW(Number(e.target.value))}
+                      aria-label="Terrain Width Meters"
+                      className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 text-mono-sm text-on-surface"
+                    />
+                  </label>
+                  <span className="mt-3 text-on-surface-variant">×</span>
+                  <label className="flex flex-1 flex-col gap-0.5 text-mono-xs text-on-surface-variant">
+                    Depth (m)
+                    <input
+                      type="number"
+                      min={20}
+                      max={20000}
+                      step={10}
+                      value={customTerrainD}
+                      onChange={(e) => setCustomTerrainD(Number(e.target.value))}
+                      aria-label="Terrain Depth Meters"
+                      className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 text-mono-sm text-on-surface"
+                    />
+                  </label>
                 </div>
-                <div className="flex items-center gap-1 pt-0.5">
-                  <input
-                    type="number"
-                    min={10}
-                    max={120}
-                    value={customTerrainW}
-                    onChange={(e) => setCustomTerrainW(Number(e.target.value))}
-                    aria-label="Terrain Width"
-                    className="w-14 rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-0.5 text-on-surface"
-                  />
-                  <span className="text-on-surface-variant">×</span>
-                  <input
-                    type="number"
-                    min={10}
-                    max={120}
-                    value={customTerrainD}
-                    onChange={(e) => setCustomTerrainD(Number(e.target.value))}
-                    aria-label="Terrain Depth"
-                    className="w-14 rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-0.5 text-on-surface"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      // Per-axis expand (audit): depth delta used to be ignored.
-                      const dw = Math.round((customTerrainW - world.terrain.width) / 2);
-                      const dd = Math.round((customTerrainD - world.terrain.depth) / 2);
-                      if (dw >= 1) {
-                        expandTerrain('east', dw);
-                        expandTerrain('west', dw);
-                      }
-                      if (dd >= 1) {
-                        expandTerrain('north', dd);
-                        expandTerrain('south', dd);
-                      }
-                      setShowExpandMenu(false);
-                    }}
-                    className="flex-1 rounded-xs bg-primary-container px-gutter-xs py-0.5 font-label text-label-sm text-on-primary-container"
-                  >
-                    Expand All
-                  </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    framedTerrainSigRef.current = null;
+                    void resizeTerrainMeters(customTerrainW, customTerrainD);
+                    setShowExpandMenu(false);
+                  }}
+                  className="rounded-xs bg-primary-container px-gutter-xs py-1 font-label text-label-sm text-on-primary-container hover:opacity-90"
+                >
+                  Apply SI Size (m)
+                </button>
+                <div className="grid grid-cols-3 gap-1">
+                  {([
+                    ['240×240m', 240, 240],
+                    ['1.2×1.2km', 1200, 1200],
+                    ['3.6×3.6km', 3600, 3600],
+                  ] as const).map(([lbl, w, d]) => (
+                    <button
+                      key={lbl}
+                      type="button"
+                      onClick={() => {
+                        setCustomTerrainW(w);
+                        setCustomTerrainD(d);
+                        framedTerrainSigRef.current = null;
+                        void resizeTerrainMeters(w, d);
+                        setShowExpandMenu(false);
+                      }}
+                      className="rounded-xs border border-outline-variant bg-surface-container px-1 py-0.5 text-mono-xs text-on-surface hover:border-primary"
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                <div className="border-t border-outline-variant pt-1.5">
+                  <div className="mb-1 text-mono-xs text-on-surface-variant">Quick Expand (+60 m):</div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {([
+                      ['north', '+60m North (-Z)'],
+                      ['south', '+60m South (+Z)'],
+                      ['west', '+60m West (-X)'],
+                      ['east', '+60m East (+X)'],
+                    ] as const).map(([dir, lbl]) => (
+                      <button
+                        key={dir}
+                        type="button"
+                        onClick={() => {
+                          const cells = Math.max(1, Math.round(60 / Math.max(1, world.terrain.cellSizeM || 1)));
+                          expandTerrain(dir, cells);
+                        }}
+                        className="rounded-xs bg-surface-container px-gutter-xs py-0.5 text-mono-xs text-on-surface hover:bg-secondary-container"
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
@@ -2308,7 +3001,11 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           <div className="relative shrink-0">
             <button
               type="button"
-              onClick={() => setShowViewMenu((v) => !v)}
+              onClick={() => {
+                const next = !showViewMenu;
+                closeAllPopovers();
+                setShowViewMenu(next);
+              }}
               title={viewModeLabel}
               className="max-w-[170px] truncate whitespace-nowrap rounded-xs border border-outline-variant bg-surface-container-highest px-gutter-xs py-gutter-2xs font-label text-label-sm text-primary hover:border-primary"
             >
@@ -2412,7 +3109,119 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           <div className="relative">
             <button
               type="button"
-              onClick={() => setShowSunPopover((v) => !v)}
+              onClick={() => {
+                const next = !showCameraPopover;
+                closeAllPopovers();
+                setShowCameraPopover(next);
+              }}
+              title="Camera & Mouse Sensitivity Settings"
+              className="shrink-0 whitespace-nowrap rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-gutter-2xs font-label text-label-sm text-on-surface-variant hover:border-primary hover:text-on-surface"
+            >
+              Camera
+            </button>
+            {showCameraPopover && (
+              <div className="absolute right-0 top-full z-40 mt-1 flex w-64 flex-col gap-2 rounded-xs border border-outline-variant bg-surface-container-high p-gutter-sm font-body text-body-sm shadow-xl">
+                <div className="flex items-center justify-between border-b border-outline-variant pb-1 font-title text-title-sm text-on-surface">
+                  <span>Mouse &amp; Camera Controls</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowCameraPopover(false)}
+                    className="text-on-surface-variant hover:text-on-surface"
+                  >
+                    ×
+                  </button>
+                </div>
+                <label className="flex flex-col gap-0.5 text-on-surface-variant">
+                  <span className="flex justify-between">
+                    <span>Orbit Sensitivity</span>
+                    <span className="font-mono text-mono-xs text-primary tabular-nums">{(settings.mouseSensitivity ?? 0.45).toFixed(2)}×</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={2.0}
+                    step={0.05}
+                    value={settings.mouseSensitivity ?? 0.45}
+                    onChange={(e) => updateSettings({ mouseSensitivity: Number(e.target.value) })}
+                    className="accent-primary"
+                  />
+                </label>
+                <label className="flex flex-col gap-0.5 text-on-surface-variant">
+                  <span className="flex justify-between">
+                    <span>Zoom Speed</span>
+                    <span className="font-mono text-mono-xs text-primary tabular-nums">{(settings.zoomSensitivity ?? 0.65).toFixed(2)}×</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={2.0}
+                    step={0.05}
+                    value={settings.zoomSensitivity ?? 0.65}
+                    onChange={(e) => updateSettings({ zoomSensitivity: Number(e.target.value) })}
+                    className="accent-primary"
+                  />
+                </label>
+                <label className="flex flex-col gap-0.5 text-on-surface-variant">
+                  <span className="flex justify-between">
+                    <span>Pan Speed</span>
+                    <span className="font-mono text-mono-xs text-primary tabular-nums">{(settings.panSensitivity ?? 0.65).toFixed(2)}×</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={2.0}
+                    step={0.05}
+                    value={settings.panSensitivity ?? 0.65}
+                    onChange={(e) => updateSettings({ panSensitivity: Number(e.target.value) })}
+                    className="accent-primary"
+                  />
+                </label>
+                <label className="flex flex-col gap-0.5 text-on-surface-variant">
+                  <span className="flex justify-between">
+                    <span>WASD Fly Speed</span>
+                    <span className="font-mono text-mono-xs text-primary tabular-nums">{(settings.flySpeed ?? 0.8).toFixed(2)}×</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0.2}
+                    max={3.0}
+                    step={0.1}
+                    value={settings.flySpeed ?? 0.8}
+                    onChange={(e) => updateSettings({ flySpeed: Number(e.target.value) })}
+                    className="accent-primary"
+                  />
+                </label>
+                <div className="flex items-center justify-between border-t border-outline-variant pt-1.5">
+                  <button
+                    type="button"
+                    onClick={() => updateSettings({ mouseSensitivity: 0.45, zoomSensitivity: 0.65, panSensitivity: 0.65, flySpeed: 0.8 })}
+                    className="font-label text-label-sm text-on-surface-variant hover:text-on-surface"
+                  >
+                    Reset
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCameraPopover(false);
+                      setActiveWorkspace('settings');
+                    }}
+                    className="font-label text-label-sm text-primary hover:underline"
+                  >
+                    More Settings…
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showSunPopover;
+                closeAllPopovers();
+                setShowSunPopover(next);
+              }}
               className="shrink-0 whitespace-nowrap rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-gutter-2xs font-mono text-mono-sm text-on-surface-variant hover:border-primary hover:text-on-surface"
             >
               Day {worldTime.day} · {formatClock(worldTime.hourOfDay)} ({Math.round(worldTime.dayLengthIrlSec / 60)}m)
@@ -2585,13 +3394,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
       {/* 3D RENDERED VIEWPORT */}
       <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-surface-container-lowest">
-        <div ref={mountRef} className="h-full w-full min-w-0 overflow-hidden" />
-
-        {paneLabel && (
-          <div className="pointer-events-none absolute left-1/2 top-2 z-20 -translate-x-1/2 rounded-xs border border-primary/60 bg-surface-dim/90 px-gutter-sm py-gutter-2xs font-mono text-mono-sm text-primary">
-            {paneLabel}
-          </div>
-        )}
+        <div ref={mountRef} className="h-full w-full min-w-0 overflow-hidden" onPointerDown={() => closeAllPopovers()} />
 
         {/* Armed Placement HUD */}
         {armedItem && (
@@ -2609,22 +3412,26 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           </div>
         )}
 
-        {/* Top-Right Orientation Axis Gizmo */}
-        <div className="pointer-events-none absolute right-3 top-3 z-20">
-          <OrientationCompass quaternion={camQuat} onSnapAxis={handleCompassSnap} />
+        {/* Top-Right Compact Interactive Orientation Gizmo */}
+        <div className="pointer-events-none absolute right-2 top-2 z-20">
+          <OrientationCompass
+            quaternion={camQuat}
+            onSnapAxis={handleCompassSnap}
+            onOrbitDelta={handleCompassOrbit}
+          />
         </div>
 
-        {/* Metric scale bar (bottom-center): world units are metres. */}
-        <div className="pointer-events-none absolute bottom-2 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-0.5 rounded-xs border border-outline-variant bg-surface-dim/85 px-gutter-sm py-gutter-2xs font-mono text-mono-sm text-on-surface">
-          <div className="relative h-1.5 border-t-2 border-on-surface" style={{ width: scaleBar.px }}>
-            <span className="absolute left-0 top-0 h-1.5 border-l-2 border-on-surface" />
-            <span className="absolute right-0 top-0 h-1.5 border-r-2 border-on-surface" />
+        {/* Metric Scale Bar (bottom-right, never overlaps bottom-left status HUD) */}
+        <div className="pointer-events-none absolute bottom-2 right-3 z-20 flex flex-col items-end gap-0.5 rounded-xs border border-outline-variant bg-surface-dim/90 px-gutter-sm py-gutter-2xs font-mono text-mono-sm text-on-surface backdrop-blur-xs">
+          <div className="relative h-1.5 border-b-2 border-primary" style={{ width: Math.max(36, Math.min(130, scaleBar.px)) }}>
+            <span className="absolute bottom-0 left-0 h-1.5 border-l-2 border-primary" />
+            <span className="absolute bottom-0 right-0 h-1.5 border-r-2 border-primary" />
           </div>
-          <span className="tabular-nums text-on-surface-variant">{scaleBar.label}</span>
+          <span className="tabular-nums text-mono-xs text-on-surface-variant">{scaleBar.label} · 1:1 SI</span>
         </div>
 
-        {/* Bottom-Left HUD */}
-        <div className="pointer-events-none absolute bottom-2 left-2 z-20 flex items-center gap-gutter-sm rounded-xs border border-outline-variant bg-surface-dim/85 px-gutter-sm py-gutter-2xs font-mono text-mono-sm">
+        {/* Bottom-Left HUD (truncated safely clear of bottom-right scale bar) */}
+        <div className="pointer-events-none absolute bottom-2 left-2 z-20 flex max-w-[calc(100%-175px)] items-center gap-gutter-sm overflow-hidden truncate whitespace-nowrap rounded-xs border border-outline-variant bg-surface-dim/90 px-gutter-sm py-gutter-2xs font-mono text-mono-sm backdrop-blur-xs">
           <span className="tabular-nums text-on-surface">{fpsEstimate} FPS · {rendererBackend === 'webgpu' ? 'WebGPU' : 'WebGL'}</span>
           <span className="text-outline-variant">·</span>
           <span className="text-primary">Tool: {activeTool}</span>

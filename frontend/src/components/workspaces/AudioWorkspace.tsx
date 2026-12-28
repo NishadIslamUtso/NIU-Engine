@@ -371,12 +371,10 @@ export const AudioWorkspace: React.FC = () => {
             </div>
           </section>
 
-          {/* License Notice */}
-          <section className="mt-gutter-md bg-tertiary-container border border-tertiary rounded-xs p-gutter-sm">
-            <p className="font-body text-body-xs text-on-tertiary-container">
-              Samples: <a href="https://kenney.nl/assets" target="_blank" rel="noopener" className="underline">Kenney CC0 Audio Packs</a> — Public domain (CC0 1.0). No attribution required. Commercial use allowed.
-            </p>
-          </section>
+          {/* Quiet attribution footer */}
+          <p className="mt-gutter-md font-body text-body-xs text-on-surface-variant">
+            Audio samples: <a href="https://kenney.nl/assets" target="_blank" rel="noopener" className="underline hover:text-on-surface">Kenney CC0 Audio Packs</a> (public domain).
+          </p>
         </div>
       </main>
       </div>

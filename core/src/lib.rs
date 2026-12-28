@@ -528,6 +528,10 @@ pub const MAT_CLAY: u8 = 1;
 pub const MAT_SAND: u8 = 2;
 pub const MAT_STONE: u8 = 3;
 pub const MAT_PATH: u8 = 4;
+pub const MAT_MUD: u8 = 5;
+pub const MAT_GRASS: u8 = 6;
+pub const MAT_GRAVEL: u8 = 7;
+pub const MAT_FARMLAND: u8 = 8;
 pub const MIN_GROUND_H: f64 = -5.0;
 
 /// Data-defined material properties (data/materials.json overrides):
@@ -677,6 +681,10 @@ impl MaterialDef {
             Self::mk_el(MAT_SAND, "sand", 1.2, 1.0, 0.1, &[("Si",0.33),("O",0.53),("Al",0.04),("Fe",0.01)]),
             Self::mk_el(MAT_STONE, "stone", 0.05, 3.0, 0.8, &[("Si",0.27),("O",0.46),("Al",0.08),("Ca",0.05),("Fe",0.04),("Mg",0.02),("K",0.02),("Na",0.02)]),
             Self::mk_el(MAT_PATH, "path", 0.5, 1.2, 0.2, &[("Si",0.25),("O",0.46),("Al",0.07),("Fe",0.03),("C",0.02),("H",0.05),("Ca",0.02)]),
+            Self::mk_el(MAT_MUD, "mud", 1.35, 0.65, 0.05, &[("Si",0.21),("O",0.48),("Al",0.08),("Fe",0.03),("H",0.14),("C",0.05),("Ca",0.01)]),
+            Self::mk_el(MAT_GRASS, "grass", 0.35, 1.45, 0.08, &[("Si",0.20),("O",0.46),("Al",0.06),("Fe",0.02),("C",0.10),("H",0.10),("N",0.03),("Ca",0.02)]),
+            Self::mk_el(MAT_GRAVEL, "gravel", 0.25, 1.35, 0.65, &[("Si",0.30),("O",0.49),("Al",0.06),("Ca",0.06),("Fe",0.03),("Mg",0.02)]),
+            Self::mk_el(MAT_FARMLAND, "farmland", 0.90, 1.00, 0.08, &[("Si",0.22),("O",0.45),("Al",0.06),("Fe",0.02),("C",0.09),("H",0.09),("N",0.04),("Mg",0.01),("K",0.02)]),
         ];
         for m in &mut v {
             let (prefix, conf) = match m.id {
@@ -685,6 +693,10 @@ impl MaterialDef {
                 MAT_SAND => ("quartz-dominated representative composition (SiO2-leaning)", 0.60),
                 MAT_STONE => ("generic silicate rock representative composition", 0.50),
                 MAT_PATH => ("compacted soil/gravel representative composition", 0.40),
+                MAT_MUD => ("saturated silt/clay mud composition", 0.45),
+                MAT_GRASS => ("root-bound meadow turf topsoil composition", 0.45),
+                MAT_GRAVEL => ("coarse river gravel silicate composition", 0.55),
+                MAT_FARMLAND => ("tilled agricultural loam composition", 0.45),
                 _ => continue,
             };
             m.source = format!("{}; {}", prefix, elem);
@@ -4809,7 +4821,7 @@ impl World {
             if c.co2 < 1e-4 { c.co2 = 0.0; }
             let target_ph = (7.0 - c.pollution.min(3.0) * 0.7 - c.co2.min(2.0) * 0.2).clamp(4.0, 8.5);
             let buffer = match c.material {
-                MAT_STONE => 0.60, MAT_CLAY => 0.30, MAT_SAND => 0.08, MAT_PATH => 0.05, _ => 0.15,
+                MAT_STONE => 0.60, MAT_CLAY => 0.30, MAT_GRAVEL => 0.22, MAT_SAND => 0.08, MAT_PATH => 0.05, MAT_MUD => 0.24, MAT_GRASS => 0.18, MAT_FARMLAND => 0.16, _ => 0.15,
             };
             let rate = buffer / (1.0 + c.water * 2.0);
             c.ph += (target_ph - c.ph) * (rate * dt).min(1.0);
@@ -11449,8 +11461,10 @@ pub fn tick_agents(&mut self, dt: f64) {
             .or_else(|| v.get("seed").and_then(|x| x.as_str()).and_then(|t| t.parse::<u64>().ok()))
             .unwrap_or(0);
         let mat_of = |name: &str| -> Result<u8, String> {
-            Ok(match name {
-                "dirt" => MAT_DIRT, "clay" => MAT_CLAY, "sand" => MAT_SAND, "stone" => MAT_STONE, "path" => MAT_PATH,
+            Ok(match name.to_lowercase().as_str() {
+                "dirt" => MAT_DIRT, "clay" => MAT_CLAY, "sand" => MAT_SAND,
+                "stone" | "rock" => MAT_STONE, "path" | "cobble" | "cobblestone" => MAT_PATH,
+                "mud" => MAT_MUD, "grass" => MAT_GRASS, "gravel" => MAT_GRAVEL, "farmland" => MAT_FARMLAND,
                 other => return Err(format!("scenario: bad material {}", other)),
             })
         };
@@ -12008,6 +12022,32 @@ pub fn tick_agents(&mut self, dt: f64) {
                 w.set_cell(cid, c);
             }
         }
+        for (key, mat_id) in [
+            ("mud", MAT_MUD),
+            ("grass", MAT_GRASS),
+            ("gravel", MAT_GRAVEL),
+            ("farmland", MAT_FARMLAND),
+            ("sand", MAT_SAND),
+            ("clay", MAT_CLAY),
+            ("dirt", MAT_DIRT),
+        ] {
+            if let Some(arr) = v.get(key).and_then(|x| x.as_array()) {
+                for e in arr {
+                    if let Some(a) = e.as_array() {
+                        if a.len() == 2 {
+                            if let (Some(gx), Some(gz)) = (a[0].as_i64(), a[1].as_i64()) {
+                                if let Ok(cid) = cell_at(gx, gz) {
+                                    if let Some(mut c) = w.cell(cid) {
+                                        c.material = mat_id;
+                                        w.set_cell(cid, c);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if let Some(arr) = v.get("fields").and_then(|x| x.as_array()) {
             for e in arr {
                 let (gx, gz) = coord(e)?;
@@ -12098,21 +12138,20 @@ pub fn tick_agents(&mut self, dt: f64) {
         // Parcels (structures, objects)
         for (id, pos, p) in self.parcels() {
             let eul = quat_to_euler_deg(self.rotation(id).unwrap_or(QUAT_IDENTITY));
+            let mp = self.parcel_models.get(&id.0).cloned().unwrap_or_default();
+            let has_glb = !mp.is_empty();
             out.push(self.finish_snapshot(EntitySnapshot {
                 id: id.0.to_string(),
                 name: format!("Parcel ({:.1},{:.1},{:.1})", pos[0], pos[1], pos[2]),
                 entity_type: if p.fixed { "structure" } else { "parcel" }.into(),
                 position: [pos[0] as f32, pos[1] as f32, pos[2] as f32],
                 rotation: [eul[0] as f32, eul[1] as f32, eul[2] as f32],
-                scale: [p.size[0] as f32, p.size[1] as f32, p.size[2] as f32],
+                scale: if has_glb { [1.0, 1.0, 1.0] } else { [p.size[0] as f32, p.size[1] as f32, p.size[2] as f32] },
                 parent_id: String::new(),
                 visible: true,
                 components: Vec::new(),
                 mass: p.mass,
-                model_path: {
-                    let mp = self.parcel_models.get(&id.0).cloned().unwrap_or_default();
-                    if mp.is_empty() { None } else { Some(mp) }
-                },
+                model_path: if has_glb { Some(mp) } else { None },
                 organism_species: None,
                 organism_age: 0.0,
                 size_mul: None,
@@ -12321,9 +12360,11 @@ fn editor_apply_position(world: &mut World, id: EntityId, pos: [f64; 3]) -> Resu
         let cid = world.cell_at(gx, gz).map(|(c, _)| c)
             .ok_or_else(|| format!("editor: no cell at ({},{})", gx, gz))?;
         let ground = world.ground_height_at(pos[0], pos[2]);
+        // Preserve explicit Y-axis elevation when moving upward in 3D editor
+        let final_y = if pos[1] > ground + 0.05 { pos[1] } else { ground };
         agent.home_cell = cid.0;
         world.set_agent(id, agent);
-        world.set_position(id, [pos[0], ground, pos[2]]);
+        world.set_position(id, [pos[0], final_y, pos[2]]);
         return Ok(());
     }
     if let Some(mut org) = world.organism(id) {
@@ -12331,9 +12372,10 @@ fn editor_apply_position(world: &mut World, id: EntityId, pos: [f64; 3]) -> Resu
         let cid = world.cell_at(gx, gz).map(|(c, _)| c)
             .ok_or_else(|| format!("editor: no cell at ({},{})", gx, gz))?;
         let ground = world.ground_height_at(pos[0], pos[2]);
+        let final_y = if pos[1] > ground + 0.05 { pos[1] } else { ground };
         org.cell = cid.0;
         world.set_organism(id, org);
-        world.set_position(id, [pos[0], ground, pos[2]]);
+        world.set_position(id, [pos[0], final_y, pos[2]]);
         return Ok(());
     }
     Err(format!("editor: position is derived for entity {} (terrain/market/grain entities have no free position)", id.0))
@@ -12630,7 +12672,8 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
         let tok = a[3].to_lowercase();
         let mat = match tok.as_str() {
             "dirt" => MAT_DIRT, "clay" => MAT_CLAY, "sand" => MAT_SAND,
-            "stone" => MAT_STONE, "path" => MAT_PATH,
+            "stone" | "rock" => MAT_STONE, "path" | "cobble" | "cobblestone" => MAT_PATH,
+            "mud" => MAT_MUD, "grass" => MAT_GRASS, "gravel" => MAT_GRAVEL, "farmland" => MAT_FARMLAND,
             _ => tok.parse::<u8>()
                 .ok()
                 .or_else(|| world.materials.iter().find(|m| m.name.to_lowercase() == tok).map(|m| m.id))
@@ -13682,6 +13725,101 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
             }
         }
         return Ok(format!("ok: terrain expanded {} +{} ({} cells added)", dir, n, added));
+    }
+    if cmd == "resize_terrain" {
+        let width_m = kv_opt_num("width_m", 0.0)?.clamp(20.0, 25000.0);
+        let depth_m = kv_opt_num("depth_m", 0.0)?.clamp(20.0, 25000.0);
+        let old_cells = world.cells();
+        if old_cells.is_empty() {
+            return Err("editor: resize_terrain needs an existing terrain".into());
+        }
+        let old_cs = world.cell_size_m.max(0.5);
+        let max_span = width_m.max(depth_m);
+        let req_cell_m = kv.get("cell_m").and_then(|s| s.parse::<f64>().ok());
+        let approx_cell = req_cell_m
+            .unwrap_or_else(|| {
+                if max_span <= 120.0 { 1.0 }
+                else if max_span <= 600.0 { 5.0 }
+                else if max_span <= 1500.0 { 12.0 }
+                else if max_span <= 4000.0 { 32.0 }
+                else { (max_span / 110.0).ceil() }
+            })
+            .clamp(1.0, 250.0);
+        let nx = (width_m / approx_cell).round().clamp(8.0, 140.0) as i32;
+        let nz = (depth_m / approx_cell).round().clamp(8.0, 140.0) as i32;
+        let new_cs = width_m / (nx as f64);
+
+        // Snapshot existing terrain keyed by (gx, gz)
+        let mut old_by_pos: std::collections::BTreeMap<(i32, i32), TerrainCell> = std::collections::BTreeMap::new();
+        let (mut min_gx, mut max_gx, mut min_gz, mut max_gz) = (i32::MAX, i32::MIN, i32::MAX, i32::MIN);
+        for (id, c) in &old_cells {
+            old_by_pos.insert((c.gx, c.gz), *c);
+            min_gx = min_gx.min(c.gx); max_gx = max_gx.max(c.gx);
+            min_gz = min_gz.min(c.gz); max_gz = max_gz.max(c.gz);
+            world.despawn(*id);
+        }
+        world.cell_pos.clear();
+        world.active_water.clear();
+        world.active_pollution.clear();
+        world.cell_size_m = new_cs;
+
+        // Resample old terrain by exact SI meter coordinates
+        for gz in 0..nz {
+            let wz = (gz as f64 + 0.5) * new_cs;
+            let ogz = (wz / old_cs).floor() as i32;
+            for gx in 0..nx {
+                let wx = (gx as f64 + 0.5) * new_cs;
+                let ogx = (wx / old_cs).floor() as i32;
+                let (h, mat, water) = if let Some(src) = old_by_pos.get(&(ogx, ogz)) {
+                    (src.ground_h, src.material, src.water)
+                } else {
+                    let cgx = ogx.clamp(min_gx, max_gx);
+                    let cgz = ogz.clamp(min_gz, max_gz);
+                    let edge_h = old_by_pos.get(&(cgx, cgz)).map(|s| s.ground_h).unwrap_or(4.0);
+                    (edge_h.max(2.4), MAT_GRASS, 0.0)
+                };
+                let cid = world.spawn_cell(gx, gz, h, mat);
+                if water > 0.0 {
+                    if let Some(mut nc) = world.cell(cid) {
+                        nc.water = water;
+                        world.set_cell(cid, nc);
+                        world.active_water.insert(cid.0);
+                    }
+                }
+            }
+        }
+
+        // Clamp/relink existing agents & organisms into valid new bounds
+        let max_x = (nx as f64 * new_cs) - 0.5;
+        let max_z = (nz as f64 * new_cs) - 0.5;
+        for (aid, mut a) in world.agents() {
+            if let Some(pos) = world.position(aid) {
+                let cx = pos[0].clamp(0.5, max_x);
+                let cz = pos[2].clamp(0.5, max_z);
+                let (ngx, ngz) = world.pos_to_cell(cx, cz);
+                if let Some((cid, _)) = world.cell_at(ngx, ngz) {
+                    a.home_cell = cid.0;
+                    world.set_agent(aid, a);
+                    world.set_position(aid, [cx, world.ground_height_at(cx, cz), cz]);
+                }
+            }
+        }
+        for (oid, mut o) in world.organisms() {
+            if let Some(pos) = world.position(oid) {
+                let cx = pos[0].clamp(0.5, max_x);
+                let cz = pos[2].clamp(0.5, max_z);
+                let (ngx, ngz) = world.pos_to_cell(cx, cz);
+                if let Some((cid, _)) = world.cell_at(ngx, ngz) {
+                    o.cell = cid.0;
+                    world.set_organism(oid, o);
+                    world.set_position(oid, [cx, world.ground_height_at(cx, cz), cz]);
+                }
+            }
+        }
+        return Ok(format!(
+            "ok: resized terrain to {:.0}x{:.0} m ({}x{} cells @ {:.2} m/cell)",
+            nx as f64 * new_cs, nz as f64 * new_cs, nx, nz, new_cs
+        ));
     }
     if cmd == "set_mass" {
         let id = kv_id("id")?;

@@ -359,10 +359,13 @@ export const ScriptWorkspace: React.FC = () => {
     <div className="flex h-full w-full min-h-0 bg-surface-dim select-none">
       {/* Left Dock: Scripts & Wasm Rules */}
       <aside className="bg-surface-container-low border-r border-outline-variant p-gutter-sm flex flex-col gap-gutter-xs min-h-0 overflow-y-auto font-mono text-mono-sm" style={{ width: leftWidth, flexShrink: 0 }}>
-        <span className="font-title text-title-sm text-on-surface">Scripts &amp; Wasm Rules</span>
-        <div className="bg-tertiary-container/40 border border-outline-variant rounded-xs px-gutter-xs py-1 font-mono text-mono-sm text-on-surface-variant">
-          Command scripts — one core editor command per line (# comments). Run executes via the Rust bridge; Attach defines the script in core and attaches it per-entity (runs every tick, {'{self}'} = entity id). Vars/branches: `@set v n`, `@inc v d`, `@if src op val` … `@else` … `@endif` (src = var name, pos_x/y/z, speed, vx/vy/vz), `{'{var:name}'}` substitution.
-        </div>
+        <span className="font-title text-title-sm text-on-surface">Scripts</span>
+        <details className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-1 text-on-surface-variant">
+          <summary className="cursor-pointer font-label text-label-sm">Syntax help</summary>
+          <p className="mt-1 font-mono text-mono-xs leading-snug">
+            One command per line (# comment). Use {'{self}'} for entity id, @set, @inc, @if / @else / @endif, and {'{var:name}'}.
+          </p>
+        </details>
         <div className="flex gap-gutter-2xs pb-gutter-xs border-b border-outline-variant">
           <input
             value={newName}

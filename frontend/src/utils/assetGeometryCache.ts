@@ -4,6 +4,7 @@ import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 export interface CachedAssetMesh {
   group: THREE.Group;
@@ -514,14 +515,134 @@ export async function preloadMeshAssets(
 }
 
 // =========================================================================
-// Bundled Quaternius CC0 GLB Cache (shared geometry/materials, lazy load)
+// Bundled Hybrid CC0 GLB Cache (Poly Haven Photogrammetry + Quaternius Rigged)
+// Fixes SkinnedMesh cloning via SkeletonUtils.clone so humans & animals ALWAYS
+// render and animate properly; binds 1K Poly Haven PBR textures to buildings.
 // =========================================================================
 
-const bundledGlbCache = new Map<string, THREE.Group>();
+interface BundledEntry {
+  group: THREE.Group;
+  animations: THREE.AnimationClip[];
+  hasSkin: boolean;
+}
+
+const bundledGlbCache = new Map<string, BundledEntry>();
 const bundledGlbPending = new Map<string, Promise<void>>();
 const bundledGlbFailed = new Set<string>();
 const bundledGlbListeners = new Set<() => void>();
 let bundledGlbVersion = 0;
+
+// Cached architectural 1K Poly Haven PBR texture sets (lazy loaded once)
+interface PbrTexSet {
+  map: THREE.Texture;
+  normalMap: THREE.Texture;
+  roughnessMap?: THREE.Texture;
+}
+const archTexLoader = new THREE.TextureLoader();
+const archTexCache = new Map<string, PbrTexSet>();
+
+function getArchPbr(name: 'wood' | 'plaster' | 'rooftiles' | 'stonewall', repeat = 2.5): PbrTexSet {
+  const key = `${name}@${repeat}`;
+  const existing = archTexCache.get(key);
+  if (existing) return existing;
+  const setup = (url: string, isColor: boolean) => {
+    const t = archTexLoader.load(url);
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(repeat, repeat);
+    if (isColor) t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  };
+  const set: PbrTexSet = {
+    map: setup(`./assets/textures/${name}_diff.jpg`, true),
+    normalMap: setup(`./assets/textures/${name}_nor.jpg`, false),
+    roughnessMap: setup(`./assets/textures/${name}_rough.jpg`, false),
+  };
+  archTexCache.set(key, set);
+  return set;
+}
+
+function ensureBoxUvs(geo: THREE.BufferGeometry) {
+  if (geo.attributes.uv) return;
+  const pos = geo.attributes.position as THREE.BufferAttribute | undefined;
+  const nor = geo.attributes.normal as THREE.BufferAttribute | undefined;
+  if (!pos) return;
+  if (!nor) geo.computeVertexNormals();
+  const nAttr = geo.attributes.normal as THREE.BufferAttribute;
+  const uvs = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const nx = Math.abs(nAttr.getX(i)), ny = Math.abs(nAttr.getY(i)), nz = Math.abs(nAttr.getZ(i));
+    if (ny >= nx && ny >= nz) {
+      uvs[i * 2] = x * 0.4; uvs[i * 2 + 1] = z * 0.4;
+    } else if (nx >= nz) {
+      uvs[i * 2] = z * 0.4; uvs[i * 2 + 1] = y * 0.4;
+    } else {
+      uvs[i * 2] = x * 0.4; uvs[i * 2 + 1] = y * 0.4;
+    }
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+}
+
+function upgradeBuildingMaterial(mesh: THREE.Mesh, key: string): void {
+  const isArch = /(house_|hut\.|cottage\.|hall\.|school\.|clinic\.|inn\.|smithy\.|mill\.|lumbermill\.|barn\.|shrine\.|market|farm_plot\.|dock\.|watchtower\.|well\.|fence\.|cart\.|crate\.|bench\.)/i.test(key);
+  if (!isArch) return;
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  const upgraded = mats.map((rawMat) => {
+    const sm = rawMat as THREE.MeshStandardMaterial;
+    if (!sm || sm.map || (sm as unknown as { isMeshBasicMaterial?: boolean }).isMeshBasicMaterial) return rawMat;
+    const mn = (sm.name || '').toLowerCase();
+    let pbrName: 'wood' | 'plaster' | 'rooftiles' | 'stonewall' | null = null;
+    if (/window|glass|glow|water|fire|flame|leaf|leaves|grass|wheat|hay|cloth|fabric|red_cloth|blue_cloth/.test(mn)) {
+      return rawMat;
+    } else if (/roof|tile|thatch/.test(mn)) {
+      pbrName = 'rooftiles';
+    } else if (/stone|rock|brick|wall_dark|cobble|iron|metal/.test(mn)) {
+      pbrName = 'stonewall';
+    } else if (/plaster|stucco|beige|white|cream/.test(mn)) {
+      pbrName = 'plaster';
+    } else if (/wood|timber|plank|door|beam|barrel|cart|fence|brown/.test(mn)) {
+      pbrName = 'wood';
+    }
+    if (!pbrName) return rawMat;
+    ensureBoxUvs(mesh.geometry);
+    const pbr = getArchPbr(pbrName, pbrName === 'rooftiles' ? 3.2 : 2.2);
+    const cloned = sm.clone();
+    cloned.map = pbr.map;
+    cloned.normalMap = pbr.normalMap;
+    cloned.roughnessMap = pbr.roughnessMap ?? null;
+    // Blend original palette hue softly so houses keep distinct character
+    if (cloned.color) {
+      cloned.color.lerp(new THREE.Color('#ffffff'), 0.55);
+    }
+    cloned.roughness = 0.88;
+    cloned.metalness = 0.04;
+    cloned.needsUpdate = true;
+    return cloned;
+  });
+  mesh.material = Array.isArray(mesh.material) ? upgraded : upgraded[0];
+}
+
+function computeReliableBounds(root: THREE.Object3D): THREE.Box3 {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  const v = new THREE.Vector3();
+  root.traverse((obj) => {
+    const m = obj as THREE.Mesh;
+    if (!m.isMesh || !m.geometry?.attributes?.position) return;
+    const pos = m.geometry.attributes.position as THREE.BufferAttribute;
+    const step = pos.count > 4000 ? Math.max(1, Math.floor(pos.count / 1000)) : 1;
+    for (let i = 0; i < pos.count; i += step) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+      if (Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z)) {
+        box.expandByPoint(v);
+      }
+    }
+  });
+  if (box.isEmpty()) return new THREE.Box3().setFromObject(root);
+  return box;
+}
 
 export function getBundledGlbVersion(): number {
   return bundledGlbVersion;
@@ -556,6 +677,21 @@ function normalizeGlbKey(relPath: string): string {
   return `assets/3d/${clean}`;
 }
 
+function extractHumanBones(root: THREE.Object3D): Record<string, THREE.Bone> | null {
+  const found: Record<string, THREE.Bone> = {};
+  const wanted = [
+    'Hips', 'Abdomen', 'Torso', 'Chest', 'Neck', 'Head',
+    'UpperArm.L', 'LowerArm.L', 'UpperArm.R', 'LowerArm.R',
+    'UpperLeg.L', 'LowerLeg.L', 'Foot.L', 'UpperLeg.R', 'LowerLeg.R', 'Foot.R',
+  ];
+  root.traverse((o) => {
+    if ((o as THREE.Bone).isBone && wanted.includes(o.name)) {
+      found[o.name] = o as THREE.Bone;
+    }
+  });
+  return found['UpperLeg.L'] && found['UpperLeg.R'] ? found : null;
+}
+
 export function preloadBundledGlb(relPath: string, targetHeightM?: number): Promise<void> {
   const key = normalizeGlbKey(relPath);
   const cacheKey = `${key}@${targetHeightM ?? 'auto'}`;
@@ -570,12 +706,9 @@ export function preloadBundledGlb(relPath: string, targetHeightM?: number): Prom
       (gltf) => {
         try {
           const raw = gltf.scene;
-          raw.updateMatrixWorld(true);
-          const box = new THREE.Box3().setFromObject(raw);
+          const box = computeReliableBounds(raw);
           const size = new THREE.Vector3();
-          const center = new THREE.Vector3();
           box.getSize(size);
-          box.getCenter(center);
 
           if (targetHeightM && targetHeightM > 0 && size.y > 0.001) {
             const s = targetHeightM / size.y;
@@ -584,14 +717,14 @@ export function preloadBundledGlb(relPath: string, targetHeightM?: number): Prom
             const maxDim = Math.max(size.x, size.y, size.z, 0.001);
             if (maxDim > 30) raw.scale.multiplyScalar(8 / maxDim);
           }
-          raw.updateMatrixWorld(true);
-          const scaledBox = new THREE.Box3().setFromObject(raw);
+          const scaledBox = computeReliableBounds(raw);
           const scaledCenter = new THREE.Vector3();
           scaledBox.getCenter(scaledCenter);
           raw.position.x -= scaledCenter.x;
           raw.position.z -= scaledCenter.z;
           raw.position.y -= scaledBox.min.y;
 
+          let hasSkin = false;
           const wrapper = new THREE.Group();
           wrapper.add(raw);
           wrapper.traverse((obj) => {
@@ -599,10 +732,21 @@ export function preloadBundledGlb(relPath: string, targetHeightM?: number): Prom
             if (m.isMesh) {
               m.castShadow = true;
               m.receiveShadow = true;
+              if ((m as THREE.SkinnedMesh).isSkinnedMesh) {
+                hasSkin = true;
+                // Critical: never frustum-cull SkinnedMeshes whose bind-pose box lags animated bones
+                m.frustumCulled = false;
+              } else {
+                upgradeBuildingMaterial(m, key);
+              }
               m.userData = { ...(m.userData ?? {}), sharedAsset: true };
             }
           });
-          bundledGlbCache.set(cacheKey, wrapper);
+          bundledGlbCache.set(cacheKey, {
+            group: wrapper,
+            animations: gltf.animations ?? [],
+            hasSkin,
+          });
           scheduleGlbNotify();
         } catch {
           bundledGlbFailed.add(cacheKey);
@@ -626,18 +770,27 @@ export function preloadBundledGlb(relPath: string, targetHeightM?: number): Prom
 export function getBundledGlbClone(relPath: string, targetHeightM?: number): THREE.Group | null {
   const key = normalizeGlbKey(relPath);
   const cacheKey = `${key}@${targetHeightM ?? 'auto'}`;
-  const tpl = bundledGlbCache.get(cacheKey);
-  if (!tpl) {
+  const entry = bundledGlbCache.get(cacheKey);
+  if (!entry) {
     void preloadBundledGlb(key, targetHeightM);
     return null;
   }
-  const clone = tpl.clone(true);
+  const clone = entry.hasSkin
+    ? (SkeletonUtils.clone(entry.group) as THREE.Group)
+    : entry.group.clone(true);
   clone.traverse((obj) => {
     const m = obj as THREE.Mesh;
     if (m.isMesh) {
+      if ((m as THREE.SkinnedMesh).isSkinnedMesh) m.frustumCulled = false;
       m.userData = { ...(m.userData ?? {}), sharedAsset: true };
     }
   });
+  clone.userData = {
+    ...(clone.userData ?? {}),
+    hasSkin: entry.hasSkin,
+    animations: entry.animations,
+    humanBones: entry.hasSkin ? extractHumanBones(clone) : null,
+  };
   return clone;
 }
 

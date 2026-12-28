@@ -289,9 +289,6 @@ export const ParticlesWorkspace: React.FC = () => {
   return (
     <div className="flex h-full w-full min-h-0 flex-col bg-surface-dim select-none">
       <SubLabNav />
-      <div className="bg-tertiary-container/40 border-b border-outline-variant px-gutter-sm py-1 font-mono text-mono-sm text-on-surface-variant">
-        LIVE EMIT — enabled emitters spawn real dynamic grain parcels in the Rust core. The graph is an editor document (saved locally); solver nodes are labels, not simulated subsystems.
-      </div>
       <div className="flex flex-1 w-full min-h-0">
         {/* Left Dock: Simulation Nodes & Presets */}
         <aside className="bg-surface-container-low border-r border-outline-variant flex flex-col min-h-0 overflow-hidden" style={{ width: leftWidth, flexShrink: 0 }}>

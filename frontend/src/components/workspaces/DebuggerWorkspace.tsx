@@ -119,11 +119,6 @@ export const DebuggerWorkspace: React.FC = () => {
     <div className="flex h-full w-full min-h-0 bg-surface-dim select-none">
       {/* Main Profiler / Events / Emergent / Conservation Panel */}
       <main className="flex flex-col min-w-0 min-h-0 bg-surface-container-lowest flex-1">
-        <div className="bg-tertiary-container/40 border-b border-outline-variant px-gutter-sm py-1 font-mono text-mono-sm text-on-surface-variant">
-          {isElectron
-            ? 'LIVE — causal events stream from the Rust core; conservation computed from snapshot masses.'
-            : 'PREVIEW — local metrics only (open in Electron for live core telemetry).'}
-        </div>
         {breakHit && (
           <div className="bg-error-container border-b border-outline-variant px-gutter-sm py-1 font-mono text-mono-sm text-on-error-container">
             BREAKPOINT HIT — {breakHit.kind} at tick {breakHit.tick}: {breakHit.text} (sim auto-paused by core; Play/Step to continue)

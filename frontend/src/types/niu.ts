@@ -304,6 +304,11 @@ export interface EngineSettings {
   snapEnabled: boolean;
   snapStepM: number;
   angleSnapDeg: number;
+  // Camera & mouse controls
+  mouseSensitivity: number;
+  zoomSensitivity: number;
+  panSensitivity: number;
+  flySpeed: number;
   // Renderer & simulation budgets (driven by device tier, overridable)
   shadowMapSize: number;
   maxTextureSize: number;

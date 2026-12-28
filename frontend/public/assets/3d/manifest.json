@@ -1,531 +1,761 @@
 {
-  "schema_version": 1,
-  "pack": "Quaternius CC0 Cohesive Village Pack",
+  "schema_version": 2,
+  "pack": "NIU Hybrid CC0 Pack (Poly Haven Photogrammetry + PBR Textures + Quaternius Rigged Village)",
   "license": "CC0 1.0 Universal (Public Domain)",
-  "source_repo": "https://github.com/trebeljahr/quaternius-showcase",
-  "downloaded_at": "2026-12-27T15:21:39.858Z",
-  "count": 65,
-  "total_bytes": 21627784,
+  "sources": [
+    "https://polyhaven.com (CC0 1.0)",
+    "https://github.com/trebeljahr/quaternius-showcase (CC0 1.0)"
+  ],
+  "downloaded_at": "2026-12-28T05:28:41.538Z",
+  "count": 68,
+  "texture_sets": 13,
+  "total_model_bytes": 41097636,
+  "total_texture_bytes": 27326813,
+  "total_bytes": 68424449,
+  "textures": [
+    {
+      "name": "grass",
+      "source": "polyhaven:forrest_ground_01",
+      "files": [
+        "grass_diff.jpg",
+        "grass_nor.jpg",
+        "grass_rough.jpg"
+      ],
+      "bytes": 2519639
+    },
+    {
+      "name": "dirt",
+      "source": "polyhaven:aerial_ground_rock",
+      "files": [
+        "dirt_diff.jpg",
+        "dirt_nor.jpg",
+        "dirt_rough.jpg"
+      ],
+      "bytes": 1590351
+    },
+    {
+      "name": "mud",
+      "source": "polyhaven:brown_mud_02",
+      "files": [
+        "mud_diff.jpg",
+        "mud_nor.jpg",
+        "mud_rough.jpg"
+      ],
+      "bytes": 2346871
+    },
+    {
+      "name": "rock",
+      "source": "polyhaven:coast_land_rocks_01",
+      "files": [
+        "rock_diff.jpg",
+        "rock_nor.jpg",
+        "rock_rough.jpg"
+      ],
+      "bytes": 2788441
+    },
+    {
+      "name": "sand",
+      "source": "polyhaven:coast_sand_01",
+      "files": [
+        "sand_diff.jpg",
+        "sand_nor.jpg",
+        "sand_rough.jpg"
+      ],
+      "bytes": 2491332
+    },
+    {
+      "name": "clay",
+      "source": "polyhaven:clay_floor_001",
+      "files": [
+        "clay_diff.jpg",
+        "clay_nor.jpg",
+        "clay_rough.jpg"
+      ],
+      "bytes": 309835
+    },
+    {
+      "name": "cobble",
+      "source": "polyhaven:cobblestone_floor_01",
+      "files": [
+        "cobble_diff.jpg",
+        "cobble_nor.jpg",
+        "cobble_rough.jpg"
+      ],
+      "bytes": 1572669
+    },
+    {
+      "name": "gravel",
+      "source": "polyhaven:bicolour_gravel",
+      "files": [
+        "gravel_diff.jpg",
+        "gravel_nor.jpg",
+        "gravel_rough.jpg"
+      ],
+      "bytes": 3519333
+    },
+    {
+      "name": "farmland",
+      "source": "polyhaven:brown_mud_dry",
+      "files": [
+        "farmland_diff.jpg",
+        "farmland_nor.jpg",
+        "farmland_rough.jpg"
+      ],
+      "bytes": 2849933
+    },
+    {
+      "name": "wood",
+      "source": "polyhaven:wood_planks",
+      "files": [
+        "wood_diff.jpg",
+        "wood_nor.jpg",
+        "wood_rough.jpg"
+      ],
+      "bytes": 1561723
+    },
+    {
+      "name": "plaster",
+      "source": "polyhaven:clay_plaster",
+      "files": [
+        "plaster_diff.jpg",
+        "plaster_nor.jpg",
+        "plaster_rough.jpg"
+      ],
+      "bytes": 1484839
+    },
+    {
+      "name": "rooftiles",
+      "source": "polyhaven:clay_roof_tiles",
+      "files": [
+        "rooftiles_diff.jpg",
+        "rooftiles_nor.jpg",
+        "rooftiles_rough.jpg"
+      ],
+      "bytes": 2286209
+    },
+    {
+      "name": "stonewall",
+      "source": "polyhaven:medieval_blocks_05",
+      "files": [
+        "stonewall_diff.jpg",
+        "stonewall_nor.jpg",
+        "stonewall_rough.jpg"
+      ],
+      "bytes": 2005638
+    }
+  ],
   "assets": [
     {
-      "file": "house_1.glb",
-      "source": "medieval_village_pack/House_1.glb",
-      "category": "building",
-      "targetHeightM": 7.5,
-      "label": "Timber House 1",
-      "bytes": 410268
-    },
-    {
-      "file": "house_2.glb",
-      "source": "medieval_village_pack/House_2.glb",
-      "category": "building",
-      "targetHeightM": 7.8,
-      "label": "Timber House 2",
-      "bytes": 509876
-    },
-    {
-      "file": "house_3.glb",
-      "source": "medieval_village_pack/House_3.glb",
-      "category": "building",
-      "targetHeightM": 8.2,
-      "label": "Timber House 3",
-      "bytes": 258580
-    },
-    {
-      "file": "house_4.glb",
-      "source": "medieval_village_pack/House_4.glb",
-      "category": "building",
-      "targetHeightM": 7.2,
-      "label": "Timber House 4",
-      "bytes": 205028
-    },
-    {
-      "file": "hut.glb",
-      "source": "real_time_strategy_pack/Houses_FirstAge_1_Level1.glb",
-      "category": "building",
-      "targetHeightM": 5,
-      "label": "Rural Hut",
-      "bytes": 24012
-    },
-    {
-      "file": "cottage.glb",
-      "source": "real_time_strategy_pack/Houses_FirstAge_2_Level2.glb",
-      "category": "building",
-      "targetHeightM": 6.4,
-      "label": "Village Cottage",
-      "bytes": 58580
-    },
-    {
-      "file": "hall.glb",
-      "source": "real_time_strategy_pack/Barracks_FirstAge_Level2.glb",
-      "category": "building",
-      "targetHeightM": 9.5,
-      "label": "Town Hall",
-      "bytes": 137960
-    },
-    {
-      "file": "school.glb",
-      "source": "medieval_village_pack/Bell_Tower.glb",
-      "category": "building",
-      "targetHeightM": 12,
-      "label": "School / Bell Tower",
-      "bytes": 728440
-    },
-    {
-      "file": "clinic.glb",
-      "source": "real_time_strategy_pack/Houses_SecondAge_2_Level2.glb",
-      "category": "building",
-      "targetHeightM": 7.6,
-      "label": "Clinic",
-      "bytes": 180832
-    },
-    {
-      "file": "inn.glb",
-      "source": "medieval_village_pack/Inn.glb",
-      "category": "building",
-      "targetHeightM": 9.2,
-      "label": "Inn / Bakery",
-      "bytes": 468600
-    },
-    {
-      "file": "smithy.glb",
-      "source": "medieval_village_pack/Blacksmith.glb",
-      "category": "building",
-      "targetHeightM": 7,
-      "label": "Smithy / Workshop",
-      "bytes": 670832
-    },
-    {
-      "file": "mill.glb",
-      "source": "medieval_village_pack/Mill.glb",
-      "category": "building",
-      "targetHeightM": 12.5,
-      "label": "Windmill / Mill",
-      "bytes": 575508
-    },
-    {
-      "file": "lumbermill.glb",
-      "source": "medieval_village_pack/Sawmill.glb",
-      "category": "building",
-      "targetHeightM": 7.5,
-      "label": "Lumbermill",
-      "bytes": 309568
-    },
-    {
-      "file": "barn.glb",
-      "source": "medieval_village_pack/Stable.glb",
-      "category": "building",
-      "targetHeightM": 6.8,
-      "label": "Barn / Stable",
-      "bytes": 444596
-    },
-    {
-      "file": "shrine.glb",
-      "source": "medieval_village_pack/Gazebo.glb",
-      "category": "building",
-      "targetHeightM": 6.2,
-      "label": "Shrine / Gazebo",
-      "bytes": 51956
-    },
-    {
-      "file": "market.glb",
-      "source": "real_time_strategy_pack/Market_FirstAge_Level1.glb",
-      "category": "building",
-      "targetHeightM": 6.8,
-      "label": "Grand Market",
-      "bytes": 142592
-    },
-    {
-      "file": "market_stall_1.glb",
-      "source": "medieval_village_pack/MarketStand_1.glb",
-      "category": "prop",
-      "targetHeightM": 3.4,
-      "label": "Market Stall 1",
-      "bytes": 84992
-    },
-    {
-      "file": "market_stall_2.glb",
-      "source": "medieval_village_pack/MarketStand_2.glb",
-      "category": "prop",
-      "targetHeightM": 3.4,
-      "label": "Market Stall 2",
-      "bytes": 63640
-    },
-    {
-      "file": "farm_plot.glb",
-      "source": "real_time_strategy_pack/Farm_FirstAge_Level1_Wheat.glb",
-      "category": "building",
-      "targetHeightM": 4.5,
-      "label": "Farm Plot",
-      "bytes": 364112
-    },
-    {
-      "file": "dock.glb",
-      "source": "real_time_strategy_pack/Dock_FirstAge.glb",
-      "category": "building",
-      "targetHeightM": 5.2,
-      "label": "Fishing Dock",
-      "bytes": 18520
-    },
-    {
-      "file": "watchtower.glb",
-      "source": "real_time_strategy_pack/Archery_FirstAge_Level1.glb",
-      "category": "building",
-      "targetHeightM": 9.8,
-      "label": "Watchtower",
-      "bytes": 251348
-    },
-    {
-      "file": "well.glb",
-      "source": "medieval_village_pack/Well.glb",
-      "category": "prop",
-      "targetHeightM": 3.2,
-      "label": "Village Well",
-      "bytes": 110340
-    },
-    {
-      "file": "fence.glb",
-      "source": "medieval_village_pack/Fence.glb",
-      "category": "prop",
-      "targetHeightM": 1.4,
-      "label": "Timber Fence",
-      "bytes": 12348
-    },
-    {
-      "file": "cart.glb",
-      "source": "medieval_village_pack/Cart.glb",
-      "category": "prop",
-      "targetHeightM": 1.9,
-      "label": "Hand Cart",
-      "bytes": 108660
-    },
-    {
-      "file": "barrel.glb",
-      "source": "medieval_village_pack/Barrel.glb",
-      "category": "prop",
-      "targetHeightM": 1,
-      "label": "Wooden Barrel",
-      "bytes": 52384
-    },
-    {
-      "file": "crate.glb",
-      "source": "medieval_village_pack/Crate.glb",
-      "category": "prop",
-      "targetHeightM": 0.9,
-      "label": "Wooden Crate",
-      "bytes": 35776
-    },
-    {
-      "file": "hay.glb",
-      "source": "medieval_village_pack/Hay.glb",
-      "category": "prop",
-      "targetHeightM": 1.3,
-      "label": "Hay Bale",
-      "bytes": 27464
-    },
-    {
-      "file": "bench.glb",
-      "source": "medieval_village_pack/Bench_1.glb",
-      "category": "prop",
-      "targetHeightM": 0.9,
-      "label": "Timber Bench",
-      "bytes": 21952
-    },
-    {
-      "file": "bonfire.glb",
-      "source": "medieval_village_pack/Bonfire_Lit.glb",
-      "category": "prop",
-      "targetHeightM": 1.2,
-      "label": "Hearth / Bonfire",
-      "bytes": 50168
-    },
-    {
-      "file": "rock.glb",
-      "source": "medieval_village_pack/Rock_1.glb",
-      "category": "prop",
-      "targetHeightM": 2.2,
-      "label": "Field Rock",
-      "bytes": 3200
-    },
-    {
-      "file": "human_farmer.glb",
-      "source": "modular_men/Farmer.glb",
-      "category": "human",
-      "targetHeightM": 1.78,
-      "label": "Farmer",
-      "bytes": 699104
-    },
-    {
-      "file": "human_worker.glb",
-      "source": "modular_men/Worker.glb",
-      "category": "human",
-      "targetHeightM": 1.8,
-      "label": "Worker / Builder",
-      "bytes": 673480
-    },
-    {
-      "file": "human_casual.glb",
-      "source": "modular_men/Casual.glb",
-      "category": "human",
-      "targetHeightM": 1.76,
-      "label": "Villager (Man)",
-      "bytes": 785308
-    },
-    {
-      "file": "human_adventurer.glb",
-      "source": "modular_men/Adventurer.glb",
-      "category": "human",
-      "targetHeightM": 1.8,
-      "label": "Trader / Scout",
-      "bytes": 1272560
-    },
-    {
-      "file": "human_woman_medieval.glb",
-      "source": "modular_women/Medieval.glb",
-      "category": "human",
-      "targetHeightM": 1.66,
-      "label": "Villager (Woman)",
-      "bytes": 811776
-    },
-    {
-      "file": "human_woman_worker.glb",
-      "source": "modular_women/Worker.glb",
-      "category": "human",
-      "targetHeightM": 1.67,
-      "label": "Artisan (Woman)",
-      "bytes": 772396
-    },
-    {
-      "file": "human_woman_casual.glb",
-      "source": "modular_women/Casual.glb",
-      "category": "human",
-      "targetHeightM": 1.65,
-      "label": "Herbalist / Cook",
-      "bytes": 804896
-    },
-    {
-      "file": "human_woman_formal.glb",
-      "source": "modular_women/Formal.glb",
-      "category": "human",
-      "targetHeightM": 1.68,
-      "label": "Elder / Scholar",
-      "bytes": 772040
-    },
-    {
-      "file": "cow.glb",
-      "source": "animals_pack/Cow.glb",
-      "category": "animal",
-      "targetHeightM": 1.55,
-      "label": "Cow",
-      "bytes": 643984
-    },
-    {
-      "file": "bull.glb",
-      "source": "animals_pack/Bull.glb",
-      "category": "animal",
-      "targetHeightM": 1.65,
-      "label": "Bull",
-      "bytes": 647140
-    },
-    {
-      "file": "horse.glb",
-      "source": "animals_pack/Horse.glb",
-      "category": "animal",
-      "targetHeightM": 1.85,
-      "label": "Horse",
-      "bytes": 682356
-    },
-    {
-      "file": "donkey.glb",
-      "source": "animals_pack/Donkey.glb",
-      "category": "animal",
-      "targetHeightM": 1.35,
-      "label": "Donkey",
-      "bytes": 667168
-    },
-    {
-      "file": "dog.glb",
-      "source": "animals_pack/Husky.glb",
-      "category": "animal",
-      "targetHeightM": 0.85,
-      "label": "Dog (Husky)",
-      "bytes": 577176
-    },
-    {
-      "file": "dog_shiba.glb",
-      "source": "animals_pack/ShibaInu.glb",
-      "category": "animal",
-      "targetHeightM": 0.65,
-      "label": "Dog (Shiba)",
-      "bytes": 540592
-    },
-    {
-      "file": "fox.glb",
-      "source": "animals_pack/Fox.glb",
-      "category": "animal",
-      "targetHeightM": 0.6,
-      "label": "Fox",
-      "bytes": 590112
-    },
-    {
-      "file": "wolf.glb",
-      "source": "animals_pack/Wolf.glb",
-      "category": "animal",
-      "targetHeightM": 0.95,
-      "label": "Wolf / Predator",
-      "bytes": 608660
-    },
-    {
-      "file": "deer.glb",
-      "source": "animals_pack/Deer.glb",
-      "category": "animal",
-      "targetHeightM": 1.75,
-      "label": "Deer / Grazer",
-      "bytes": 662108
-    },
-    {
-      "file": "sheep.glb",
-      "source": "animals_pack/Alpaca.glb",
-      "category": "animal",
-      "targetHeightM": 1.3,
-      "label": "Sheep / Flock",
-      "bytes": 647464
-    },
-    {
-      "file": "fish.glb",
-      "source": "fish_pack/Fish1.glb",
-      "category": "fish",
-      "targetHeightM": 0.45,
-      "label": "River Fish",
-      "bytes": 70268
-    },
-    {
-      "file": "fish_2.glb",
-      "source": "fish_pack/Fish2.glb",
-      "category": "fish",
-      "targetHeightM": 0.55,
-      "label": "Bay Fish",
-      "bytes": 63620
-    },
-    {
-      "file": "rat.glb",
-      "source": "easy_enemies_pack/Rat.glb",
-      "category": "animal",
-      "targetHeightM": 0.35,
-      "label": "Rat",
-      "bytes": 550764
-    },
-    {
-      "file": "snake.glb",
-      "source": "easy_enemies_pack/Snake.glb",
-      "category": "animal",
-      "targetHeightM": 0.55,
-      "label": "Snake",
-      "bytes": 216696
-    },
-    {
-      "file": "frog.glb",
-      "source": "easy_enemies_pack/Frog.glb",
-      "category": "animal",
-      "targetHeightM": 0.3,
-      "label": "Frog",
-      "bytes": 587360
-    },
-    {
-      "file": "tree_oak.glb",
-      "source": "nature_pack/CommonTree_1.glb",
-      "category": "flora",
-      "targetHeightM": 10,
-      "label": "Oak Tree",
-      "bytes": 158708
-    },
-    {
-      "file": "tree_oak_2.glb",
-      "source": "nature_pack/CommonTree_2.glb",
-      "category": "flora",
-      "targetHeightM": 9,
-      "label": "Broadleaf Tree",
-      "bytes": 162108
-    },
-    {
       "file": "tree_pine.glb",
-      "source": "nature_pack/PineTree_1.glb",
+      "source": "polyhaven:pine_tree_01",
       "category": "flora",
-      "targetHeightM": 13,
-      "label": "Pine Tree",
-      "bytes": 106060
-    },
-    {
-      "file": "tree_palm.glb",
-      "source": "nature_pack/PalmTree_1.glb",
-      "category": "flora",
-      "targetHeightM": 9.5,
-      "label": "Palm Tree",
-      "bytes": 100824
+      "targetHeightM": 12.5,
+      "label": "Pine Tree (Photogrammetry)",
+      "bytes": 106060,
+      "provider": "Poly Haven (CC0 1.0)"
     },
     {
       "file": "tree_willow.glb",
-      "source": "nature_pack/Willow_1.glb",
+      "source": "polyhaven:jacaranda_tree",
       "category": "flora",
-      "targetHeightM": 11,
-      "label": "Willow Tree",
-      "bytes": 109088
+      "targetHeightM": 10.5,
+      "label": "Canopy Tree (Photogrammetry)",
+      "bytes": 109088,
+      "provider": "Poly Haven (CC0 1.0)"
     },
     {
       "file": "tree_birch.glb",
-      "source": "nature_pack/BirchTree_1.glb",
+      "source": "polyhaven:fir_tree_01",
       "category": "flora",
-      "targetHeightM": 10.5,
-      "label": "Birch Tree",
-      "bytes": 98204
-    },
-    {
-      "file": "bush.glb",
-      "source": "nature_pack/Bush_1.glb",
-      "category": "flora",
-      "targetHeightM": 1.6,
-      "label": "Shrub",
-      "bytes": 21348
+      "targetHeightM": 11.5,
+      "label": "Fir Tree (Photogrammetry)",
+      "bytes": 98204,
+      "provider": "Poly Haven (CC0 1.0)"
     },
     {
       "file": "bush_berries.glb",
-      "source": "nature_pack/BushBerries_1.glb",
+      "source": "polyhaven:fir_sapling_medium",
       "category": "flora",
       "targetHeightM": 1.7,
-      "label": "Berry Bush",
-      "bytes": 50896
+      "label": "Young Fir / Shrub",
+      "bytes": 50896,
+      "provider": "Poly Haven (CC0 1.0)"
     },
     {
-      "file": "wheat.glb",
-      "source": "nature_pack/Wheat.glb",
+      "file": "fern.glb",
+      "source": "polyhaven:fern_02",
       "category": "flora",
-      "targetHeightM": 1.1,
-      "label": "Wheat / Crops",
-      "bytes": 24108
+      "targetHeightM": 0.85,
+      "label": "Forest Fern",
+      "bytes": 1143580,
+      "provider": "Poly Haven (CC0 1.0)"
+    },
+    {
+      "file": "grass_tuft.glb",
+      "source": "polyhaven:grass_medium_01",
+      "category": "flora",
+      "targetHeightM": 0.55,
+      "label": "Grass Tuft",
+      "bytes": 3053888,
+      "provider": "Poly Haven (CC0 1.0)"
     },
     {
       "file": "flowers.glb",
-      "source": "nature_pack/Flowers.glb",
-      "category": "flora",
-      "targetHeightM": 0.65,
-      "label": "Wildflowers",
-      "bytes": 26560
-    },
-    {
-      "file": "mushroom.glb",
-      "source": "crops_pack/Mushroom_1.glb",
+      "source": "polyhaven:flower_gazania",
       "category": "flora",
       "targetHeightM": 0.45,
-      "label": "Fungi / Mushroom",
-      "bytes": 11388
+      "label": "Wildflowers",
+      "bytes": 2840956,
+      "provider": "Poly Haven (CC0 1.0)"
+    },
+    {
+      "file": "rock.glb",
+      "source": "polyhaven:boulder_01",
+      "category": "prop",
+      "targetHeightM": 2.1,
+      "label": "Scanned Boulder",
+      "bytes": 5770992,
+      "provider": "Poly Haven (CC0 1.0)"
+    },
+    {
+      "file": "rock_moss.glb",
+      "source": "polyhaven:rock_moss_set_01",
+      "category": "prop",
+      "targetHeightM": 1.6,
+      "label": "Mossy Rock",
+      "bytes": 1933008,
+      "provider": "Poly Haven (CC0 1.0)"
     },
     {
       "file": "wood_log.glb",
-      "source": "nature_pack/WoodLog.glb",
+      "source": "polyhaven:dead_tree_trunk",
       "category": "prop",
+      "targetHeightM": 1.1,
+      "label": "Dead Tree Trunk",
+      "bytes": 4786520,
+      "provider": "Poly Haven (CC0 1.0)"
+    },
+    {
+      "file": "barrel.glb",
+      "source": "polyhaven:Barrel_01",
+      "category": "prop",
+      "targetHeightM": 1,
+      "label": "Wooden Barrel (PBR)",
+      "bytes": 52384,
+      "provider": "Poly Haven (CC0 1.0)"
+    },
+    {
+      "file": "house_1.glb",
+      "source": "quaternius:medieval_village_pack/House_1.glb",
+      "category": "building",
+      "targetHeightM": 7.5,
+      "label": "Timber House 1",
+      "bytes": 410268,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "house_2.glb",
+      "source": "quaternius:medieval_village_pack/House_2.glb",
+      "category": "building",
+      "targetHeightM": 7.8,
+      "label": "Timber House 2",
+      "bytes": 509876,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "house_3.glb",
+      "source": "quaternius:medieval_village_pack/House_3.glb",
+      "category": "building",
+      "targetHeightM": 8.2,
+      "label": "Timber House 3",
+      "bytes": 258580,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "house_4.glb",
+      "source": "quaternius:medieval_village_pack/House_4.glb",
+      "category": "building",
+      "targetHeightM": 7.2,
+      "label": "Timber House 4",
+      "bytes": 205028,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "hut.glb",
+      "source": "quaternius:real_time_strategy_pack/Houses_FirstAge_1_Level1.glb",
+      "category": "building",
+      "targetHeightM": 5,
+      "label": "Rural Hut",
+      "bytes": 24012,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "cottage.glb",
+      "source": "quaternius:real_time_strategy_pack/Houses_FirstAge_2_Level2.glb",
+      "category": "building",
+      "targetHeightM": 6.4,
+      "label": "Village Cottage",
+      "bytes": 58580,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "hall.glb",
+      "source": "quaternius:real_time_strategy_pack/Barracks_FirstAge_Level2.glb",
+      "category": "building",
+      "targetHeightM": 9.5,
+      "label": "Town Hall",
+      "bytes": 137960,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "school.glb",
+      "source": "quaternius:medieval_village_pack/Bell_Tower.glb",
+      "category": "building",
+      "targetHeightM": 12,
+      "label": "School / Bell Tower",
+      "bytes": 728440,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "clinic.glb",
+      "source": "quaternius:real_time_strategy_pack/Houses_SecondAge_2_Level2.glb",
+      "category": "building",
+      "targetHeightM": 7.6,
+      "label": "Clinic",
+      "bytes": 180832,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "inn.glb",
+      "source": "quaternius:medieval_village_pack/Inn.glb",
+      "category": "building",
+      "targetHeightM": 9.2,
+      "label": "Inn / Bakery",
+      "bytes": 468600,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "smithy.glb",
+      "source": "quaternius:medieval_village_pack/Blacksmith.glb",
+      "category": "building",
+      "targetHeightM": 7,
+      "label": "Smithy / Workshop",
+      "bytes": 670832,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "mill.glb",
+      "source": "quaternius:medieval_village_pack/Mill.glb",
+      "category": "building",
+      "targetHeightM": 12.5,
+      "label": "Windmill / Mill",
+      "bytes": 575508,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "lumbermill.glb",
+      "source": "quaternius:medieval_village_pack/Sawmill.glb",
+      "category": "building",
+      "targetHeightM": 7.5,
+      "label": "Lumbermill",
+      "bytes": 309568,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "barn.glb",
+      "source": "quaternius:medieval_village_pack/Stable.glb",
+      "category": "building",
+      "targetHeightM": 6.8,
+      "label": "Barn / Stable",
+      "bytes": 444596,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "shrine.glb",
+      "source": "quaternius:medieval_village_pack/Gazebo.glb",
+      "category": "building",
+      "targetHeightM": 6.2,
+      "label": "Shrine / Gazebo",
+      "bytes": 51956,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "market.glb",
+      "source": "quaternius:real_time_strategy_pack/Market_FirstAge_Level1.glb",
+      "category": "building",
+      "targetHeightM": 6.8,
+      "label": "Grand Market",
+      "bytes": 142592,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "market_stall_1.glb",
+      "source": "quaternius:medieval_village_pack/MarketStand_1.glb",
+      "category": "prop",
+      "targetHeightM": 3.4,
+      "label": "Market Stall 1",
+      "bytes": 84992,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "market_stall_2.glb",
+      "source": "quaternius:medieval_village_pack/MarketStand_2.glb",
+      "category": "prop",
+      "targetHeightM": 3.4,
+      "label": "Market Stall 2",
+      "bytes": 63640,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "farm_plot.glb",
+      "source": "quaternius:real_time_strategy_pack/Farm_FirstAge_Level1_Wheat.glb",
+      "category": "building",
+      "targetHeightM": 4.5,
+      "label": "Farm Plot",
+      "bytes": 364112,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "dock.glb",
+      "source": "quaternius:real_time_strategy_pack/Dock_FirstAge.glb",
+      "category": "building",
+      "targetHeightM": 5.2,
+      "label": "Fishing Dock",
+      "bytes": 18520,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "watchtower.glb",
+      "source": "quaternius:real_time_strategy_pack/Archery_FirstAge_Level1.glb",
+      "category": "building",
+      "targetHeightM": 9.8,
+      "label": "Watchtower",
+      "bytes": 251348,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "well.glb",
+      "source": "quaternius:medieval_village_pack/Well.glb",
+      "category": "prop",
+      "targetHeightM": 3.2,
+      "label": "Village Well",
+      "bytes": 110340,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "fence.glb",
+      "source": "quaternius:medieval_village_pack/Fence.glb",
+      "category": "prop",
+      "targetHeightM": 1.4,
+      "label": "Timber Fence",
+      "bytes": 12348,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "cart.glb",
+      "source": "quaternius:medieval_village_pack/Cart.glb",
+      "category": "prop",
+      "targetHeightM": 1.9,
+      "label": "Hand Cart",
+      "bytes": 108660,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "crate.glb",
+      "source": "quaternius:medieval_village_pack/Crate.glb",
+      "category": "prop",
+      "targetHeightM": 0.9,
+      "label": "Wooden Crate",
+      "bytes": 35776,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "hay.glb",
+      "source": "quaternius:medieval_village_pack/Hay.glb",
+      "category": "prop",
+      "targetHeightM": 1.3,
+      "label": "Hay Bale",
+      "bytes": 27464,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "bench.glb",
+      "source": "quaternius:medieval_village_pack/Bench_1.glb",
+      "category": "prop",
+      "targetHeightM": 0.9,
+      "label": "Timber Bench",
+      "bytes": 21952,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "bonfire.glb",
+      "source": "quaternius:medieval_village_pack/Bonfire_Lit.glb",
+      "category": "prop",
+      "targetHeightM": 1.2,
+      "label": "Hearth / Bonfire",
+      "bytes": 50168,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "human_farmer.glb",
+      "source": "quaternius:modular_men/Farmer.glb",
+      "category": "human",
+      "targetHeightM": 1.78,
+      "label": "Farmer",
+      "bytes": 699104,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "human_worker.glb",
+      "source": "quaternius:modular_men/Worker.glb",
+      "category": "human",
+      "targetHeightM": 1.8,
+      "label": "Worker / Builder",
+      "bytes": 673480,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "human_casual.glb",
+      "source": "quaternius:modular_men/Casual.glb",
+      "category": "human",
+      "targetHeightM": 1.76,
+      "label": "Villager (Man)",
+      "bytes": 785308,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "human_adventurer.glb",
+      "source": "quaternius:modular_men/Adventurer.glb",
+      "category": "human",
+      "targetHeightM": 1.8,
+      "label": "Trader / Scout",
+      "bytes": 1272560,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "human_woman_medieval.glb",
+      "source": "quaternius:modular_women/Medieval.glb",
+      "category": "human",
+      "targetHeightM": 1.66,
+      "label": "Villager (Woman)",
+      "bytes": 811776,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "human_woman_worker.glb",
+      "source": "quaternius:modular_women/Worker.glb",
+      "category": "human",
+      "targetHeightM": 1.67,
+      "label": "Artisan (Woman)",
+      "bytes": 772396,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "human_woman_casual.glb",
+      "source": "quaternius:modular_women/Casual.glb",
+      "category": "human",
+      "targetHeightM": 1.65,
+      "label": "Herbalist / Cook",
+      "bytes": 804896,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "human_woman_formal.glb",
+      "source": "quaternius:modular_women/Formal.glb",
+      "category": "human",
+      "targetHeightM": 1.68,
+      "label": "Elder / Scholar",
+      "bytes": 772040,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "cow.glb",
+      "source": "quaternius:animals_pack/Cow.glb",
+      "category": "animal",
+      "targetHeightM": 1.55,
+      "label": "Cow",
+      "bytes": 643984,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "bull.glb",
+      "source": "quaternius:animals_pack/Bull.glb",
+      "category": "animal",
+      "targetHeightM": 1.65,
+      "label": "Bull",
+      "bytes": 647140,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "horse.glb",
+      "source": "quaternius:animals_pack/Horse.glb",
+      "category": "animal",
+      "targetHeightM": 1.85,
+      "label": "Horse",
+      "bytes": 682356,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "donkey.glb",
+      "source": "quaternius:animals_pack/Donkey.glb",
+      "category": "animal",
+      "targetHeightM": 1.35,
+      "label": "Donkey",
+      "bytes": 667168,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "dog.glb",
+      "source": "quaternius:animals_pack/Husky.glb",
+      "category": "animal",
       "targetHeightM": 0.85,
-      "label": "Timber Log",
-      "bytes": 29332
+      "label": "Dog (Husky)",
+      "bytes": 577176,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "dog_shiba.glb",
+      "source": "quaternius:animals_pack/ShibaInu.glb",
+      "category": "animal",
+      "targetHeightM": 0.65,
+      "label": "Dog (Shiba)",
+      "bytes": 540592,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "fox.glb",
+      "source": "quaternius:animals_pack/Fox.glb",
+      "category": "animal",
+      "targetHeightM": 0.6,
+      "label": "Fox",
+      "bytes": 590112,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "wolf.glb",
+      "source": "quaternius:animals_pack/Wolf.glb",
+      "category": "animal",
+      "targetHeightM": 0.95,
+      "label": "Wolf / Predator",
+      "bytes": 608660,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "deer.glb",
+      "source": "quaternius:animals_pack/Deer.glb",
+      "category": "animal",
+      "targetHeightM": 1.75,
+      "label": "Deer / Grazer",
+      "bytes": 662108,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "sheep.glb",
+      "source": "quaternius:animals_pack/Alpaca.glb",
+      "category": "animal",
+      "targetHeightM": 1.3,
+      "label": "Sheep / Flock",
+      "bytes": 647464,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "fish.glb",
+      "source": "quaternius:fish_pack/Fish1.glb",
+      "category": "fish",
+      "targetHeightM": 0.45,
+      "label": "River Fish",
+      "bytes": 70268,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "fish_2.glb",
+      "source": "quaternius:fish_pack/Fish2.glb",
+      "category": "fish",
+      "targetHeightM": 0.55,
+      "label": "Bay Fish",
+      "bytes": 63620,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "rat.glb",
+      "source": "quaternius:easy_enemies_pack/Rat.glb",
+      "category": "animal",
+      "targetHeightM": 0.35,
+      "label": "Rat",
+      "bytes": 550764,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "snake.glb",
+      "source": "quaternius:easy_enemies_pack/Snake.glb",
+      "category": "animal",
+      "targetHeightM": 0.55,
+      "label": "Snake",
+      "bytes": 216696,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "frog.glb",
+      "source": "quaternius:easy_enemies_pack/Frog.glb",
+      "category": "animal",
+      "targetHeightM": 0.3,
+      "label": "Frog",
+      "bytes": 587360,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "tree_oak.glb",
+      "source": "quaternius:nature_pack/CommonTree_1.glb",
+      "category": "flora",
+      "targetHeightM": 10.5,
+      "label": "Oak Tree",
+      "bytes": 158708,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "tree_oak_2.glb",
+      "source": "quaternius:nature_pack/CommonTree_2.glb",
+      "category": "flora",
+      "targetHeightM": 9.5,
+      "label": "Broadleaf Tree",
+      "bytes": 162108,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "bush.glb",
+      "source": "quaternius:nature_pack/Bush_1.glb",
+      "category": "flora",
+      "targetHeightM": 1.6,
+      "label": "Shrub",
+      "bytes": 21348,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "tree_palm.glb",
+      "source": "quaternius:nature_pack/PalmTree_1.glb",
+      "category": "flora",
+      "targetHeightM": 9.5,
+      "label": "Palm Tree",
+      "bytes": 100824,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "wheat.glb",
+      "source": "quaternius:nature_pack/Wheat.glb",
+      "category": "flora",
+      "targetHeightM": 1.1,
+      "label": "Wheat / Crops",
+      "bytes": 24108,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "mushroom.glb",
+      "source": "quaternius:crops_pack/Mushroom_1.glb",
+      "category": "flora",
+      "targetHeightM": 0.45,
+      "label": "Fungi / Mushroom",
+      "bytes": 11388,
+      "provider": "Quaternius (CC0 1.0)"
     }
   ]
 }

@@ -26,11 +26,20 @@ function stableHash(s: string): number {
   return h >>> 0;
 }
 
+const HEAVY_MICRO_GLBS = new Set([
+  'wood_log.glb',
+  'rock.glb',
+  'rock_moss.glb',
+  'grass_tuft.glb',
+  'flowers.glb',
+]);
+
 function resolveBundledGlbSpec(entity: EntityNode): { file: string; heightM: number } | null {
   // 1. Authoritative model_path from Rust core scenario/spawn
   const sp = (entity.sourcePath || '').trim().replace(/\\/g, '/');
   if (sp.endsWith('.glb') && (sp.includes('assets/3d/') || !sp.includes('/'))) {
     const file = sp.split('/').pop() || sp;
+    if (HEAVY_MICRO_GLBS.has(file)) return null;
     return { file, heightM: HEIGHT_BY_FILE[file] ?? 2.0 };
   }
 
@@ -91,9 +100,12 @@ function resolveBundledGlbSpec(entity: EntityNode): { file: string; heightM: num
   if (lower.includes('birch')) return { file: 'tree_birch.glb', heightM: 10.5 };
   if (lower.includes('oak') || lower.includes('tree')) return { file: TREE_MODELS[h % TREE_MODELS.length], heightM: 10 };
   if (lower.includes('fungi') || lower.includes('mushroom')) return { file: 'mushroom.glb', heightM: 0.45 };
-  if (lower.includes('wheat') || lower.includes('grass')) return { file: 'wheat.glb', heightM: 1.1 };
-  if (lower.includes('flower')) return { file: 'flowers.glb', heightM: 0.65 };
+  if (lower.includes('fern')) return { file: 'fern.glb', heightM: 0.85 };
+  if (lower.includes('flower')) return null;
+  if (lower.includes('wheat')) return { file: 'wheat.glb', heightM: 1.1 };
+  if (lower.includes('grass')) return null;
   if (lower.includes('bush') || lower.includes('shrub')) return { file: h % 2 === 0 ? 'bush.glb' : 'bush_berries.glb', heightM: 1.6 };
+  if (lower.includes('moss') && lower.includes('rock')) return null;
   if (lower.includes('barrel')) return { file: 'barrel.glb', heightM: 1.0 };
   if (lower.includes('crate')) return { file: 'crate.glb', heightM: 0.9 };
   if (lower.includes('cart')) return { file: 'cart.glb', heightM: 1.9 };
@@ -101,8 +113,8 @@ function resolveBundledGlbSpec(entity: EntityNode): { file: string; heightM: num
   if (lower.includes('hay')) return { file: 'hay.glb', heightM: 1.3 };
   if (lower.includes('bench')) return { file: 'bench.glb', heightM: 0.9 };
   if (lower.includes('bonfire') || lower.includes('fire')) return { file: 'bonfire.glb', heightM: 1.2 };
-  if (lower.includes('log')) return { file: 'wood_log.glb', heightM: 0.85 };
-  if (lower.includes('rock') || lower.includes('boulder') || entity.partKind === 'rock') return { file: 'rock.glb', heightM: 2.2 };
+  if (lower.includes('log')) return null;
+  if (lower.includes('rock') || lower.includes('boulder') || entity.partKind === 'rock') return null;
   return null;
 }
 
@@ -121,20 +133,26 @@ const HEIGHT_BY_FILE: Record<string, number> = {
   'dog.glb': 0.85, 'dog_shiba.glb': 0.65, 'fox.glb': 0.6, 'wolf.glb': 0.95,
   'deer.glb': 1.75, 'sheep.glb': 1.3, 'fish.glb': 0.45, 'fish_2.glb': 0.55,
   'rat.glb': 0.35, 'snake.glb': 0.55, 'frog.glb': 0.3,
-  'tree_oak.glb': 10, 'tree_oak_2.glb': 9, 'tree_pine.glb': 13, 'tree_palm.glb': 9.5,
-  'tree_willow.glb': 11, 'tree_birch.glb': 10.5, 'bush.glb': 1.6, 'bush_berries.glb': 1.7,
-  'wheat.glb': 1.1, 'flowers.glb': 0.65, 'mushroom.glb': 0.45,
+  'tree_oak.glb': 10.5, 'tree_oak_2.glb': 9.5, 'tree_pine.glb': 12.5, 'tree_palm.glb': 9.5,
+  'tree_willow.glb': 10.5, 'tree_birch.glb': 11.5, 'bush.glb': 1.6, 'bush_berries.glb': 1.7,
+  'fern.glb': 0.85, 'grass_tuft.glb': 0.55, 'rock_moss.glb': 1.6,
+  'wheat.glb': 1.1, 'flowers.glb': 0.45, 'mushroom.glb': 0.45,
 };
 
 const FALLBACK_MATERIAL_COLORS: Record<string, string> = {
   dirt: '#6E5840',
+  mud: '#423528',
   soil: '#5E4D3B',
   topsoil: '#4E6E3E',
-  grass: '#4E783D',
-  sand: '#CBB88D',
-  stone: '#6E747E',
-  clay: '#A96B4F',
-  path: '#8E7D65',
+  grass: '#3B6E30',
+  farmland: '#5B4530',
+  gravel: '#7F7E7A',
+  sand: '#C2AE80',
+  stone: '#666D77',
+  rock: '#666D77',
+  clay: '#9E6346',
+  path: '#7D7265',
+  cobble: '#7D7265',
   wood: '#9C734B',
   woodplanks: '#9C734B',
   pinewood: '#7E5A3A',
@@ -844,14 +862,27 @@ export function buildEntityMeshGroup(
     group.add(patch);
   }
 
+  const shouldCastShadow =
+    entity.partKind === 'structure' ||
+    entity.partKind === 'prop' ||
+    (entity.partKind === 'plant' && (entity.orgHeightM ?? 0) >= 3.0);
+
+  const applyWire = (mat: THREE.Material) => {
+    if ('wireframe' in mat) {
+      (mat as THREE.MeshStandardMaterial).wireframe = wireframe;
+    }
+  };
+
   group.traverse((child) => {
     const mesh = child as THREE.Mesh;
     if (mesh.isMesh) {
-      mesh.castShadow = true;
+      mesh.castShadow = shouldCastShadow;
       mesh.receiveShadow = true;
       mesh.userData = { entityId: entity.id };
-      if (wireframe && mesh.material && !Array.isArray(mesh.material)) {
-        (mesh.material as THREE.MeshStandardMaterial).wireframe = true;
+      if (Array.isArray(mesh.material)) {
+        mesh.material.forEach(applyWire);
+      } else if (mesh.material) {
+        applyWire(mesh.material);
       }
     }
   });

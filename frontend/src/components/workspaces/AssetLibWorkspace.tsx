@@ -185,9 +185,6 @@ export const AssetLibWorkspace: React.FC = () => {
     <div className="flex h-full w-full min-h-0 bg-surface-dim select-none">
       {/* Left Dock: Content Packs, Filters, Snap-In Modules & TRIG-CLAY Pipeline */}
       <aside className="bg-surface-container-low border-r border-outline-variant flex flex-col min-h-0 overflow-y-auto" style={{ width: leftWidth, flexShrink: 0 }}>
-        <div className="bg-tertiary-container/40 border-b border-outline-variant px-gutter-sm py-1 font-mono text-mono-sm text-on-surface-variant">
-          Imports persist to the project assets folder and register in the Rust core (glTF/JSON directly; FBX/GLB/OBJ via glTF conversion).
-        </div>
         <div className="bg-surface-container-lowest border-b border-outline-variant px-gutter-sm py-gutter-xs flex items-center justify-between shrink-0">
           <span className="font-label text-label-md text-on-surface">Content Packs</span>
           <span className="font-mono text-mono-sm text-primary">{assets.length} Registry</span>

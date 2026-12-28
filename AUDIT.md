@@ -24,7 +24,7 @@ engine/
 ├── COMPLETION_PLAN_*.md         # Work log (append-only, dated)
 ├── AUDIT.md                     # This file
 ├── LICENSE                      # MIT
-├── NOTICES.md                   # Aggregated third-party licenses (MISSING)
+├── NOTICES.md                   # Aggregated third-party licenses
 ├── docs/
 │   ├── NIU_PROTOCOL.md          # Wire contract (stdio JSON-lines v1)
 │   ├── ARCHITECTURE.md          # Single authoritative architecture doc
@@ -432,3 +432,23 @@ The following were removed to clean up the repository:
 | Live `WebGL / WebGPU` renderer toggle | verified | `enable-unsafe-webgpu` in `shell/src/main/main.ts`; lazy `three/webgpu` `WebGPURenderer` chunk (`208.94 kB` gzip) on isolated float-attribute scene mirror; `verify-v5b.cjs` confirmed `label: "Renderer: WebGPU"`, `18 FPS · WebGPU` rendered live, `0` `GL_INVALID_OPERATION`, `consoleErrors=[]`, `pageErrors=[]` |
 | Terrain PBR & 15 km water separation | verified | `liveSyncToScene: false`, terrain fresnel off + micro-detail on, rich biome palette + `dry >= 2.4 m` / `water <= -1.6 m` (`dryLow=0`, `wetCells=3012`), `polygonOffset` water & `camNear=2.0`; visually verified in `v5_3d_village.png`, `v5_3d_fullmap.png`, `v5b_webgpu.png`, `v5b_physics.png` |
 | Frontend/shell checks & packaging | verified | `tsc --noEmit` (`0` errors), `vitest run` (`6/6`), `vite build` (`0` duplicate-key warnings), `shell build:main` (`0` errors), `electron-builder --win --dir` passed |
+
+
+---
+
+## 2026-12-28 (v6/v7) — Audit Verification & UI/Performance Fix Receipt
+
+| Area | Status | Evidence |
+|------|--------|----------|
+| `tools/build_release_core.ps1` | verified | Built release `niu-core.exe` (2m 34s) & staged via `shell/scripts/stage-core.mjs` |
+| `data/recipes.json` (16 recipes) | verified | `cargo test --manifest-path core/Cargo.toml --lib recipe`: 2/2 passed |
+| `shell/src/main/main.ts` `win.focus()` | implemented | Restores/shows/focuses on `ready-to-show` & `loadFile` resolve |
+| `SceneViewport3D.tsx` `webglcontextrestored` | implemented | Restores materials & invalidates terrain/chunk signatures on restore |
+| Wireframe → Realistic PBR toggle | verified | `verify-v7.cjs` + visual screenshots (`v7_wireframe_on.png`, `v7_wireframe_back_solid.png`) |
+| Compact compass (`54×54`, no text) | verified | `verify-v7.cjs`: `compassW: 54, compassH: 54, compassHasOrthoText: false` |
+| Camera sensitivity & Settings overhaul | verified | `verify-v7.cjs`: `hasCamPopover: true`, all 4 sliders present in `Controls & Camera` |
+| Shaders node add/delete & synced sliders | verified | `verify-v7.cjs`: `9 → 10 → 9` nodes, `v7_shaders_add.png` |
+| SoftTissue live mass-spring preview | verified | `verify-v7.cjs`: `hasPresets: true, bannerGone: true, nonBgPixels: 3497`, `v7_softtissue.png` |
+| Animate clean bottom timeline | verified | Visual inspection of `v7_animate_clean.png` |
+| Live Electron FPS (RTX 3050, 1.2×1.2 km village) | verified | Idle `8–9 → 30 FPS`, Running `4–6 → 17 FPS`, calls `4,682 → 2,219`, tris `2.26M → 1.11M`, `Tick 2550 → 2558`, `consoleErrors: []`, `pageErrors: []` |
+| `tsc --noEmit` / `vitest run` / `vite build` / `electron-builder` | verified | `tsc=0`, `vitest=6/6`, `build=0`, `pkg=0` |

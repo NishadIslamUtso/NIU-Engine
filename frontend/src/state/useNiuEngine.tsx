@@ -349,6 +349,7 @@ interface NiuEngineContextValue {
     direction: 'north' | 'south' | 'east' | 'west' | 'all',
     cells: number
   ) => void;
+  resizeTerrainMeters: (widthM: number, depthM: number) => Promise<void>;
   toggleTerrainMesh: (enabled: boolean) => void;
   toggleWaterPlane: (enabled: boolean) => void;
 
@@ -560,7 +561,11 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
       snapEnabled: false,
       snapStepM: 0.5,
       angleSnapDeg: 15,
-      shadowMapSize: 2048,
+      mouseSensitivity: 0.45,
+      zoomSensitivity: 0.65,
+      panSensitivity: 0.65,
+      flySpeed: 0.8,
+      shadowMapSize: 1024,
       maxTextureSize: 2048,
       maxGrains: 4096,
       maxParticles: 1024,
@@ -2226,6 +2231,28 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     [settings.undoCap, appendLog, isElectronBridge, materialSpecs]
   );
 
+  const resizeTerrainMeters = useCallback(
+    async (widthM: number, depthM: number) => {
+      const wm = Math.max(20, Math.min(25000, Math.round(widthM)));
+      const dm = Math.max(20, Math.min(25000, Math.round(depthM)));
+      if (isElectronBridge) {
+        const res = await bridgeRef.current.call({
+          type: 'command',
+          command: `apply_editor_command resize_terrain width_m=${wm} depth_m=${dm}`,
+          params: {},
+        });
+        if (res.type === 'command' && res.success) {
+          await pullBridgeSnapshotRef.current();
+          appendLog('Terrain', String(res.result ?? `Resized terrain to ${wm}×${dm} m`), 'success');
+          notify(`Terrain resized to ${wm} × ${dm} m (1:1 SI)`, 'success');
+        } else {
+          appendLog('Terrain', `Resize failed: ${String((res as { error?: string }).error ?? 'error')}`, 'error');
+        }
+      }
+    },
+    [isElectronBridge, appendLog, notify]
+  );
+
   const expandTerrain = useCallback(
     (direction: 'north' | 'south' | 'east' | 'west' | 'all', cells: number) => {
       const n = Math.max(1, Math.min(40, Math.round(cells)));
@@ -3825,6 +3852,10 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
           2: 'Sand',
           3: 'Stone',
           4: 'Path',
+          5: 'Mud',
+          6: 'Grass',
+          7: 'Gravel',
+          8: 'Farmland',
         };
         const width = maxGx - minGx + 1;
         const depth = maxGz - minGz + 1;
@@ -4056,6 +4087,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     paintOrSculptTerrainAt,
     endTerrainStroke,
     expandTerrain,
+    resizeTerrainMeters,
     toggleTerrainMesh,
     toggleWaterPlane,
     simState,

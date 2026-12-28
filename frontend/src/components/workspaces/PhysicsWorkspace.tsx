@@ -693,16 +693,6 @@ export const PhysicsWorkspace: React.FC = () => {
               {runtimeMetrics.waterVolumeM3.toFixed(2)} m³
             </span>
           </div>
-          <p className="font-body text-body-sm text-on-surface-variant pt-gutter-xs leading-relaxed">
-            LIVE CORE PARCELS — bodies are Rust-core dynamic parcels: gravity,
-            buoyancy and parcel-parcel collision (with the layer rule) run in
-            the core tick. The Chrono toggles above start the real Chrono
-            rigid-body / DEM sessions inside niu-core when the shipped
-            (chrono-feature) core accepts them; the status line shows the
-            core&apos;s own answer. Contacts/Buoyancy stage toggles only show
-            editor overlay estimates from snapshot height — not core forces.
-            Fixtures spawn real bodies; Clear Fixtures deletes them.
-          </p>
         </div>
       </aside>
       </div>

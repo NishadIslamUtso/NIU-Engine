@@ -1,14 +1,108 @@
 {
- "recipes": [
-  {
-   "name": "feast",
-   "goods_cost": 1,
-   "output_food": 4
-  },
-  {
-   "name": "herbal_remedy",
-   "skill": "herbal",
-   "heal": 25
-  }
- ]
+  "recipes": [
+    {
+      "name": "feast",
+      "goods_cost": 1.0,
+      "output_food": 4.0,
+      "parcel_mass": 0.0
+    },
+    {
+      "name": "herbal_remedy",
+      "goods_cost": 1.0,
+      "skill": "herbal",
+      "heal": 25.0,
+      "parcel_mass": 0.0
+    },
+    {
+      "name": "bake_bread",
+      "goods_cost": 0.4,
+      "output_food": 2.2,
+      "parcel_mass": 0.0
+    },
+    {
+      "name": "mill_flour",
+      "goods_cost": 0.5,
+      "output_food": 1.4,
+      "output_goods": 0.3,
+      "parcel_mass": 0.0
+    },
+    {
+      "name": "smoke_fish",
+      "goods_cost": 0.35,
+      "output_food": 1.8,
+      "parcel_mass": 0.0
+    },
+    {
+      "name": "brew_ale",
+      "goods_cost": 0.6,
+      "output_food": 1.1,
+      "output_goods": 0.45,
+      "parcel_mass": 0.0
+    },
+    {
+      "name": "burn_charcoal",
+      "goods_cost": 2.0,
+      "skill": "charcoal",
+      "parcel_fuel": 1.8,
+      "parcel_mass": 1.0
+    },
+    {
+      "name": "knap_stone_tool",
+      "goods_cost": 1.0,
+      "skill": "tool",
+      "output_goods": 0.6,
+      "parcel_mass": 1.0
+    },
+    {
+      "name": "forge_iron_tool",
+      "goods_cost": 1.8,
+      "skill": "tool",
+      "output_goods": 2.4,
+      "parcel_mass": 1.5
+    },
+    {
+      "name": "saw_timber",
+      "goods_cost": 0.8,
+      "output_goods": 1.25,
+      "parcel_fuel": 0.6,
+      "parcel_mass": 2.0
+    },
+    {
+      "name": "hew_masonry",
+      "goods_cost": 0.9,
+      "output_goods": 1.35,
+      "parcel_mass": 3.5
+    },
+    {
+      "name": "weave_cloth",
+      "goods_cost": 0.7,
+      "output_goods": 1.2,
+      "parcel_mass": 0.4
+    },
+    {
+      "name": "fire_pottery",
+      "goods_cost": 0.6,
+      "output_goods": 1.1,
+      "parcel_mass": 1.2
+    },
+    {
+      "name": "twist_rope",
+      "goods_cost": 0.3,
+      "output_goods": 0.55,
+      "parcel_mass": 0.35
+    },
+    {
+      "name": "tan_leather",
+      "goods_cost": 0.85,
+      "output_goods": 1.45,
+      "parcel_mass": 0.9
+    },
+    {
+      "name": "render_candle",
+      "goods_cost": 0.25,
+      "output_goods": 0.4,
+      "parcel_fuel": 0.35,
+      "parcel_mass": 0.2
+    }
+  ]
 }

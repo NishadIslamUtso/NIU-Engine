@@ -986,8 +986,8 @@ const WorkbenchShell: React.FC = () => {
       <RoadmapModal />
       <NewProjectModal />
 
-      {/* Bottom Engine Status Strip (keeps top header uncluttered at 1440×900) */}
-      <footer className="flex h-6 shrink-0 select-none items-center justify-between border-t border-outline-variant bg-surface-container-lowest px-gutter-sm font-mono text-[11px] text-on-surface-variant">
+      {/* Bottom Engine Status Strip */}
+      <footer className="flex h-6 shrink-0 select-none items-center justify-between border-t border-outline-variant bg-surface-container-lowest px-gutter-sm font-mono text-mono-xs text-on-surface-variant">
         <div className="flex items-center gap-gutter-md">
           <span className="inline-flex items-center gap-1.5 text-on-surface">
             <span
@@ -996,19 +996,16 @@ const WorkbenchShell: React.FC = () => {
               }`}
               aria-hidden="true"
             />
-            {bridgeStatus.mode}
+            {bridgeStatus.mode === 'Embedded Core' ? 'Ready' : bridgeStatus.mode}
           </span>
-          <span className="tabular-nums">Tier: {settings.deviceTier === 'standard' ? 'Standard' : settings.deviceTier}</span>
-          <span className="tabular-nums">Tick: {simTick}</span>
           <span className="tabular-nums">
-            Day {worldTime.day} · {String(Math.floor(((worldTime.hourOfDay % 24) + 24) % 24)).padStart(2, '0')}:{String(Math.floor((((worldTime.hourOfDay % 24) + 24) % 24 % 1) * 60)).padStart(2, '0')} · {Math.round(worldTime.dayLengthIrlSec / 60)}m/day
+            Day {worldTime.day} · {String(Math.floor(((worldTime.hourOfDay % 24) + 24) % 24)).padStart(2, '0')}:{String(Math.floor((((worldTime.hourOfDay % 24) + 24) % 24 % 1) * 60)).padStart(2, '0')}
           </span>
-          <span className="tabular-nums">Entities: {world.entities.length}</span>
+          <span className="tabular-nums">{world.entities.length} objects</span>
         </div>
         <div className="flex items-center gap-gutter-md">
-          <span className="tabular-nums">State: {simState}</span>
-          <span>Protocol v1</span>
-          <span className="hidden sm:inline tabular-nums">Hash: {deterministicHash}</span>
+          <span className="capitalize tabular-nums">{simState}</span>
+          <span className="tabular-nums">Tick {simTick}</span>
         </div>
       </footer>
 

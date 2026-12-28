@@ -117,3 +117,26 @@
 - **Real `WebGL / WebGPU` renderer toggle (`shell/src/main/main.ts`, `SceneViewport3D.tsx`):** Enabled `enable-unsafe-webgpu` in Electron and wired lazy `three/webgpu` `WebGPURenderer` (`208.94 kB` gzip chunk) onto an isolated float-attribute scene mirror (`buildIsolatedWebGpuScene`) with synced directional light target & IBL-free compensation so shared WebGL `SkinnedMesh` buffers are never mutated. Verified live in Electron (`Renderer: WebGPU`, `18 FPS · WebGPU`, zero `GL_INVALID_OPERATION`).
 - **Terrain PBR & 15 km water separation (`tools/generate_grand_village.mjs`, `useNiuEngine.tsx`, `SceneViewport3D.tsx`, `PhysicsWorkspace.tsx`):** Enforced clean `4.0+ m` bank separation (`dry >= 2.4 m`, `water <= -1.6 m`, `gz >= 106` bay, `3,012` water cells, `dryLow = 0`), defaulted `liveSyncToScene: false`, turned off terrain fresnel glow while adding meter-scale micro-detail and rich biome colors, added `polygonOffset` water (`#1B6291`, `opacity: 0.86`) and `camNear = 2.0`.
 - **Verification:** `cargo test` (`waken-chem` `4/4`, `waken-core` `calendar_advances_and_seasons` passed), `tsc --noEmit` (`0` errors), `vitest run` (`6/6`), `vite build` (`0` duplicate-key warnings), `electron-builder --win --dir` passed, `verify-v5.cjs` + `verify-v5b.cjs` passed (`consoleErrors=[]`, `pageErrors=[]`, `chemActive=true`), and screenshots visually inspected (`v5_3d_village.png`, `v5_3d_fullmap.png`, `v5b_webgpu.png`, `v5b_physics.png`).
+
+
+---
+
+## 2026-12-28 (v6/v7): Audit Fact-Check, UI/UX Declutter, Wireframe/Shaders/SoftTissue/Animate Fixes & FPS Optimization
+
+- **Third-party audit fact-check (verified on disk):**
+  - *False/wrong claims:* `pmrem.dispose()` does NOT dispose `envRT.texture` (`three.module.js:2907,3000-3015` documents caller-owned PMREMs); `OutputPass.js` EXISTS in `three@0.187.0`; Rust core `undo`/`redo` ARE implemented (`core/src/lib.rs:4218-4243,12727-12731`); `niu:recoverAutosave` IS wired in `shell/src/main/main.ts:419` and `preload.ts:11`; `tools/` has 4+ scripts, not 2; hardware GPU stays ON by default (`NIU_DISABLE_GPU=1` / `--disable-gpu` opt-out).
+  - *True claims fixed:* added `tools/build_release_core.ps1` (with `C:\mingw64\bin` auto-detection & staging); added `win.restore()/show()/focus()` on `ready-to-show` & `loadFile` resolve in `shell/src/main/main.ts`; added `webglcontextrestored` handler in `SceneViewport3D.tsx`; removed stale `(MISSING)` on `NOTICES.md` in `AUDIT.md:27`; expanded `data/recipes.json` from 2 → 16 village crafting recipes (Rust recipe tests 2/2 pass).
+  - *True architectural items still open:* `Person` cognitive struct defined vs `Agent` ticked (`core/src/lib.rs:2552-2554`), no local LLM/TTS/Whisper runtime, terrain materials not yet carryable inventory stacks, sim tick time `128.6 ms/tick` (vs unverified 5.8 ms claim).
+- **UI/UX & Bug Fixes (verified live in Electron via `verify-v7.cjs`):**
+  - Wireframe stuck bug fixed (`meshFactory.ts` + instant `useEffect([viewMode])` in `SceneViewport3D.tsx`); verified `Wireframe` → `Realistic PBR` returns cleanly to solid PBR.
+  - Mouse/Camera sensitivity added (`mouseSensitivity`, `zoomSensitivity`, `panSensitivity`, `flySpeed`) with quick viewport **Camera** popover and default **Settings → Controls & Camera** tab.
+  - `OrientationCompass.tsx` shrunk to `54×54 px` with `PERSP`/`ORTHO` text pill removed.
+  - Decluttered blueish note banners / `LIVE CORE` / `Tier:` / `Protocol` / `Hash:` strips across `App.tsx`, `SoftTissueWorkspace.tsx`, `ParticlesWorkspace.tsx`, `DebuggerWorkspace.tsx`, `AssetLibWorkspace.tsx`, `ScriptWorkspace.tsx`, `AudioWorkspace.tsx`, and `PhysicsWorkspace.tsx`.
+  - Added reusable non-blocking `InfoTip.tsx` (`pointer-events-none`) and redesigned `SettingsWorkspace.tsx` with plain human labels and mutually exclusive Escape-dismissable viewport popovers.
+  - `ShadersWorkspace.tsx`: per-node `×` delete buttons, `Delete Node` / `Backspace` / `Reset` toolbar buttons, **Connections** list, and unified preset/slider state (`nodes: 9 → 10 → 9`).
+  - `SoftTissueWorkspace.tsx`: live immediate `6×4` deformable mass-spring tissue simulator with `ResizeObserver`, strain heatmap, drag-to-deform, waveform, and optional `Sync to 3D Core` (`nonBgPixels: 3497`, `bannerGone: true`).
+  - `AnimateWorkspace.tsx`: redesigned clean bottom timeline with single transport row and collapsible `Tools ▾` drawer.
+- **Performance (measured on RTX 3050 Laptop GPU via ANGLE/D3D11, `1,200×1,200 m` village, `1,181` groups):**
+  - Eliminated per-tick terrain/scatter rebuilds (`terrainBuildSigRef`), dropped 5 ultra-high-poly Poly Haven micro-prop GLBs (`14k–101k` tris each), capped DPR at `1.25`, added per-frame frustum + distance LOD culling, throttled `shadowMap.autoUpdate = false` (refreshing on edits/sun/gizmo and every 500 ms while running).
+  - Draw calls: `4,682 → 2,219` (−53%); triangles: `2,256,883 → 1,112,605` (−51%); **idle FPS: `8–9 → 30 FPS`**; **running FPS: `4–6 → 17 FPS`** (`Tick 2550 → 2558`); `consoleErrors: []`, `pageErrors: []`.
+- **Build & Test Receipts:** `tools/build_release_core.ps1` passed & staged `niu-core.exe`; `cargo test --manifest-path core/Cargo.toml --lib recipe` 2/2 pass; frontend `tsc=0`, `vitest=6/6`, `vite build=0`; `electron-builder --win --dir=0`.

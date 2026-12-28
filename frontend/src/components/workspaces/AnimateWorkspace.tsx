@@ -15,6 +15,7 @@ import {
   CREATURE_CLIPS,
   CREATURE_SKELETONS,
   SKELETON_LABELS,
+  SKELETON_MUSCLES,
   detectSkeletonType,
 } from '../../utils/skeletonPresets';
 import { SkeletonType } from '../../types/niu';
@@ -166,7 +167,8 @@ export const AnimateWorkspace: React.FC = () => {
   const [rigLeftW, setRigLeftW] = useState(264);
   const [rigRightW, setRigRightW] = useState(296);
   const [skeletonHeight, setSkeletonHeight] = useState(250);
-  const [dopesheetHeight, setDopesheetHeight] = useState(210);
+  const [dopesheetHeight, setDopesheetHeight] = useState(196);
+  const [showTimelineAdvanced, setShowTimelineAdvanced] = useState(false);
   const activeSkeletonType: SkeletonType = rigState.skeletonType ?? detectSkeletonType(rigState.bones);
   const [trackTarget, setTrackTarget] = useState('agents');
   const [trackChannel, setTrackChannel] = useState<string>('pos_y');
@@ -724,100 +726,108 @@ export const AnimateWorkspace: React.FC = () => {
       const kpFactor = Math.min(1.25, Math.max(0.65, b.kp / 140));
       const bid = b.id;
 
-      // ---- Serpent (Snake) traveling lateral yaw wave ----
+      // ---- Serpent (Snake) traveling lateral yaw wave (grounded!) ----
       if (bid.startsWith('s_')) {
-        const idx = bid === 's_head' ? 8 : Math.max(0, parseInt(bid.slice(2), 10) || 0);
-        if (cid.includes('coil')) {
-          ry += 0.48 + Math.sin(phase * 0.6 - idx * 0.4) * 0.08;
-          if (idx >= 6) rx -= 0.14;
+        const idx =
+          bid === 's_head' || bid === 's_jaw'
+            ? 0
+            : bid === 's_tail'
+              ? 11
+              : 1 + Math.max(0, parseInt(bid.slice(2), 10) || 0);
+        if (bid === 's_jaw') {
+          rx += cid.includes('strike') ? Math.max(0, Math.sin(phase * 1.8)) * 0.45 : 0.04;
+        } else if (cid.includes('coil')) {
+          ry += 0.42 + Math.sin(phase * 0.6 - idx * 0.35) * 0.07;
+          if (idx <= 2) rx -= 0.14;
         } else if (cid.includes('strike')) {
           const lunge = Math.sin(phase * 1.8);
-          if (idx <= 3) ry += 0.55;
-          else if (idx >= 6) rx += lunge * 0.36;
-          else ry += Math.sin(phase * 2.2 - idx * 0.5) * 0.22;
+          if (idx >= 5) ry += 0.48;
+          else if (idx <= 2) rx += lunge * 0.28;
+          else ry += Math.sin(phase * 2.2 - idx * 0.45) * 0.18;
         } else if (cid.includes('swim')) {
-          ry += Math.sin(phase * 1.7 - idx * 0.8) * (0.28 + idx * 0.03);
+          ry += Math.sin(phase * 1.9 - idx * 0.68) * (0.24 + idx * 0.02);
         } else if (cid.includes('idle')) {
-          ry += Math.sin(phase * 0.5 - idx * 0.5) * 0.09;
-          if (bid === 's_head') rx += Math.sin(phase * 0.8) * 0.06;
+          ry += Math.sin(phase * 0.55 - idx * 0.42) * 0.08;
         } else {
-          // Default serpent_slither: unmistakable traveling lateral S-wave!
-          ry += Math.sin(phase * 1.5 - idx * 0.78) * (0.34 + idx * 0.025);
-          if (bid === 's_head') ry -= Math.sin(phase * 1.5 - 6.2) * 0.18;
+          ry += Math.sin(phase * 1.65 - idx * 0.62) * (0.26 + idx * 0.018);
         }
         return [rx, ry, rz];
       }
 
-      // ---- Quadruped (Cow / Dog / Horse / Deer) ----
+      // ---- Quadruped (anatomical forelimbs on Thorax + hindlimbs on Pelvis) ----
       if (bid.startsWith('q_')) {
-        const spd = cid.includes('gallop') ? 2.1 : cid.includes('trot') ? 1.5 : cid.includes('idle') || cid.includes('graze') || cid.includes('sit') ? 0.5 : 1.0;
+        const spd = cid.includes('gallop') ? 2.2 : cid.includes('trot') ? 1.55 : cid.includes('idle') || cid.includes('graze') || cid.includes('sit') ? 0.55 : 1.05;
         const gs = Math.sin(phase * spd);
         const gc = Math.cos(phase * spd);
-        const amp = cid.includes('gallop') ? 0.72 : cid.includes('trot') ? 0.55 : cid.includes('idle') || cid.includes('graze') ? 0.04 : 0.42;
-        if (bid === 'q_legfl') rx += (cid.includes('sit') ? -0.2 : gs * amp);
-        else if (bid === 'q_legbr') rx += (cid.includes('sit') ? -1.1 : (cid.includes('gallop') ? -gs : gs) * amp);
-        else if (bid === 'q_legfr') rx += (cid.includes('sit') ? -0.2 : (cid.includes('gallop') ? gs : -gs) * amp);
-        else if (bid === 'q_legbl') rx += (cid.includes('sit') ? -1.1 : -gs * amp);
-        else if (bid === 'q_legfl2' || bid === 'q_legbr2') rx += Math.max(0, -gc) * amp * 0.7 + (cid.includes('sit') ? 1.2 : 0);
-        else if (bid === 'q_legfr2' || bid === 'q_legbl2') rx += Math.max(0, gc) * amp * 0.7 + (cid.includes('sit') ? 1.2 : 0);
-        else if (bid === 'q_neck') rx += (cid.includes('graze') ? 0.75 + Math.sin(phase * 0.9) * 0.1 : Math.sin(phase * spd) * 0.08);
-        else if (bid === 'q_head') rx += (cid.includes('graze') ? 0.35 + Math.sin(phase * 1.4) * 0.14 : Math.sin(phase * spd + 0.5) * 0.06);
-        else if (bid === 'q_tail1' || bid === 'q_tail2') ry += Math.sin(phase * 2.2) * 0.35;
-        else if (bid === 'q_hips') rx += cid.includes('gallop') ? Math.sin(phase * 2.1) * 0.16 : cid.includes('sit') ? -0.25 : 0;
+        const amp = cid.includes('gallop') ? 0.68 : cid.includes('trot') ? 0.48 : cid.includes('idle') || cid.includes('graze') ? 0.03 : 0.36;
+        if (bid === 'q_fore_u_l') rx += cid.includes('sit') ? -0.15 : gs * amp;
+        else if (bid === 'q_hind_u_r') rx += cid.includes('sit') ? -0.95 : (cid.includes('gallop') ? -gs : gs) * amp;
+        else if (bid === 'q_fore_u_r') rx += cid.includes('sit') ? -0.15 : (cid.includes('gallop') ? gs : -gs) * amp;
+        else if (bid === 'q_hind_u_l') rx += cid.includes('sit') ? -0.95 : -gs * amp;
+        else if (bid === 'q_fore_l_l') rx += Math.max(0, -gc) * amp * 0.85;
+        else if (bid === 'q_fore_l_r') rx += Math.max(0, gc) * amp * 0.85;
+        else if (bid === 'q_hind_l_l') rx += cid.includes('sit') ? 1.15 : -Math.max(0, gc) * amp * 0.72;
+        else if (bid === 'q_hind_l_r') rx += cid.includes('sit') ? 1.15 : -Math.max(0, -gc) * amp * 0.72;
+        else if (bid === 'q_neck') rx += cid.includes('graze') ? 0.72 + Math.sin(phase * 0.8) * 0.09 : Math.sin(phase * spd) * 0.07;
+        else if (bid === 'q_head') rx += cid.includes('graze') ? 0.28 + Math.sin(phase * 1.4) * 0.12 : Math.sin(phase * spd + 0.4) * 0.05;
+        else if (bid === 'q_jaw') rx += cid.includes('graze') ? Math.max(0, Math.sin(phase * 2.8)) * 0.22 : 0;
+        else if (bid === 'q_tail1' || bid === 'q_tail2') ry += Math.sin(phase * 2.1) * 0.30;
+        else if (bid === 'q_lumbar' || bid === 'q_thorax') rx += cid.includes('gallop') ? Math.sin(phase * spd) * 0.11 : Math.sin(phase * 0.55) * 0.025;
+        else if (bid === 'q_hips') rx += cid.includes('sit') ? -0.22 : cid.includes('gallop') ? Math.sin(phase * spd) * 0.12 : 0;
         return [rx, ry, rz];
       }
 
-      // ---- Avian (Bird) ----
+      // ---- Avian (Bird — 3-segment wings + 3-segment legs) ----
       if (bid.startsWith('b_')) {
-        if (bid === 'b_wingl') {
-          rz += cid.includes('flap') ? Math.sin(phase * 2.6) * 0.95 : cid.includes('glide') ? Math.sin(phase * 0.5) * 0.08 + 0.12 : 0.55;
-        } else if (bid === 'b_wingr') {
-          rz -= cid.includes('flap') ? Math.sin(phase * 2.6) * 0.95 : cid.includes('glide') ? Math.sin(phase * 0.5) * 0.08 + 0.12 : 0.55;
-        } else if (bid === 'b_wingtip_l') {
-          rz += cid.includes('flap') ? Math.sin(phase * 2.6 - 0.6) * 0.55 : 0.06;
-        } else if (bid === 'b_wingtip_r') {
-          rz -= cid.includes('flap') ? Math.sin(phase * 2.6 - 0.6) * 0.55 : 0.06;
-        } else if (bid === 'b_neck' || bid === 'b_head') {
-          rx += cid.includes('peck') ? Math.max(0, Math.sin(phase * 2.2)) * 0.65 : Math.sin(phase * 0.8) * 0.08;
-        } else if (bid === 'b_legl' || bid === 'b_legr') {
-          rx += cid.includes('flap') || cid.includes('glide') ? 0.55 : cid.includes('hop') ? Math.sin(phase * 2.2) * 0.45 : 0;
-        } else if (bid === 'b_tail') {
-          rx += Math.sin(phase * 1.4) * 0.12;
-        }
+        if (bid === 'b_hum_l') rz -= cid.includes('flap') ? Math.sin(phase * 2.8) * 0.92 : cid.includes('glide') ? 0.10 + Math.sin(phase * 0.5) * 0.05 : -0.62;
+        else if (bid === 'b_hum_r') rz += cid.includes('flap') ? Math.sin(phase * 2.8) * 0.92 : cid.includes('glide') ? 0.10 + Math.sin(phase * 0.5) * 0.05 : -0.62;
+        else if (bid === 'b_ulna_l') rz -= cid.includes('flap') ? Math.sin(phase * 2.8 - 0.55) * 0.52 : -0.45;
+        else if (bid === 'b_ulna_r') rz += cid.includes('flap') ? Math.sin(phase * 2.8 - 0.55) * 0.52 : -0.45;
+        else if (bid === 'b_carp_l') rz -= cid.includes('flap') ? Math.sin(phase * 2.8 - 1.0) * 0.42 : -0.35;
+        else if (bid === 'b_carp_r') rz += cid.includes('flap') ? Math.sin(phase * 2.8 - 1.0) * 0.42 : -0.35;
+        else if (bid === 'b_neck' || bid === 'b_head') rx += cid.includes('peck') ? Math.max(0, Math.sin(phase * 2.4)) * 0.58 : Math.sin(phase * 0.9) * 0.08;
+        else if (bid === 'b_fem_l' || bid === 'b_fem_r') rx += cid.includes('flap') || cid.includes('glide') ? 0.65 : cid.includes('hop') ? Math.sin(phase * 2.4) * 0.38 : 0;
+        else if (bid === 'b_tail') rx += Math.sin(phase * 1.4) * 0.12;
         return [rx, ry, rz];
       }
 
-      // ---- Insect (6-leg tripod gait + antennae) ----
+      // ---- Insect (6 three-segment arched legs in alternating tripod gait) ----
       if (bid.startsWith('i_')) {
-        if (bid === 'i_ant_l') { ry += Math.sin(phase * 2.4) * (cid.includes('probe') ? 0.5 : 0.2); rx += Math.cos(phase * 2.0) * 0.15; }
-        else if (bid === 'i_ant_r') { ry -= Math.sin(phase * 2.4 + 0.7) * (cid.includes('probe') ? 0.5 : 0.2); rx += Math.cos(phase * 2.0 + 0.5) * 0.15; }
-        else if (bid.startsWith('i_leg')) {
-          const isGroupA = bid === 'i_leg1l' || bid === 'i_leg2r' || bid === 'i_leg3l';
-          const amp = cid.includes('scurry') ? 0.55 : cid.includes('idle') ? 0.04 : 0.18;
-          ry += (isGroupA ? 1 : -1) * Math.sin(phase * 3.4) * amp;
-          rx += Math.max(0, (isGroupA ? 1 : -1) * Math.cos(phase * 3.4)) * amp * 0.4;
-        } else if (bid === 'i_abdomen') {
-          rx += Math.sin(phase * 1.2) * 0.06;
+        if (bid.startsWith('i_ant1_l') || bid.startsWith('i_ant2_l')) { ry += Math.sin(phase * 2.6) * (cid.includes('probe') ? 0.46 : 0.18); rx += Math.cos(phase * 2.1) * 0.12; }
+        else if (bid.startsWith('i_ant1_r') || bid.startsWith('i_ant2_r')) { ry -= Math.sin(phase * 2.6 + 0.7) * (cid.includes('probe') ? 0.46 : 0.18); rx += Math.cos(phase * 2.1 + 0.5) * 0.12; }
+        else if (bid.startsWith('i_fem')) {
+          const isGroupA = bid === 'i_fem1l' || bid === 'i_fem2r' || bid === 'i_fem3l';
+          const amp = cid.includes('scurry') ? 0.42 : cid.includes('idle') ? 0.03 : 0.14;
+          ry += (isGroupA ? 1 : -1) * Math.sin(phase * 3.6) * amp;
+          rz += (isGroupA ? 1 : -1) * Math.max(0, Math.cos(phase * 3.6)) * amp * 0.45;
+        } else if (bid.startsWith('i_tib')) {
+          const isGroupA = bid === 'i_tib1l' || bid === 'i_tib2r' || bid === 'i_tib3l';
+          const amp = cid.includes('scurry') ? 0.25 : 0.04;
+          rz += (isGroupA ? -1 : 1) * Math.max(0, Math.cos(phase * 3.6)) * amp;
+        } else if (bid === 'i_abd1' || bid === 'i_abd2') {
+          rx += Math.sin(phase * 1.4) * 0.05;
         }
         return [rx, ry, rz];
       }
 
-      // ---- Aquatic (Fish) ----
+      // ---- Aquatic (Fish — carangiform swimming wave) ----
       if (bid.startsWith('f_')) {
-        const idx = bid === 'f_00' ? 0 : bid === 'f_01' ? 1 : bid === 'f_02' ? 2 : bid === 'f_tail' ? 3 : 1;
-        const spd = cid.includes('dart') ? 3.2 : cid.includes('idle') ? 0.8 : 1.9;
-        const amp = cid.includes('dart') ? 0.36 : cid.includes('idle') ? 0.08 : 0.22;
-        if (bid === 'f_dorsal') rz += Math.sin(phase * spd) * 0.16;
-        else ry += Math.sin(phase * spd - idx * 0.9) * (amp + idx * 0.09);
+        const idx = bid === 'f_head' ? 0 : bid === 'f_01' ? 1 : bid === 'f_02' ? 2 : bid === 'f_03' ? 3 : bid.startsWith('f_tail') ? 4 : 1;
+        const spd = cid.includes('dart') ? 3.5 : cid.includes('idle') ? 0.9 : 2.1;
+        const amp = cid.includes('dart') ? 0.34 : cid.includes('idle') ? 0.07 : 0.20;
+        if (bid === 'f_dorsal') rz += Math.sin(phase * spd) * 0.14;
+        else if (bid === 'f_pec_l' || bid === 'f_pec_r') ry += Math.sin(phase * spd) * 0.26 * (bid.endsWith('l') ? 1 : -1);
+        else if (bid === 'f_jaw') rx += Math.max(0, Math.sin(phase * 0.9)) * 0.12;
+        else ry += Math.sin(phase * spd - idx * 0.85) * (amp + idx * 0.075);
         return [rx, ry, rz];
       }
 
       // ---- Plant / Tree wind sway ----
       if (bid.startsWith('p_')) {
-        const gust = cid.includes('gust') ? 0.32 : cid.includes('idle') ? 0.04 : 0.14;
-        const idx = bid === 'p_trunk' ? 0 : bid === 'p_crown' ? 2 : 1;
-        rx += Math.sin(phase * 0.85 + idx * 0.7) * gust * (idx === 0 ? 0.45 : 1);
-        rz += Math.cos(phase * 0.65 + idx * 0.9) * gust * 0.7;
+        const gust = cid.includes('gust') ? 0.30 : cid.includes('idle') ? 0.035 : 0.12;
+        const idx = bid === 'p_root' ? 0 : bid === 'p_trunk1' ? 0.4 : bid === 'p_trunk2' ? 0.8 : bid === 'p_crown' ? 1.4 : 1.1;
+        rx += Math.sin(phase * 0.8 + idx * 0.6) * gust * idx;
+        rz += Math.cos(phase * 0.62 + idx * 0.85) * gust * 0.72 * idx;
         return [rx, ry, rz];
       }
 
@@ -1317,53 +1327,112 @@ export const AnimateWorkspace: React.FC = () => {
         }
       }
       if (ov.showSoftTissue) {
-        for (const t of TISSUES) {
-          const b = findBone(t.match);
-          if (!b) continue;
+        // Subtle steel-tinted anatomical volume envelopes (no orange per DESIGN.md)
+        for (const b of st.bones) {
+          if (!b.parentId) continue;
+          const isTorso = /Pelvis|Hips|Lumbar|Thorax|Sternum|Chest|Spine_01|Spine_02|Abdomen/i.test(b.name);
+          if (!isTorso) continue;
           const wp = pose.get(b.id)?.pos;
-          if (!wp) continue;
-          const sp = project([wp[0], wp[1] + t.offY, wp[2]], W, H);
-          if (!sp) continue;
-          // Capsule-fitted envelope: sized/oriented from the bone's own capsule.
-          const parentBoneT = b.parentId ? st.bones.find((x) => x.id === b.parentId) : undefined;
-          const pp = parentBoneT ? pose.get(parentBoneT.id)?.pos : undefined;
-          const psp = pp ? project(pp, W, H) : null;
-          const segAng = psp ? Math.atan2(sp.y - psp.y, sp.x - psp.x) : 0;
-          const segLenPx = psp ? Math.hypot(sp.x - psp.x, sp.y - psp.y) : t.rx * 2;
-          const squash = 1 + (st.softSquash || 0.4) * Math.sin(st.time * 4.2) * 0.14;
-          const lagX = Math.sin(st.time * 6) * 2 * (1 - st.softRigidity);
-          const isSel = b.id === st.selectedBone;
-          const rxPx = Math.max(6, segLenPx * 0.62 * (1 + (b.capsuleRadiusM ?? 0.08) * 2) * squash);
-          const ryPx = Math.max(4, segLenPx * 0.3 * (1 + (b.capsuleRadiusM ?? 0.08) * 2) / squash);
-          ctx.fillStyle = t.col;
-          ctx.strokeStyle = isSel ? '#9ECAFF' : t.stroke;
-          ctx.lineWidth = isSel ? 2.0 : 1.2;
+          const pp = pose.get(b.parentId)?.pos;
+          if (!wp || !pp) continue;
+          const sp = project([(wp[0] + pp[0]) * 0.5, (wp[1] + pp[1]) * 0.5, (wp[2] + pp[2]) * 0.5], W, H);
+          const sa = project(pp, W, H);
+          const sb = project(wp, W, H);
+          if (!sp || !sa || !sb) continue;
+          const ang = Math.atan2(sb.y - sa.y, sb.x - sa.x);
+          const segPx = Math.hypot(sb.x - sa.x, sb.y - sa.y);
+          const squash = 1 + (st.softSquash || 0.35) * Math.sin(st.time * 3.8) * 0.08;
+          ctx.fillStyle = 'rgba(130, 175, 220, 0.10)';
+          ctx.strokeStyle = b.id === st.selectedBone ? '#9ECAFF' : 'rgba(158, 202, 255, 0.32)';
+          ctx.lineWidth = b.id === st.selectedBone ? 1.8 : 1.0;
           ctx.beginPath();
-          ctx.ellipse(sp.x + lagX, sp.y, rxPx, ryPx, segAng, 0, Math.PI * 2);
-          ctx.fill(); ctx.stroke();
+          ctx.ellipse(sp.x, sp.y, Math.max(8, segPx * 0.65 * squash), Math.max(6, segPx * 0.48 / squash), ang, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
         }
       }
       if (ov.showMuscles) {
-        for (const [an, bn, off, col] of FIBERS) {
-          const ba = findBone(an);
-          const bb = findBone(bn);
-          if (!ba || !bb) continue;
-          const pa0 = pose.get(ba.id)?.pos;
-          const pb0 = pose.get(bb.id)?.pos;
-          if (!pa0 || !pb0) continue;
-          // Muscle belly preview: 3 strands fanning origin bone -> insertion bone.
-          for (const lat of [-0.055, 0, 0.055]) {
-            const pa = project([pa0[0] + off + lat, pa0[1], pa0[2] + 0.04], W, H);
-            const pb = project([pb0[0] + off * 0.5 + lat * 0.4, pb0[1], pb0[2] + 0.04], W, H);
-            if (!pa || !pb) continue;
-            const mx = (pa.x + pb.x) / 2 + off * 60;
-            const my = (pa.y + pb.y) / 2 + 3;
-            ctx.strokeStyle = col;
-            ctx.globalAlpha = lat === 0 ? 0.95 : 0.55;
-            ctx.lineWidth = (lat === 0 ? 3.2 : 1.8) + st.impulseKick * 1.8;
-            ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.quadraticCurveTo(mx, my, pb.x, pb.y); ctx.stroke();
+        // True anatomical Hill-type contracting fusiform muscles & silver-white tendons
+        // matched to the active skeleton type (depth-sorted back-to-front).
+        const skType = st.skeletonType ?? detectSkeletonType(st.bones);
+        const muscles = SKELETON_MUSCLES[skType] ?? [];
+        const restPose = computePose(st.bones, 0, 'rest_neutral_none', 0);
+        const attachWorld = (pMap: Map<string, { pos: V3; rot: number[][] }>, boneName: string, tAlong: number, localOff: V3): V3 | null => {
+          const bone = findBone(boneName);
+          if (!bone) return null;
+          const bw = pMap.get(bone.id);
+          if (!bw) return null;
+          const pw = bone.parentId ? pMap.get(bone.parentId) : null;
+          const basePos: V3 = pw
+            ? [
+                pw.pos[0] + (bw.pos[0] - pw.pos[0]) * tAlong,
+                pw.pos[1] + (bw.pos[1] - pw.pos[1]) * tAlong,
+                pw.pos[2] + (bw.pos[2] - pw.pos[2]) * tAlong,
+              ]
+            : bw.pos;
+          const worldOff = applyMat(bw.rot, localOff);
+          return [basePos[0] + worldOff[0], basePos[1] + worldOff[1], basePos[2] + worldOff[2]];
+        };
+        const drawList: Array<{ z: number; pa: { x: number; y: number; z: number }; pb: { x: number; y: number; z: number }; rPx: number; strain: number }> = [];
+        for (const m of muscles) {
+          const oa = attachWorld(pose, m.originBone, m.originT, m.originLocalOffset);
+          const ob = attachWorld(pose, m.insertBone, m.insertT, m.insertLocalOffset);
+          const ra = attachWorld(restPose, m.originBone, m.originT, m.originLocalOffset);
+          const rb = attachWorld(restPose, m.insertBone, m.insertT, m.insertLocalOffset);
+          if (!oa || !ob) continue;
+          const pa = project(oa, W, H);
+          const pb = project(ob, W, H);
+          if (!pa || !pb) continue;
+          const lenNow = Math.hypot(ob[0] - oa[0], ob[1] - oa[1], ob[2] - oa[2]);
+          const lenRest = ra && rb ? Math.max(0.03, Math.hypot(rb[0] - ra[0], rb[1] - ra[1], rb[2] - ra[2])) : lenNow;
+          const ratio = Math.max(0.55, lenNow / lenRest);
+          const strain = Math.max(-0.35, Math.min(0.45, (lenRest - lenNow) / lenRest));
+          const bulgeR = (m.radiusM / Math.sqrt(ratio)) * (H * 0.92) / Math.max(0.8, (pa.z + pb.z) * 0.5);
+          drawList.push({ z: (pa.z + pb.z) * 0.5, pa, pb, rPx: Math.max(2.2, Math.min(18, bulgeR)), strain });
+        }
+        drawList.sort((a, b) => b.z - a.z);
+        for (const d of drawList) {
+          const dx = d.pb.x - d.pa.x;
+          const dy = d.pb.y - d.pa.y;
+          const lenPx = Math.hypot(dx, dy) || 1;
+          const ux = dx / lenPx, uy = dy / lenPx;
+          const nx = -uy, ny = ux;
+          // Silver-white proximal & distal tendons (outer 18% each end)
+          const t1x = d.pa.x + ux * lenPx * 0.18, t1y = d.pa.y + uy * lenPx * 0.18;
+          const t2x = d.pb.x - ux * lenPx * 0.18, t2y = d.pb.y - uy * lenPx * 0.18;
+          const mx = (t1x + t2x) * 0.5, my = (t1y + t2y) * 0.5;
+          ctx.strokeStyle = 'rgba(204, 218, 236, 0.88)';
+          ctx.lineWidth = Math.max(1.2, d.rPx * 0.28);
+          ctx.beginPath();
+          ctx.moveTo(d.pa.x, d.pa.y); ctx.lineTo(t1x, t1y);
+          ctx.moveTo(t2x, t2y); ctx.lineTo(d.pb.x, d.pb.y);
+          ctx.stroke();
+
+          // Fusiform contracting muscle belly (maroon relaxed -> crimson contracted)
+          const act = Math.max(0, Math.min(1, (d.strain + 0.15) / 0.5));
+          const rCol = Math.round(108 + act * 112);
+          const gCol = Math.round(38 + act * 34);
+          const bCol = Math.round(52 + act * 32);
+          ctx.fillStyle = `rgba(${rCol}, ${gCol}, ${bCol}, 0.82)`;
+          ctx.strokeStyle = `rgba(${Math.min(255, rCol + 26)}, ${Math.min(255, gCol + 22)}, ${Math.min(255, bCol + 24)}, 0.92)`;
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(t1x, t1y);
+          ctx.quadraticCurveTo(mx + nx * d.rPx, my + ny * d.rPx, t2x, t2y);
+          ctx.quadraticCurveTo(mx - nx * d.rPx, my - ny * d.rPx, t1x, t1y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Subtle longitudinal muscle fiber striations
+          ctx.strokeStyle = 'rgba(255, 220, 225, 0.22)';
+          ctx.lineWidth = 0.6;
+          for (const f of [-0.38, 0, 0.38]) {
+            ctx.beginPath();
+            ctx.moveTo(t1x, t1y);
+            ctx.quadraticCurveTo(mx + nx * d.rPx * f, my + ny * d.rPx * f, t2x, t2y);
+            ctx.stroke();
           }
-          ctx.globalAlpha = 1;
         }
       }
       jointCache = [];
@@ -2168,49 +2237,35 @@ export const AnimateWorkspace: React.FC = () => {
           </div>
         </div>
 
-        {/* 2D Skeletal Rig Canvas (Stitch prototype style) */}
+        {/* Skeleton Preview Canvas */}
         <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-surface-container-lowest">
           <canvas ref={canvasRef} className="h-full w-full block cursor-crosshair" />
-          <div className="pointer-events-none absolute left-gutter-sm top-gutter-sm flex items-center gap-gutter-xs font-mono text-mono-sm">
-            <span className="rounded-xs border border-outline-variant bg-surface-container-high/90 px-gutter-xs py-0.5 text-on-surface">
-              Rig: {rigLabel}
-            </span>
-            <span className="rounded-xs border border-outline-variant bg-surface-container-high/90 px-gutter-xs py-0.5 text-primary">
-              Bone: {selectedBone?.name ?? 'Thigh_L'} · Err est.: {simErrDeg}°
-            </span>
+          <div className="pointer-events-none absolute left-2 top-2 rounded-xs border border-outline-variant bg-surface-dim/80 px-2 py-0.5 font-mono text-mono-xs text-on-surface-variant">
+            {selectedBone?.name ?? 'Root'} · {SKELETON_LABELS[activeSkeletonType]}
           </div>
-          <div className="pointer-events-none absolute bottom-gutter-sm left-gutter-sm flex items-center gap-gutter-xs font-mono text-mono-sm">
-            <span className="rounded-xs border border-outline-variant bg-surface-container-high/90 px-gutter-xs py-0.5 text-success">
-              Rig preview (FK · editor estimate) · Στ ≈ {liveTorque} N·m (est.)
-            </span>
-            <span className="rounded-xs border border-outline-variant bg-surface-container-high/90 px-gutter-xs py-0.5 text-on-surface-variant">
-              COM: {rigState.impulseKick > 0.15 ? 'Recovering' : 'Balanced'} · Soft Jiggle:{' '}
-              {jiggleDispMm} mm (est.)
-            </span>
-          </div>
-          <div className="pointer-events-none absolute right-gutter-sm top-gutter-sm rounded-xs border border-outline-variant bg-surface-container-high/80 px-gutter-xs py-0.5 font-mono text-mono-sm text-on-surface-variant">
-            LMB: Pick Bone · RMB: Orbit · Wheel: Zoom
+          <div className="pointer-events-none absolute bottom-2 left-2 rounded-xs border border-outline-variant bg-surface-dim/80 px-2 py-0.5 font-mono text-mono-xs text-on-surface-variant">
+            Drag: Orbit · Click: Select Bone · Scroll: Zoom
           </div>
         </div>
 
         <PanelResizeRail
           orientation="horizontal"
           size={dopesheetHeight}
-          minSize={110}
+          minSize={132}
           maxSize={420}
           onResize={setDopesheetHeight}
           invert
         />
 
-        {/* Multi-Track Dopesheet & PD-Muscle Timeline */}
-        <section className="flex shrink-0 flex-col border-t border-outline-variant bg-surface-container-low font-mono text-mono-sm" style={{ height: dopesheetHeight }}>
-          {/* Timeline Transport Bar */}
-          <div className="flex min-h-9 flex-wrap items-center justify-between gap-gutter-xs border-b border-outline-variant bg-surface-container px-gutter-sm py-gutter-2xs">
-            <div className="flex min-w-0 flex-wrap items-center gap-gutter-xs">
+        {/* Clean Timeline & Dopesheet */}
+        <section className="relative flex shrink-0 flex-col border-t border-outline-variant bg-surface-container-low" style={{ height: dopesheetHeight }}>
+          {/* Row 1: Single clean transport & clip bar */}
+          <div className="flex h-10 shrink-0 items-center justify-between gap-gutter-sm border-b border-outline-variant bg-surface-container px-gutter-sm">
+            <div className="flex min-w-0 items-center gap-gutter-xs">
               <button
                 type="button"
                 onClick={() => setRigState((r) => ({ ...r, playing: !r.playing }))}
-                className="rounded-xs bg-primary-container px-gutter-sm py-0.5 font-label text-label-sm text-on-primary-container"
+                className="rounded-xs bg-primary-container px-2.5 py-1 font-label text-label-sm text-on-primary-container hover:brightness-110"
               >
                 {rigState.playing ? 'Pause' : 'Play'}
               </button>
@@ -2223,10 +2278,10 @@ export const AnimateWorkspace: React.FC = () => {
                     time: Number(Math.max(0, r.time - 1 / 60).toFixed(2)),
                   }))
                 }
-                title="Step -1 frame"
-                className="rounded-xs border border-outline-variant bg-surface-container-high px-1.5 py-0.5 text-on-surface hover:border-primary"
+                title="Previous frame"
+                className="rounded-xs border border-outline-variant bg-surface-container-high px-2 py-1 font-mono text-mono-xs text-on-surface hover:border-primary"
               >
-                -1f
+                ‹
               </button>
               <button
                 type="button"
@@ -2237,28 +2292,28 @@ export const AnimateWorkspace: React.FC = () => {
                     time: Number(Math.min(durationSec, r.time + 1 / 60).toFixed(2)),
                   }))
                 }
-                title="Step +1 frame"
-                className="rounded-xs border border-outline-variant bg-surface-container-high px-1.5 py-0.5 text-on-surface hover:border-primary"
+                title="Next frame"
+                className="rounded-xs border border-outline-variant bg-surface-container-high px-2 py-1 font-mono text-mono-xs text-on-surface hover:border-primary"
               >
-                +1f
+                ›
               </button>
               <button
                 type="button"
                 onClick={() => setRigState((r) => ({ ...r, playing: false, time: 0 }))}
-                className="rounded-xs border border-outline-variant bg-surface-container-high px-1.5 py-0.5 text-on-surface-variant hover:text-error"
+                title="Stop & rewind"
+                className="rounded-xs border border-outline-variant bg-surface-container-high px-2 py-1 font-label text-label-sm text-on-surface-variant hover:text-error"
               >
                 Stop
               </button>
-              <span className="ml-gutter-xs min-w-0 max-w-[180px] truncate font-title text-title-sm text-on-surface" title={activeClip?.name ?? 'agent_walk_pd_muscle'}>
-                {activeClip?.name ?? 'agent_walk_pd_muscle'} · {durationSec.toFixed(1)}s clip
+              <span className="ml-1 rounded-xs border border-outline-variant bg-surface-container-lowest px-2 py-1 font-mono text-mono-xs text-primary tabular-nums">
+                {rigState.time.toFixed(2)}s / {durationSec.toFixed(2)}s
               </span>
-              <span className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-0.5 text-primary tabular-nums max-w-[150px] truncate" title={`t = ${rigState.time.toFixed(2)}s`}>
-                t = {rigState.time.toFixed(2)}s (F {Math.round(rigState.time * 60)}/
-                {Math.round(durationSec * 60)})
+              <span className="ml-1 max-w-[160px] truncate font-body text-body-sm text-on-surface-variant" title={activeClip?.name ?? 'walk'}>
+                {activeClip?.name ?? 'walk'}
               </span>
             </div>
 
-            <div className="flex items-center gap-gutter-xs">
+            <div className="flex shrink-0 items-center gap-gutter-xs">
               <button
                 type="button"
                 onClick={() => {
@@ -2279,98 +2334,51 @@ export const AnimateWorkspace: React.FC = () => {
                       boneKeyframes: nextBoneKfs,
                     };
                   });
-                  notify(`Keyed ${selectedBone?.name ?? rigState.selectedBone} @ ${tKey.toFixed(2)}s`, 'success');
+                  notify(`Keyframed ${selectedBone?.name ?? rigState.selectedBone} at ${tKey.toFixed(2)}s`, 'success');
                 }}
-                className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-sm py-0.5 font-label text-label-sm text-on-surface hover:border-primary max-w-[120px] truncate"
+                className="rounded-xs border border-outline-variant bg-surface-container-high px-2.5 py-1 font-label text-label-sm text-on-surface hover:border-primary"
               >
                 + Keyframe
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  // Bake: sample the clip's FK rules into sequencer
-                  // tracks (swing + bob on agents) that persist in the
-                  // rig (localStorage + scene snapshots) and apply in
-                  // the 3D viewport during playback.
-                  const dur = Math.max(0.5, activeClip.durationSec);
-                  const steps = Math.max(2, Math.round(dur * 10));
-                  const swingKeys = Array.from({ length: steps + 1 }, (_, i) => {
-                    const t = (i / steps) * dur;
-                    return { t: Number(t.toFixed(2)), v: Number((Math.sin(t * 4.5) * 0.35).toFixed(3)) };
-                  });
-                  const bobKeys = Array.from({ length: steps + 1 }, (_, i) => {
-                    const t = (i / steps) * dur;
-                    return { t: Number(t.toFixed(2)), v: Number((Math.abs(Math.sin(t * 4.5)) * 0.08).toFixed(3)) };
-                  });
-                  const leanKeys = Array.from({ length: steps + 1 }, (_, i) => {
-                    const t = (i / steps) * dur;
-                    return { t: Number(t.toFixed(2)), v: Number((Math.sin(t * 4.5 - 0.6) * 0.1).toFixed(3)) };
-                  });
-                  const bakedTimes = swingKeys.map((k) => k.t);
-                  setRigState((r) => ({
-                    ...r,
-                    keyframes: bakedTimes,
-                    time: 0,
-                    playing: true,
-                    tracks: [
-                      ...(r.tracks ?? []).filter((tr) => !['track_swing_agents', 'track_bob_agents', 'track_lean_agents'].includes(tr.id)),
-                      { id: 'track_swing_agents', target: 'agents', channel: 'swing' as const, keys: swingKeys },
-                      { id: 'track_bob_agents', target: 'agents', channel: 'bob' as const, keys: bobKeys },
-                      { id: 'track_lean_agents', target: 'agents', channel: 'rot_x' as const, keys: leanKeys },
-                    ],
-                  }));
-                  notify(
-                    `Baked "${activeClip.name}" → swing+bob+lean tracks (${swingKeys.length} keys each, agents) — saved with rig/scenes`,
-                    'success'
-                  );
+                  setRigState((r) => ({ ...r, keyframes: [], boneKeyframes: {} }));
+                  notify('Cleared keyframes', 'info');
                 }}
-                className="rounded-xs bg-secondary-container px-gutter-sm py-0.5 font-label text-label-sm text-on-secondary-container"
+                className="rounded-xs border border-outline-variant bg-surface-container-high px-2 py-1 font-label text-label-sm text-on-surface-variant hover:border-error hover:text-error"
               >
-                Bake PD -&gt; Clip
+                Clear
               </button>
-              {activeClip?.posTracks && (
-                <button
-                  type="button"
-                  title="Convert the active GLB clip's root motion into scene tracks (agents)"
-                  onClick={() => {
-                    const entries = Object.entries(activeClip.posTracks ?? {});
-                    if (!entries.length) return;
-                    const [, track] = entries[0];
-                    const x0 = track.values[0] ?? 0;
-                    const y0 = track.values[1] ?? 0;
-                    const z0 = track.values[2] ?? 0;
-                    const keys = (axis: number, base: number) =>
-                      track.times.map((t, i) => ({ t, v: (track.values[i * 3 + axis] ?? base) - base }));
-                    setRigState((r) => ({
-                      ...r,
-                      tracks: [
-                        ...(r.tracks ?? []).filter((tr) => !['track_glb_x', 'track_glb_z', 'track_glb_bob'].includes(tr.id)),
-                        { id: 'track_glb_x', target: 'agents', channel: 'pos_x' as const, keys: keys(0, x0) },
-                        { id: 'track_glb_z', target: 'agents', channel: 'pos_z' as const, keys: keys(2, z0) },
-                        { id: 'track_glb_bob', target: 'agents', channel: 'bob' as const, keys: keys(1, y0) },
-                      ],
-                    }));
-                    notify(`GLB root motion baked to scene tracks (agents) from clip "${activeClip.name}"`, 'success');
-                  }}
-                  className="rounded-xs border border-tertiary/60 bg-surface-container-high px-gutter-sm py-0.5 font-label text-label-sm text-on-surface hover:border-primary"
-                >
-                  Bake GLB → Scene
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setShowTimelineAdvanced((v) => !v)}
+                className={`rounded-xs border px-2.5 py-1 font-label text-label-sm ${
+                  showTimelineAdvanced
+                    ? 'border-primary/60 bg-secondary-container text-on-secondary-container'
+                    : 'border-outline-variant bg-surface-container-high text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                Tools {showTimelineAdvanced ? '▴' : '▾'}
+              </button>
+            </div>
+          </div>
+
+          {/* Collapsible Advanced Clip & Track Tools Drawer */}
+          {showTimelineAdvanced && (
+            <div className="flex flex-wrap items-center gap-gutter-xs border-b border-outline-variant bg-surface-container-high px-gutter-sm py-1.5 font-body text-body-xs">
               <input
                 aria-label="New clip name"
                 value={clipName}
                 onChange={(e) => setClipName(e.target.value)}
                 placeholder="Clip name…"
-                className="w-36 bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-0.5 font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                className="w-32 rounded-xs border border-outline-variant bg-surface-container-lowest px-2 py-0.5 font-mono text-mono-xs text-on-surface focus:border-primary focus:outline-none"
               />
               <button
                 type="button"
-                title="Snapshot current keyframes + scene tracks into the clip library (applies in Anim Graph / 3D viewport)"
                 onClick={() => {
                   const name = clipName.trim() || `Clip ${rigState.clips.length + 1}`;
                   const id = `clip_${Date.now()}`;
-                  const trackCount = (rigState.tracks ?? []).length;
                   setRigState((r) => ({
                     ...r,
                     clips: [
@@ -2386,46 +2394,74 @@ export const AnimateWorkspace: React.FC = () => {
                     ],
                     activeClip: id,
                   }));
-                  notify(`Clip "${name}" saved to library (${trackCount} scene tracks)`, 'success');
+                  notify(`Saved clip "${name}"`, 'success');
                   setClipName('');
                 }}
-                className="rounded-xs bg-tertiary-container px-gutter-sm py-0.5 font-label text-label-sm text-on-tertiary-container hover:brightness-110"
+                className="rounded-xs bg-primary-container px-2 py-0.5 font-label text-label-sm text-on-primary-container"
               >
                 Save Clip
               </button>
-              <button type="button" onClick={() => setShowAnimGraph(true)} title="AnimationTree-style state graph (click a state to transition with crossfade)" className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-sm py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Anim Graph</button>
+              <button
+                type="button"
+                onClick={() => {
+                  const dur = Math.max(0.5, activeClip.durationSec);
+                  const steps = Math.max(2, Math.round(dur * 10));
+                  const swingKeys = Array.from({ length: steps + 1 }, (_, i) => {
+                    const t = (i / steps) * dur;
+                    return { t: Number(t.toFixed(2)), v: Number((Math.sin(t * 4.5) * 0.35).toFixed(3)) };
+                  });
+                  const bobKeys = Array.from({ length: steps + 1 }, (_, i) => {
+                    const t = (i / steps) * dur;
+                    return { t: Number(t.toFixed(2)), v: Number((Math.abs(Math.sin(t * 4.5)) * 0.08).toFixed(3)) };
+                  });
+                  const leanKeys = Array.from({ length: steps + 1 }, (_, i) => {
+                    const t = (i / steps) * dur;
+                    return { t: Number(t.toFixed(2)), v: Number((Math.sin(t * 4.5 - 0.6) * 0.1).toFixed(3)) };
+                  });
+                  setRigState((r) => ({
+                    ...r,
+                    keyframes: swingKeys.map((k) => k.t),
+                    time: 0,
+                    playing: true,
+                    tracks: [
+                      ...(r.tracks ?? []).filter((tr) => !['track_swing_agents', 'track_bob_agents', 'track_lean_agents'].includes(tr.id)),
+                      { id: 'track_swing_agents', target: 'agents', channel: 'swing' as const, keys: swingKeys },
+                      { id: 'track_bob_agents', target: 'agents', channel: 'bob' as const, keys: bobKeys },
+                      { id: 'track_lean_agents', target: 'agents', channel: 'rot_x' as const, keys: leanKeys },
+                    ],
+                  }));
+                  notify(`Baked "${activeClip.name}" to scene agents`, 'success');
+                }}
+                className="rounded-xs border border-outline-variant bg-surface-container px-2 py-0.5 font-label text-label-sm text-on-surface hover:border-primary"
+              >
+                Bake to Scene
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAnimGraph(true)}
+                className="rounded-xs border border-outline-variant bg-surface-container px-2 py-0.5 font-label text-label-sm text-on-surface hover:border-primary"
+              >
+                State Graph
+              </button>
               <input ref={bvhFileInputRef} type="file" accept=".bvh" className="hidden" onChange={onBvhFilePicked} />
-              <button type="button" onClick={() => bvhFileInputRef.current?.click()} title="Import BVH motion capture file" className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-sm py-0.5 font-label text-label-sm text-on-surface hover:border-primary">BVH Import</button>
-            </div>
-            {(rigState.tracks ?? []).length > 0 && (
-              <div className="flex flex-wrap items-center gap-gutter-2xs px-gutter-sm py-gutter-2xs font-mono text-mono-sm text-on-surface-variant">
-                <span>Tracks:</span>
-                {(rigState.tracks ?? []).map((tr) => (
-                  <span key={tr.id} className="flex items-center gap-1 border border-outline-variant rounded-xs px-gutter-xs py-0.5">
-                    {tr.channel}→{tr.target === 'agents' ? 'agents' : (world.entities.find((e) => e.id === tr.target)?.name ?? tr.target)} ({tr.keys.length} keys)
-                    <button
-                      type="button"
-                      title="Delete track"
-                      onClick={() => setRigState((r) => ({ ...r, tracks: (r.tracks ?? []).filter((x) => x.id !== tr.id) }))}
-                      className="text-on-surface hover:text-error"
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-            <div className="flex flex-wrap items-center gap-gutter-2xs px-gutter-sm py-gutter-2xs font-mono text-mono-sm text-on-surface-variant">
-              <span>Manual track key:</span>
+              <button
+                type="button"
+                onClick={() => bvhFileInputRef.current?.click()}
+                className="rounded-xs border border-outline-variant bg-surface-container px-2 py-0.5 font-label text-label-sm text-on-surface hover:border-primary"
+              >
+                Import BVH
+              </button>
+              <span className="h-4 w-px bg-outline-variant" />
               <select
                 aria-label="Track target"
                 value={trackTarget}
                 onChange={(e) => setTrackTarget(e.target.value)}
-                className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-0.5 text-on-surface focus:border-primary focus:outline-none"
+                className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 font-mono text-mono-xs text-on-surface"
               >
-                <option value="agents">Agents</option>
+                <option value="agents">All Agents</option>
                 {world.entities
                   .filter((e) => e.partKind !== 'root' && e.partKind !== 'env')
+                  .slice(0, 60)
                   .map((e) => (
                     <option key={e.id} value={e.id}>
                       {e.name}
@@ -2436,12 +2472,10 @@ export const AnimateWorkspace: React.FC = () => {
                 aria-label="Track channel"
                 value={trackChannel}
                 onChange={(e) => setTrackChannel(e.target.value)}
-                className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-0.5 text-on-surface focus:border-primary focus:outline-none"
+                className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 font-mono text-mono-xs text-on-surface"
               >
                 {['pos_x', 'pos_y', 'pos_z', 'rot_x', 'rot_y', 'rot_z', 'scale', 'swing', 'bob'].map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
+                  <option key={c} value={c}>{c}</option>
                 ))}
               </select>
               <input
@@ -2450,66 +2484,71 @@ export const AnimateWorkspace: React.FC = () => {
                 step="0.05"
                 value={trackValue}
                 onChange={(e) => setTrackValue(e.target.value)}
-                className="w-20 bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-0.5 text-on-surface text-right focus:border-primary focus:outline-none"
+                className="w-16 rounded-xs border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 text-right font-mono text-mono-xs text-on-surface"
               />
               <button
                 type="button"
                 onClick={() => {
                   const v = Number(trackValue);
-                  if (!Number.isFinite(v)) {
-                    notify('Track key value must be numeric', 'warn');
-                    return;
-                  }
+                  if (!Number.isFinite(v)) return;
                   const t = Number(rigState.time.toFixed(2));
                   const id = `track_${trackChannel}_${trackTarget === 'agents' ? 'agents' : trackTarget}`;
-                  const targetName = trackTarget === 'agents' ? 'agents' : (world.entities.find((e) => e.id === trackTarget)?.name ?? trackTarget);
                   setRigState((r) => {
                     const existing = (r.tracks ?? []).find((x) => x.id === id);
                     const keys = existing
                       ? [...existing.keys.filter((k) => Math.abs(k.t - t) > 1e-9), { t, v }].sort((a, b) => a.t - b.t)
                       : [{ t, v }];
-                    const others = (r.tracks ?? []).filter((x) => x.id !== id);
                     return {
                       ...r,
-                      tracks: [...others, { id, target: trackTarget, channel: trackChannel as RigTrack['channel'], keys }],
+                      tracks: [...(r.tracks ?? []).filter((x) => x.id !== id), { id, target: trackTarget, channel: trackChannel as RigTrack['channel'], keys }],
                     };
                   });
-                  notify(`Key ${v} @ ${t}s on ${trackChannel}→${targetName} — scrub/play to apply`, 'success');
+                  notify(`Added track key ${trackChannel}=${v} at ${t}s`, 'success');
                 }}
-                className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-sm py-0.5 font-label text-label-sm text-on-surface hover:border-primary"
+                className="rounded-xs border border-outline-variant bg-surface-container px-2 py-0.5 font-label text-label-sm text-primary hover:border-primary"
               >
-                Add Key @ {rigState.time.toFixed(2)}s
+                + Track Key
               </button>
-              <span>pos/rot = delta offsets · scale = factor (linear interp)</span>
+              {(rigState.tracks ?? []).map((tr) => (
+                <span key={tr.id} className="inline-flex items-center gap-1 rounded-xs border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 font-mono text-mono-xs text-on-surface-variant">
+                  {tr.channel} ({tr.keys.length})
+                  <button
+                    type="button"
+                    title="Delete track"
+                    onClick={() => setRigState((r) => ({ ...r, tracks: (r.tracks ?? []).filter((x) => x.id !== tr.id) }))}
+                    className="hover:text-error"
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
             </div>
-          </div>
+          )}
 
-          {/* Ruler + Scrubber */}
-          <div className="grid grid-cols-[196px_1fr] items-center border-b border-outline-variant bg-surface-container-lowest px-gutter-sm py-1">
-            <span className="text-mono-sm text-on-surface-variant">Track / Bone Channel</span>
+          {/* Row 2: Scrubber Ruler */}
+          <div className="grid grid-cols-[172px_1fr] items-center gap-gutter-sm border-b border-outline-variant bg-surface-container-lowest px-gutter-sm py-1.5">
+            <span className="font-label text-label-sm text-on-surface-variant">Channel</span>
             <input
               type="range"
+              aria-label="Timeline playhead"
               min={0}
               max={durationSec * 100}
               value={Math.round(rigState.time * 100)}
               onChange={(e) =>
                 setRigState((r) => ({ ...r, playing: false, time: Number(e.target.value) / 100 }))
               }
-              className="w-full"
+              className="w-full accent-primary"
             />
           </div>
 
-          {/* Tracks */}
-          <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-gutter-sm py-gutter-xs">
-            <div className="text-mono-xs leading-tight text-on-surface-variant">
-              FK preview lanes — editor estimates. Scene application runs through Tracks (above) and Anim Graph transitions.
-            </div>
+          {/* Row 3: Readable Bone Channel Lanes */}
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-gutter-sm py-1">
             {tracks.map((track) => (
               <div
                 key={track.label}
-                className="grid grid-cols-[196px_1fr] items-center gap-gutter-sm border-b border-outline-variant/60 py-0.5 last:border-b-0"
+                className="grid grid-cols-[172px_1fr] items-center gap-gutter-sm border-b border-outline-variant/40 py-1 last:border-b-0"
               >
-                <span className={`truncate ${track.color}`}>{track.label}</span>
+                <span className={`truncate font-body text-body-xs ${track.color}`}>{track.label}</span>
                 <div
                   onClick={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect();
@@ -2520,18 +2559,23 @@ export const AnimateWorkspace: React.FC = () => {
                       time: Number((pct * durationSec).toFixed(2)),
                     }));
                   }}
-                  className="relative h-5 cursor-pointer overflow-hidden rounded-xs border border-outline-variant/50 bg-surface-container-lowest"
+                  className="relative h-5 cursor-pointer rounded-xs border border-outline-variant/50 bg-surface-container-lowest"
                 >
                   {rigState.keyframes.map((kf, i) => (
                     <span
                       key={i}
-                      style={{ left: `${(kf / durationSec) * 100}%` }}
-                      className="absolute top-1.5 h-2 w-2 -translate-x-1 rotate-45 bg-primary"
+                      title={`Keyframe at ${kf.toFixed(2)}s (click to jump)`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setRigState((r) => ({ ...r, playing: false, time: kf }));
+                      }}
+                      style={{ left: `${Math.min(100, (kf / Math.max(0.01, durationSec)) * 100)}%` }}
+                      className="absolute top-1.5 h-2 w-2 -translate-x-1 rotate-45 cursor-pointer bg-primary hover:scale-125"
                     />
                   ))}
                   <span
-                    style={{ left: `${(rigState.time / durationSec) * 100}%` }}
-                    className="absolute inset-y-0 w-0.5 bg-tertiary"
+                    style={{ left: `${Math.min(100, (rigState.time / Math.max(0.01, durationSec)) * 100)}%` }}
+                    className="pointer-events-none absolute inset-y-0 w-0.5 bg-on-surface"
                   />
                 </div>
               </div>

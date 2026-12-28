@@ -190,6 +190,46 @@
    ],
    "source": "compacted soil/gravel representative composition; density/cp from CRC elemental values via composition; erosion/slope engine-tuned",
    "confidence": 0.4
+  },
+  {
+   "id": 5,
+   "name": "mud",
+   "erodibility": 1.35,
+   "stable_slope": 0.65,
+   "crystallinity": 0.05,
+   "elements": [["Si", 0.21], ["O", 0.48], ["Al", 0.08], ["Fe", 0.03], ["H", 0.14], ["C", 0.05], ["Ca", 0.01]],
+   "source": "saturated silt/clay mud composition; density/cp from CRC elemental values; erosion/slope engine-tuned",
+   "confidence": 0.45
+  },
+  {
+   "id": 6,
+   "name": "grass",
+   "erodibility": 0.35,
+   "stable_slope": 1.45,
+   "crystallinity": 0.08,
+   "elements": [["Si", 0.20], ["O", 0.46], ["Al", 0.06], ["Fe", 0.02], ["C", 0.10], ["H", 0.10], ["N", 0.03], ["Ca", 0.02]],
+   "source": "root-bound meadow turf topsoil composition; erosion/slope engine-tuned",
+   "confidence": 0.45
+  },
+  {
+   "id": 7,
+   "name": "gravel",
+   "erodibility": 0.25,
+   "stable_slope": 1.35,
+   "crystallinity": 0.65,
+   "elements": [["Si", 0.30], ["O", 0.49], ["Al", 0.06], ["Ca", 0.06], ["Fe", 0.03], ["Mg", 0.02]],
+   "source": "coarse river gravel silicate composition; erosion/slope engine-tuned",
+   "confidence": 0.55
+  },
+  {
+   "id": 8,
+   "name": "farmland",
+   "erodibility": 0.90,
+   "stable_slope": 1.00,
+   "crystallinity": 0.08,
+   "elements": [["Si", 0.22], ["O", 0.45], ["Al", 0.06], ["Fe", 0.02], ["C", 0.09], ["H", 0.09], ["N", 0.04], ["Mg", 0.01], ["K", 0.02]],
+   "source": "tilled agricultural loam composition; erosion/slope engine-tuned",
+   "confidence": 0.45
   }
  ]
 }

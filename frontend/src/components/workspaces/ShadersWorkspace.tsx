@@ -102,8 +102,61 @@ export const ShadersWorkspace: React.FC = () => {
       { id, title: 'Reroute', subtitle: 'wire bend', x: 250 + (prev.length % 5) * 24, y: 90 + (prev.length % 4) * 30, accent: '#717781', kind: 'REROUTE' },
     ]);
     setSelectedNodeId(id);
-    notify('Reroute node added — wire into its left port, out of its right port', 'success');
+    notify('Reroute node added', 'success');
   };
+
+  const deleteNode = (id: string) => {
+    const target = nodes.find((n) => n.id === id);
+    if (!target) return;
+    if (target.id === 'out' || target.kind === 'OUTPUT') {
+      notify('Cannot delete the MaterialOutput node', 'warn');
+      return;
+    }
+    const remaining = nodes.filter((n) => n.id !== id);
+    setNodes(remaining);
+    setEdges((prev) => prev.filter(([a, b]) => a !== id && b !== id));
+    if (wireFromId === id) setWireFromId(null);
+    if (selectedNodeId === id) {
+      setSelectedNodeId(remaining[0]?.id ?? 'out');
+    }
+    notify(`Removed node "${target.title}"`, 'info');
+  };
+
+  const resetGraph = () => {
+    setNodes(INITIAL_NODES);
+    setEdges(INITIAL_EDGES);
+    setWireFromId(null);
+    setSelectedNodeId('moss');
+    setCompileResult(null);
+    setShaderGraph((s) => ({
+      ...s,
+      activePreset: 'wood',
+      roughness: 0.72,
+      mossBlend: 0.22,
+      fresnel: 0.45,
+      metallic: 0.06,
+      uvScale: 2.0,
+    }));
+    notify('Shader graph reset to defaults', 'info');
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        const sel = nodes.find((n) => n.id === selectedNodeId);
+        if (sel && sel.id !== 'out' && sel.kind !== 'OUTPUT') {
+          e.preventDefault();
+          deleteNode(sel.id);
+        }
+      } else if (e.key === 'Escape' && wireFromId) {
+        setWireFromId(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   const sphereMountRef = useRef<HTMLDivElement | null>(null);
   const matRef = useRef<THREE.MeshStandardMaterial | null>(null);
@@ -220,11 +273,10 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
   }, [graphIdsKey, setShaderGraph]);
 
   type ShaderParamKey = 'roughness' | 'mossBlend' | 'fresnel' | 'metallic' | 'uvScale';
-  const nodeParam = (key: ShaderParamKey): number => activeNode?.params?.[key] ?? shaderGraph[key];
+  // Single source of truth: sliders and material presets stay 100% synced
+  // directly with shaderGraph so presets and the 3D sphere never drift apart.
+  const nodeParam = (key: ShaderParamKey): number => shaderGraph[key];
   const setNodeParam = (key: ShaderParamKey, value: number) => {
-    setNodes((prev) =>
-      prev.map((n) => (n.id === activeNode?.id ? { ...n, params: { ...n.params, [key]: value } } : n))
-    );
     setShaderGraph((s) => ({ ...s, [key]: value }));
   };
 
@@ -722,30 +774,30 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
 
       {/* Center: Toolbar + Node Graph Canvas + Bottom 3D Preview & WGSL Drawer */}
       <main className="bg-surface-container-lowest flex flex-col min-h-0 min-w-0 overflow-hidden flex-1">
-        <div className="min-h-8 py-1 bg-surface-container-low border-b border-outline-variant px-gutter-sm flex flex-wrap items-center justify-between gap-x-gutter-sm gap-y-1 shrink-0 font-mono text-mono-sm">
+        <div className="min-h-8 py-1 bg-surface-container-low border-b border-outline-variant px-gutter-sm flex flex-wrap items-center justify-between gap-x-gutter-sm gap-y-1 shrink-0 font-label text-label-sm">
           <div className="flex flex-wrap items-center gap-gutter-xs">
             <button
               type="button"
               onClick={compileShaderGraph}
               className="shrink-0 whitespace-nowrap px-gutter-sm py-0.5 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110"
             >
-              Compile WGSL
+              Compile
             </button>
             <button
               type="button"
               onClick={applyToSelected}
-              title={selectedEntity ? `Apply compiled material to ${selectedEntity.name}` : 'Select an entity first'}
+              title={selectedEntity ? `Apply material to ${selectedEntity.name}` : 'Select an entity in the Scene Tree first'}
               className="shrink-0 whitespace-nowrap px-gutter-xs py-0.5 rounded-xs bg-surface-container border border-outline-variant text-on-surface hover:border-primary"
             >
-              Apply Material
+              Apply to Selected
             </button>
             <button
               type="button"
               onClick={clearSelectedMaterial}
-              title="Remove the compiled viewport material from the selected entity"
-              className="shrink-0 whitespace-nowrap px-gutter-xs py-0.5 rounded-xs bg-surface-container border border-outline-variant text-on-surface-variant hover:border-error"
+              title="Remove custom material from the selected entity"
+              className="shrink-0 whitespace-nowrap px-gutter-xs py-0.5 rounded-xs bg-surface-container border border-outline-variant text-on-surface-variant hover:border-error hover:text-error"
             >
-              Clear Material
+              Clear
             </button>
             <button
               type="button"
@@ -758,37 +810,50 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
                   : 'bg-surface-container border-outline-variant text-on-surface-variant'
               }`}
             >
-              Live Sync 3D: {shaderGraph.liveSyncToScene ? 'ON' : 'OFF'}
+              Live Sync: {shaderGraph.liveSyncToScene ? 'ON' : 'OFF'}
+            </button>
+            <span className="h-4 w-px bg-outline-variant mx-0.5" />
+            <input
+              value={nodeSearch}
+              onChange={(e) => {
+                setNodeSearch(e.target.value);
+                const hit = nodes.find((n) => n.title.toLowerCase().includes(e.target.value.toLowerCase()));
+                if (hit) setSelectedNodeId(hit.id);
+              }}
+              placeholder="Find node…"
+              className="w-28 rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-0.5 font-mono text-mono-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={addRerouteNode}
+              className="shrink-0 whitespace-nowrap px-gutter-xs py-0.5 rounded-xs bg-surface-container border border-outline-variant text-on-surface hover:border-primary"
+            >
+              + Reroute
             </button>
             <button
               type="button"
-              onClick={() => {
-                navigator.clipboard?.writeText(JSON.stringify(shaderGraph, null, 2)).catch(() => {});
-                notify('Copied Shader Agent JSON', 'success');
-              }}
-              className="shrink-0 whitespace-nowrap px-gutter-xs py-0.5 rounded-xs bg-surface-container border border-outline-variant text-primary hover:border-primary"
+              disabled={!activeNode || activeNode.id === 'out' || activeNode.kind === 'OUTPUT'}
+              onClick={() => activeNode && deleteNode(activeNode.id)}
+              title="Delete selected node (Delete / Backspace)"
+              className="shrink-0 whitespace-nowrap px-gutter-xs py-0.5 rounded-xs bg-surface-container border border-outline-variant text-error hover:border-error disabled:opacity-35"
             >
-              Copy Agent JSON
+              Delete Node
             </button>
-            <div className="w-px h-5 bg-outline-variant mx-1" />
-            <select
-              value={shaderGraph.qualityTier || 'standard'}
-              onChange={(e) => setShaderGraph((s) => ({ ...s, qualityTier: e.target.value }))}
-              className="whitespace-nowrap px-gutter-xs py-0.5 rounded-xs bg-surface-container border border-outline-variant text-on-surface text-mono-sm"
+            <button
+              type="button"
+              onClick={resetGraph}
+              title="Restore default shader graph and material sliders"
+              className="shrink-0 whitespace-nowrap px-gutter-xs py-0.5 rounded-xs bg-surface-container border border-outline-variant text-on-surface-variant hover:border-primary hover:text-on-surface"
             >
-              <option value="ultra_low">Ultra Low</option>
-              <option value="low">Low</option>
-              <option value="standard">Standard</option>
-              <option value="high">High</option>
-            </select>
-            <span className="text-mono-xs text-on-surface-variant">Tier</span>
+              Reset
+            </button>
           </div>
-          <span className={`whitespace-nowrap shrink-0 ${compileResult?.ok === false ? 'text-error' : 'text-success'}`}>
+          <span className={`whitespace-nowrap shrink-0 font-mono text-mono-xs ${compileResult?.ok === false ? 'text-error' : compileResult?.ok ? 'text-success' : 'text-on-surface-variant'}`}>
             {compileResult
               ? compileResult.ok
-                ? `Compiled · ${nodes.length} Nodes · ${edges.length} Links`
-                : `Compile failed · ${compileResult.errors.filter((e) => !e.startsWith('warning')).length} error(s)`
-              : `Not compiled · ${nodes.length} nodes · ${edges.length} links — press Compile WGSL`}
+                ? `Compiled · ${nodes.length} nodes · ${edges.length} links`
+                : `Error · ${compileResult.errors.filter((e) => !e.startsWith('warning')).length} issue(s)`
+              : `${nodes.length} nodes · ${edges.length} links`}
           </span>
         </div>
 
@@ -885,6 +950,18 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
                 className={`absolute -right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full border ${wireFromId === n.id ? 'border-tertiary bg-tertiary' : 'border-outline bg-surface-container-highest hover:border-primary'}`}
               />
               <span className="h-3 w-3 rounded-full" style={{ backgroundColor: n.accent }} />
+              <button
+                type="button"
+                title="Remove reroute"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  deleteNode(n.id);
+                }}
+                className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full border border-outline-variant bg-surface-container-highest text-[10px] leading-none text-on-surface-variant hover:border-error hover:text-error"
+              >
+                ×
+              </button>
             </div>
           ) : (
             <div
@@ -940,9 +1017,24 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
               )}
               <div
                 style={{ borderTopColor: n.accent }}
-                className="border-t-2 px-2.5 py-1 font-title text-title-sm text-on-surface"
+                className="flex items-center justify-between gap-1 border-t-2 px-2.5 py-1 font-title text-title-sm text-on-surface"
               >
-                {n.title}
+                <span className="truncate">{n.title}</span>
+                {n.id !== 'out' && n.kind !== 'OUTPUT' && (
+                  <button
+                    type="button"
+                    aria-label={`Delete ${n.title}`}
+                    title={`Delete ${n.title}`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      deleteNode(n.id);
+                    }}
+                    className="flex h-4 w-4 shrink-0 items-center justify-center rounded-xs text-on-surface-variant hover:bg-error-container hover:text-on-error-container"
+                  >
+                    ×
+                  </button>
+                )}
               </div>
               <div className="border-t border-outline-variant bg-surface-container-low px-2.5 py-1 font-mono text-mono-xs text-on-surface-variant">
                 {n.subtitle}
@@ -950,15 +1042,11 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
             </div>
           )))}
 
-          <div className="absolute top-gutter-sm left-gutter-sm flex items-center gap-gutter-xs px-gutter-xs py-0.5 rounded-xs bg-surface-container-high/90 border border-outline-variant font-mono text-mono-sm text-on-surface">
-            <input value={nodeSearch} onChange={(e) => { setNodeSearch(e.target.value); const hit = nodes.find((n) => n.title.toLowerCase().includes(e.target.value.toLowerCase())); if (hit) setSelectedNodeId(hit.id); }} placeholder="Search nodes…" className="w-32 rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-mono text-mono-sm text-on-surface placeholder:text-on-surface-variant" />
-            <button type="button" onClick={addRerouteNode} title="Insert a reroute point (wire bend)" className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary">+ Reroute</button>
-            <span className="pointer-events-none">
-              {wireFromId
-                ? `Wiring from ${wireFromId} — Click any target input port (○)`
-                : `Shader: ${shaderGraph.activePreset}.niushader · Click port ● → ○ to Wire · Click wire to Remove`}
-            </span>
-          </div>
+          {wireFromId && (
+            <div className="pointer-events-none absolute left-2 top-2 rounded-xs border border-primary/60 bg-surface-container-high/95 px-gutter-sm py-0.5 font-mono text-mono-xs text-primary">
+              Connecting from {wireFromId} — click any input port (Esc to cancel)
+            </div>
+          )}
         </div>
 
         <PanelResizeRail orientation="horizontal" invert value={bottomHeight} min={90} max={420} onChange={setBottomHeight} />
@@ -999,15 +1087,52 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
 
       {/* Right Dock: Shader Inspector */}
       <aside className="bg-surface-container-low border-l border-outline-variant flex flex-col min-h-0 overflow-y-auto" style={{ width: rightWidth, flexShrink: 0 }}>
-        <div className="p-gutter-sm border-b border-outline-variant bg-surface-container flex items-center justify-between">
-          <span className="font-headline text-headline-sm text-on-surface truncate">
-            {activeNode?.title}
-          </span>
-          <span className="font-mono text-mono-sm text-success shrink-0">{activeNode?.kind}</span>
+        <div className="p-gutter-sm border-b border-outline-variant bg-surface-container flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="font-headline text-headline-sm text-on-surface truncate">
+              {activeNode?.title}
+            </div>
+            <div className="font-mono text-mono-xs text-on-surface-variant">{activeNode?.kind}</div>
+          </div>
+          {activeNode && activeNode.id !== 'out' && activeNode.kind !== 'OUTPUT' && (
+            <button
+              type="button"
+              onClick={() => deleteNode(activeNode.id)}
+              className="shrink-0 rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-0.5 font-label text-label-sm text-error hover:border-error"
+            >
+              Delete
+            </button>
+          )}
+        </div>
+
+        {/* Connections for the selected node */}
+        <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface">
+          Connections
+        </div>
+        <div className="p-gutter-sm flex flex-col gap-1 border-b border-outline-variant font-mono text-mono-xs">
+          {edges.filter(([a, b]) => a === activeNode?.id || b === activeNode?.id).length === 0 ? (
+            <span className="text-on-surface-variant">No wires connected</span>
+          ) : (
+            edges
+              .filter(([a, b]) => a === activeNode?.id || b === activeNode?.id)
+              .map(([a, b]) => (
+                <div key={`${a}_${b}`} className="flex items-center justify-between rounded-xs border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 text-on-surface">
+                  <span className="truncate">{a} → {b}</span>
+                  <button
+                    type="button"
+                    title="Disconnect wire"
+                    onClick={() => toggleWireConnection(a, b)}
+                    className="ml-1 text-on-surface-variant hover:text-error"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))
+          )}
         </div>
 
         <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface">
-          Surface &amp; Weathering
+          Material Properties
         </div>
         <div className="p-gutter-sm flex flex-col gap-gutter-xs border-b border-outline-variant font-mono text-mono-sm">
           <div className="flex justify-between">

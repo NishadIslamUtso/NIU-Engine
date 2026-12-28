@@ -1,9 +1,12 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 
 interface OrientationCompassProps {
   quaternion: [number, number, number, number];
   onSnapAxis: (axis: 'x' | '-x' | 'y' | '-y' | 'z' | '-z') => void;
+  onOrbitDelta?: (dx: number, dy: number) => void;
+  isOrtho?: boolean;
+  onToggleProjection?: () => void;
 }
 
 interface AxisDot {
@@ -34,7 +37,16 @@ const AXES: Array<{
 export const OrientationCompass: React.FC<OrientationCompassProps> = ({
   quaternion,
   onSnapAxis,
+  onOrbitDelta,
 }) => {
+  const dragRef = useRef<{ active: boolean; moved: boolean; lx: number; ly: number }>({
+    active: false,
+    moved: false,
+    lx: 0,
+    ly: 0,
+  });
+  const [hoveredAxis, setHoveredAxis] = useState<string | null>(null);
+
   const projected = useMemo(() => {
     const invQ = new THREE.Quaternion(
       quaternion[0],
@@ -62,69 +74,101 @@ export const OrientationCompass: React.FC<OrientationCompassProps> = ({
 
   const cx = 32;
   const cy = 32;
-  const radius = 20;
+  const radius = 19;
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    dragRef.current = { active: true, moved: false, lx: e.clientX, ly: e.clientY };
+    const onMove = (ev: PointerEvent) => {
+      if (!dragRef.current.active) return;
+      const dx = ev.clientX - dragRef.current.lx;
+      const dy = ev.clientY - dragRef.current.ly;
+      if (Math.abs(dx) + Math.abs(dy) > 2) dragRef.current.moved = true;
+      dragRef.current.lx = ev.clientX;
+      dragRef.current.ly = ev.clientY;
+      onOrbitDelta?.(dx, dy);
+    };
+    const onUp = () => {
+      dragRef.current.active = false;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
 
   return (
-    <div
-      title="Click X/Y/Z to snap view · RMB in viewport to orbit"
-      className="pointer-events-auto flex h-16 w-16 select-none items-center justify-center rounded-xs border border-outline-variant bg-surface-dim/80 hover:border-primary hover:bg-surface-dim"
-    >
-      <svg className="h-14 w-14 overflow-visible" viewBox="0 0 64 64">
-        <circle
-          cx={cx}
-          cy={cy}
-          r={24}
-          fill="none"
-          stroke="rgba(255,255,255,0.08)"
-          strokeWidth={1}
-        />
-        {projected
-          .filter((d) => d.positive)
-          .map((d) => (
-            <line
-              key={`line_${d.axisKey}`}
-              x1={cx}
-              y1={cy}
-              x2={cx + d.vx * radius}
-              y2={cy + d.vy * radius}
-              stroke={d.color}
-              strokeWidth={2}
-            />
-          ))}
-        {projected.map((d) => {
-          const px = cx + d.vx * radius;
-          const py = cy + d.vy * radius;
-          const r = d.positive ? 5.5 : 3.6;
-          return (
-            <g
-              key={d.axisKey}
-              onClick={() => onSnapAxis(d.axisKey)}
-              className="cursor-pointer"
-            >
-              <circle
-                cx={px}
-                cy={py}
-                r={r}
-                fill={d.positive ? d.color : '#2A2F3A'}
+    <div className="pointer-events-auto flex select-none flex-col items-center">
+      <div
+        onPointerDown={onPointerDown}
+        title="Drag to orbit · Click X/Y/Z to align view"
+        className="flex h-[54px] w-[54px] cursor-grab items-center justify-center rounded-full border border-outline-variant/60 bg-surface-dim/70 backdrop-blur-xs hover:border-primary/70 active:cursor-grabbing"
+      >
+        <svg className="h-[52px] w-[52px] overflow-visible" viewBox="0 0 64 64">
+          <circle
+            cx={cx}
+            cy={cy}
+            r={26}
+            fill="rgba(12,17,24,0.32)"
+            stroke="rgba(255,255,255,0.12)"
+            strokeWidth={1}
+          />
+          {projected
+            .filter((d) => d.positive)
+            .map((d) => (
+              <line
+                key={`line_${d.axisKey}`}
+                x1={cx}
+                y1={cy}
+                x2={cx + d.vx * radius}
+                y2={cy + d.vy * radius}
                 stroke={d.color}
-                strokeWidth={d.positive ? 0 : 1.2}
-                opacity={d.vz < -0.2 ? 0.6 : 0.95}
+                strokeWidth={1.8}
+                strokeLinecap="round"
+                opacity={d.vz < -0.15 ? 0.5 : 0.95}
               />
-              <text
-                x={px}
-                y={py + (d.positive ? 2.5 : 2.1)}
-                textAnchor="middle"
-                fill={d.positive ? '#FFFFFF' : d.color}
-                fontSize={d.positive ? 7 : 5.6}
-                fontWeight="700"
-                fontFamily="Spline Sans Mono, monospace"
+            ))}
+          {projected.map((d) => {
+            const px = cx + d.vx * radius;
+            const py = cy + d.vy * radius;
+            const isHover = hoveredAxis === d.axisKey;
+            const r = d.positive ? (isHover ? 6.8 : 6.0) : (isHover ? 5.0 : 4.2);
+            return (
+              <g
+                key={d.axisKey}
+                onMouseEnter={() => setHoveredAxis(d.axisKey)}
+                onMouseLeave={() => setHoveredAxis(null)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!dragRef.current.moved) onSnapAxis(d.axisKey);
+                }}
+                className="cursor-pointer"
               >
-                {d.label}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
+                <circle
+                  cx={px}
+                  cy={py}
+                  r={r}
+                  fill={d.positive ? d.color : isHover ? d.color : '#1E2530'}
+                  stroke={d.color}
+                  strokeWidth={d.positive ? (isHover ? 1.4 : 0.4) : 1.2}
+                  opacity={d.vz < -0.25 && !isHover ? 0.58 : 0.98}
+                />
+                <text
+                  x={px}
+                  y={py + (d.positive ? 2.3 : 1.9)}
+                  textAnchor="middle"
+                  fill={d.positive || isHover ? '#FFFFFF' : d.color}
+                  fontSize={d.positive ? 6.8 : 5.4}
+                  fontWeight="700"
+                  fontFamily="Spline Sans Mono, monospace"
+                >
+                  {d.label}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
     </div>
   );
 };

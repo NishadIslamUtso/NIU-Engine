@@ -390,14 +390,27 @@ function createWindow() {
     };
     win.on('maximize', pushMaximized);
     win.on('unmaximize', pushMaximized);
+    win.once('ready-to-show', () => {
+        if (!win.isDestroyed()) {
+            if (win.isMinimized())
+                win.restore();
+            win.show();
+            win.focus();
+        }
+    });
     // One app, always: load the built frontend embedded in the package.
     // (No dev-server/web mode — the desktop app is the whole product.)
-    if (electron_1.app.isPackaged) {
-        void win.loadFile(path_1.default.join(process.resourcesPath, 'frontend', 'index.html'));
-    }
-    else {
-        void win.loadFile(path_1.default.join(__dirname, '..', '..', '..', 'frontend', 'dist', 'index.html'));
-    }
+    const loadPromise = electron_1.app.isPackaged
+        ? win.loadFile(path_1.default.join(process.resourcesPath, 'frontend', 'index.html'))
+        : win.loadFile(path_1.default.join(__dirname, '..', '..', '..', 'frontend', 'dist', 'index.html'));
+    void loadPromise.then(() => {
+        if (!win.isDestroyed()) {
+            if (win.isMinimized())
+                win.restore();
+            win.show();
+            win.focus();
+        }
+    });
     return win;
 }
 electron_1.app.whenReady().then(() => {

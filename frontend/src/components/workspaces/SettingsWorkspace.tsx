@@ -2,43 +2,31 @@
 import React, { useRef, useState } from 'react';
 import { useNiuEngine } from '../../state/useNiuEngine';
 import { PanelResizeRail } from '../ui/PanelResizeRail';
+import { InfoTip } from '../ui/InfoTip';
 
-/** Minimal tooltip: shows description on hover. */
-const Tooltip = ({ children, description }: { children: React.ReactNode; description: string }) => {
-  const [show, setShow] = useState(false);
-  return (
-    <span
-      onMouseEnter={() => setShow(true)}
-      onMouseLeave={() => setShow(false)}
-      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', cursor: 'default' }}
-    >
-      {children}
-      {show && (
-        <span
-          style={{
-            position: 'absolute',
-            zIndex: 9999,
-            background: 'rgb(30, 30, 30)',
-            color: '#fff',
-            padding: '0.4rem 0.6rem',
-            borderRadius: '4px',
-            fontSize: '0.75rem',
-            lineHeight: '1.3',
-            pointerEvents: 'none',
-            whiteSpace: 'pre-wrap',
-            maxWidth: '300px',
-            border: '1px solid rgba(255,255,255,0.2)',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
-          }}
-        >
-          {description}
-        </span>
+type SettingsCat = 'controls' | 'graphics' | 'world' | 'sim' | 'plugins' | 'export';
+
+const SettingRow: React.FC<{
+  label: string;
+  description?: string;
+  tip?: string;
+  unit?: string;
+  children: React.ReactNode;
+}> = ({ label, description, tip, unit, children }) => (
+  <div className="grid grid-cols-[minmax(180px,240px)_1fr_auto] items-center gap-gutter-md p-gutter-sm">
+    <div className="flex flex-col gap-0.5 min-w-0">
+      <div className="flex items-center gap-1.5">
+        <span className="font-body text-body-sm font-medium text-on-surface">{label}</span>
+        {tip && <InfoTip text={tip} />}
+      </div>
+      {description && (
+        <span className="font-body text-body-xs text-on-surface-variant leading-tight">{description}</span>
       )}
-    </span>
-  );
-};
-
-type SettingsCat = 'tier' | 'env' | 'sim' | 'plugins' | 'export';
+    </div>
+    <div className="min-w-0">{children}</div>
+    <span className="w-16 text-right font-mono text-mono-xs text-on-surface-variant shrink-0">{unit ?? ''}</span>
+  </div>
+);
 
 export const SettingsWorkspace: React.FC = () => {
   const {
@@ -46,7 +34,6 @@ export const SettingsWorkspace: React.FC = () => {
     updateSettings,
     exportRustSceneSnapshot,
     importRustSceneSnapshot,
-    deterministicHash,
     plugins,
     togglePlugin,
     notify,
@@ -57,11 +44,11 @@ export const SettingsWorkspace: React.FC = () => {
     worldTime,
   } = useNiuEngine();
 
-  const [cat, setCat] = useState<SettingsCat>('tier');
+  const [cat, setCat] = useState<SettingsCat>('controls');
   const [importError, setImportError] = useState<string | null>(null);
   const [exportTarget, setExportTarget] = useState('Windows x64 (.exe)');
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const [sidebarWidth, setSidebarWidth] = useState(260);
+  const [sidebarWidth, setSidebarWidth] = useState(236);
 
   const downloadSave = () => {
     const json = exportRustSceneSnapshot();
@@ -69,11 +56,29 @@ export const SettingsWorkspace: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `niu_scene_snapshot.json`;
+    a.download = 'niu_scene_snapshot.json';
     a.click();
     URL.revokeObjectURL(url);
-    notify('Downloaded Rust scene snapshot (preview)', 'success');
+    notify('Downloaded scene snapshot', 'success');
   };
+
+  const applyToCore = () => {
+    void runBridgeCommands([
+      `apply_editor_command settings device_tier=${settings.deviceTier} shadow_map_size=${settings.shadowMapSize} max_texture_size=${settings.maxTextureSize} max_grains=${settings.maxGrains} max_particles=${settings.maxParticles} bloom_enabled=${settings.bloomEnabled} render_lod_bias=${settings.renderLodBias} sim_cadence_ms=${settings.simCadenceMs} headless_sim=${settings.headlessSim} dem_step_size=${settings.demStepSize} autosave_sec=${settings.autosaveSec}`,
+    ]).then((res) => {
+      if (res[0]?.ok === false) notify(`Settings rejected: ${res[0].output}`, 'warn');
+      else notify('Settings saved and applied', 'success');
+    });
+  };
+
+  const categories: Array<[SettingsCat, string]> = [
+    ['controls', 'Controls & Camera'],
+    ['graphics', 'Graphics & Performance'],
+    ['world', 'World & Environment'],
+    ['sim', 'Simulation'],
+    ['plugins', 'Plugins'],
+    ['export', 'Save & Export'],
+  ];
 
   return (
     <div
@@ -81,84 +86,200 @@ export const SettingsWorkspace: React.FC = () => {
       style={{ display: 'grid', gridTemplateColumns: `${sidebarWidth}px 8px 1fr` }}
     >
       {/* Left Category Sidebar */}
-      <aside className="bg-surface-container-low border-r border-outline-variant flex flex-col min-h-0 p-gutter-sm gap-gutter-xs">
-        <span className="font-title text-title-sm text-on-surface-variant px-gutter-xs mb-gutter-xs">
-          Project &amp; Editor Settings
+      <aside className="bg-surface-container-low border-r border-outline-variant flex flex-col min-h-0 p-gutter-sm gap-1">
+        <span className="font-title text-title-sm text-on-surface px-gutter-xs pb-gutter-xs border-b border-outline-variant mb-1">
+          Settings
         </span>
-        {(
-          [
-            ['tier', 'Device Tier & Budgets'],
-            ['env', 'Environment & Coastal Sky'],
-            ['sim', 'Simulation & Determinism'],
-            ['plugins', 'Plugins & Extensions'],
-            ['export', 'Scene Save & Desktop Export'],
-          ] as const
-        ).map(([id, lbl]) => (
+        {categories.map(([id, lbl]) => (
           <button
             key={id}
             type="button"
             onClick={() => setCat(id)}
-            className={`text-left px-gutter-sm py-gutter-xs rounded-xs ${
+            className={`text-left px-gutter-sm py-1.5 rounded-xs font-label text-label-sm ${
               cat === id
-                ? 'bg-secondary-container text-on-secondary-container font-label text-label-md'
-                : 'text-on-surface-variant hover:bg-surface-container-high font-body text-body-sm'
+                ? 'bg-secondary-container text-on-secondary-container'
+                : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
             }`}
           >
             {lbl}
           </button>
         ))}
 
-        <div className="mt-auto pt-gutter-sm border-t border-outline-variant flex flex-col gap-gutter-xs">
-          <span className="font-mono text-mono-sm text-on-surface-variant px-gutter-xs truncate">
-            Hash {deterministicHash}
-          </span>
+        <div className="mt-auto pt-gutter-sm border-t border-outline-variant">
           <button
             type="button"
-            onClick={() => {
-              void runBridgeCommands([
-                `apply_editor_command settings device_tier=${settings.deviceTier.toLowerCase()} bloom_enabled=${settings.bloomEnabled} autosave_sec=${settings.autosaveSeconds}`,
-              ]).then(() => notify('Settings applied to Rust core', 'success'));
-            }}
-            className="w-full py-gutter-xs rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110"
+            onClick={applyToCore}
+            className="w-full py-1.5 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110"
           >
-            Save &amp; Apply Settings
+            Save &amp; Apply
           </button>
         </div>
       </aside>
 
-      {/* Sidebar Resize Rail */}
       <PanelResizeRail
         width={sidebarWidth}
         onWidthChange={setSidebarWidth}
-        minWidth={190}
-        maxWidth={400}
+        minWidth={170}
+        maxWidth={340}
         variant="chevron"
       />
 
       {/* Main Content Area */}
       <main className="bg-surface-container-lowest p-gutter-lg overflow-y-auto flex flex-col gap-gutter-md">
-        {cat === 'tier' && (
+        {cat === 'controls' && (
+          <section className="flex flex-col gap-gutter-md max-w-3xl">
+            <div className="flex items-end justify-between border-b border-outline-variant pb-gutter-xs">
+              <div>
+                <h1 className="font-headline text-headline-md text-on-surface">Controls &amp; Camera</h1>
+                <p className="font-body text-body-sm text-on-surface-variant">
+                  Tune mouse speed, keyboard movement, and snapping for the 3D viewport. Changes apply immediately.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  updateSettings({
+                    mouseSensitivity: 0.45,
+                    zoomSensitivity: 0.65,
+                    panSensitivity: 0.65,
+                    flySpeed: 0.8,
+                    snapEnabled: false,
+                    snapStepM: 0.5,
+                    angleSnapDeg: 15,
+                  });
+                  notify('Controls reset to defaults', 'info');
+                }}
+                className="shrink-0 rounded-xs border border-outline-variant bg-surface-container px-gutter-sm py-1 font-label text-label-sm text-on-surface-variant hover:border-primary hover:text-on-surface"
+              >
+                Reset Defaults
+              </button>
+            </div>
+
+            <div className="bg-surface-container border border-outline-variant rounded-xs divide-y divide-outline-variant">
+              <SettingRow
+                label="Mouse Orbit Sensitivity"
+                description="How fast the camera rotates when dragging in 3D or on the compass."
+                unit={`${(settings.mouseSensitivity ?? 0.45).toFixed(2)}×`}
+              >
+                <input
+                  type="range"
+                  aria-label="Mouse Orbit Sensitivity"
+                  min={0.1}
+                  max={2.0}
+                  step={0.05}
+                  value={settings.mouseSensitivity ?? 0.45}
+                  onChange={(e) => updateSettings({ mouseSensitivity: Number(e.target.value) })}
+                  className="w-full accent-primary"
+                />
+              </SettingRow>
+
+              <SettingRow
+                label="Zoom Speed"
+                description="Scroll-wheel zoom responsiveness."
+                unit={`${(settings.zoomSensitivity ?? 0.65).toFixed(2)}×`}
+              >
+                <input
+                  type="range"
+                  aria-label="Zoom Speed"
+                  min={0.1}
+                  max={2.0}
+                  step={0.05}
+                  value={settings.zoomSensitivity ?? 0.65}
+                  onChange={(e) => updateSettings({ zoomSensitivity: Number(e.target.value) })}
+                  className="w-full accent-primary"
+                />
+              </SettingRow>
+
+              <SettingRow
+                label="Pan Speed"
+                description="Speed when panning across the scene with right-drag or middle-drag."
+                unit={`${(settings.panSensitivity ?? 0.65).toFixed(2)}×`}
+              >
+                <input
+                  type="range"
+                  aria-label="Pan Speed"
+                  min={0.1}
+                  max={2.0}
+                  step={0.05}
+                  value={settings.panSensitivity ?? 0.65}
+                  onChange={(e) => updateSettings({ panSensitivity: Number(e.target.value) })}
+                  className="w-full accent-primary"
+                />
+              </SettingRow>
+
+              <SettingRow
+                label="Keyboard Fly Speed"
+                description="Movement speed for W/A/S/D and Q/E (hold Shift to move faster)."
+                unit={`${(settings.flySpeed ?? 0.8).toFixed(2)}×`}
+              >
+                <input
+                  type="range"
+                  aria-label="Keyboard Fly Speed"
+                  min={0.2}
+                  max={3.0}
+                  step={0.1}
+                  value={settings.flySpeed ?? 0.8}
+                  onChange={(e) => updateSettings({ flySpeed: Number(e.target.value) })}
+                  className="w-full accent-primary"
+                />
+              </SettingRow>
+
+              <SettingRow
+                label="Snap to Grid"
+                description="Lock moving, rotating, and scaling gizmos to fixed steps."
+              >
+                <label className="inline-flex items-center gap-2 font-body text-body-sm text-on-surface cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.snapEnabled)}
+                    onChange={(e) => updateSettings({ snapEnabled: e.target.checked })}
+                    className="accent-primary"
+                  />
+                  <span>{settings.snapEnabled ? 'Enabled' : 'Disabled'}</span>
+                </label>
+              </SettingRow>
+
+              <SettingRow label="Position Snap Step" description="Grid increment when moving objects." unit="m">
+                <input
+                  type="number"
+                  min={0.1}
+                  max={10}
+                  step={0.1}
+                  value={settings.snapStepM ?? 0.5}
+                  onChange={(e) => updateSettings({ snapStepM: Math.max(0.05, Number(e.target.value) || 0.5) })}
+                  className="w-28 rounded-xs border border-outline-variant bg-surface-container-lowest px-2 py-1 font-mono text-mono-sm text-on-surface tabular-nums focus:border-primary focus:outline-none"
+                />
+              </SettingRow>
+
+              <SettingRow label="Angle Snap Step" description="Rotation increment when rotating objects." unit="deg">
+                <input
+                  type="number"
+                  min={1}
+                  max={90}
+                  step={1}
+                  value={settings.angleSnapDeg ?? 15}
+                  onChange={(e) => updateSettings({ angleSnapDeg: Math.max(1, Number(e.target.value) || 15) })}
+                  className="w-28 rounded-xs border border-outline-variant bg-surface-container-lowest px-2 py-1 font-mono text-mono-sm text-on-surface tabular-nums focus:border-primary focus:outline-none"
+                />
+              </SettingRow>
+            </div>
+          </section>
+        )}
+
+        {cat === 'graphics' && (
           <section className="flex flex-col gap-gutter-md max-w-3xl">
             <div className="border-b border-outline-variant pb-gutter-xs">
-              <h1 className="font-headline text-headline-md text-on-surface">
-                Device Tier &amp; Performance Budgets
-              </h1>
+              <h1 className="font-headline text-headline-md text-on-surface">Graphics &amp; Performance</h1>
               <p className="font-body text-body-sm text-on-surface-variant">
-                Render LOD and Simulation LOD are configured independently per PLAN.md §§4, 8, 14.
+                Adjust visual quality and memory caps to keep framerate smooth on your machine.
               </p>
             </div>
 
-            {settings.deviceTier !== 'standard' && (
-              <div className="bg-tertiary-container border border-tertiary rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-sm text-on-tertiary-container">
-                Refused: dem_gpu requires Standard tier. Granular backend locked to rigid_only (PLAN.md §14).
-              </div>
-            )}
-
             <div className="bg-surface-container border border-outline-variant rounded-xs divide-y divide-outline-variant">
-              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
-                <Tooltip description="Device performance tier. Standard enables dem_gpu (Chrono CUDA DEM/FSI) and higher caps. Low/UltraLow refuse dem_gpu and apply stricter caps. Measured on host; Low/UltraLow are estimated x4 weak-device.">
-                  <span className="font-body text-body-sm text-on-surface">device_tier</span>
-                </Tooltip>
+              <SettingRow
+                label="Performance Preset"
+                tip="Standard allows full lighting and GPU physics. Low and Ultra Low enforce smaller caps for laptops and older GPUs."
+              >
                 <select
                   value={settings.deviceTier}
                   onChange={(e) => {
@@ -169,170 +290,51 @@ export const SettingsWorkspace: React.FC = () => {
                         : { deviceTier }
                     );
                   }}
-                  className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                  className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-2 py-1 font-body text-body-sm text-on-surface focus:border-primary focus:outline-none"
                 >
-                  <option value="standard">standard (Full PBR + CUDA DEM allowed)</option>
-                  <option value="low">low (x4 assumed estimate · refuses dem_gpu)</option>
-                  <option value="ultra_low">ultra_low (4096 cells cap · refuses dem_gpu)</option>
+                  <option value="standard">Standard (Recommended)</option>
+                  <option value="low">Low (Balanced for laptops)</option>
+                  <option value="ultra_low">Ultra Low (Minimal memory)</option>
                 </select>
-                <span className="font-mono text-mono-sm text-success">
-                  {settings.deviceTier === 'standard' ? 'Measured' : 'Estimated'}
-                </span>
-              </div>
+              </SettingRow>
 
-              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
-                <Tooltip description="Physics granular backend. rigid_only = CPU-safe default. dem_gpu = Chrono CUDA rigid + DEM/FSI fluid-solid coupling (Standard tier only).">
-                  <span className="font-body text-body-sm text-on-surface">granular_backend</span>
-                </Tooltip>
-                <select
-                  value={settings.granularBackend}
-                  onChange={(e) =>
-                    updateSettings({
-                      granularBackend: e.target.value as 'rigid_only' | 'dem_gpu',
-                    })
-                  }
-                  className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
-                >
-                  <option value="rigid_only">rigid_only (CPU Safe Default)</option>
-                  <option value="dem_gpu" disabled={settings.deviceTier !== 'standard'}>dem_gpu (Chrono CUDA · Standard Only)</option>
-                </select>
-                <span className="font-mono text-mono-sm text-primary">Validated</span>
-              </div>
-
-              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
-                <Tooltip description="Render level-of-detail bias. 1.00 = full detail, 0.75 = medium proxy, 0.50 = low proxy. Visual only; does not affect simulation.">
-                  <span className="font-body text-body-sm text-on-surface">render_lod_bias</span>
-                </Tooltip>
-                <select
-                  value={String(settings.renderLodBias)}
-                  onChange={(e) => updateSettings({ renderLodBias: Number(e.target.value) })}
-                  className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
-                >
-                  <option value="1">1.00 (Full Detail)</option>
-                  <option value="0.75">0.75 (Medium)</option>
-                  <option value="0.5">0.50 (Low Proxy)</option>
-                </select>
-                <span className="font-mono text-mono-sm text-on-surface-variant">Visual Only</span>
-              </div>
-
-              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
-                <Tooltip description="Simulation tick cadence in milliseconds. 16.0 ms = 60 Hz fixed timestep (authoritative). 33.3 ms = 30 Hz fixed (lower CPU, lower responsiveness).">
-                  <span className="font-body text-body-sm text-on-surface">
-                    simulation_lod_cadence
-                  </span>
-                </Tooltip>
-                <select
-                  value={String(settings.simCadenceMs)}
-                  onChange={(e) => updateSettings({ simCadenceMs: Number(e.target.value) })}
-                  className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
-                >
-                  <option value="16">16.0 ms (60 Hz fixed)</option>
-                  <option value="33.3">33.3 ms (30 Hz fixed)</option>
-                </select>
-                <span className="font-mono text-mono-sm text-primary">Authoritative</span>
-              </div>
-
-              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
-                <Tooltip description="Headless simulation mode. When enabled, the simulation ticks without GPU rendering. Useful for dedicated server / headless deployments (PLAN.md §8).">
-                  <span className="font-body text-body-sm text-on-surface">headless_sim_mode</span>
-                </Tooltip>
-                <label className="inline-flex items-center gap-gutter-xs font-mono text-mono-sm text-on-surface cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={settings.headlessSim}
-                    onChange={(e) => updateSettings({ headlessSim: e.target.checked })}
-                    className="accent-primary"
-                  />
-                  <span>GPU-independent headless tick</span>
-                </label>
-                <span className="font-mono text-mono-sm text-on-surface-variant">PLAN.md §8</span>
-              </div>
-            </div>
-
-            <div className="bg-surface-container border border-outline-variant rounded-xs p-gutter-sm font-mono text-mono-sm flex items-center justify-between">
-              <span className="text-on-surface-variant">
-                Active Cap:{' '}
-                {settings.deviceTier === 'standard'
-                  ? '16,384 cells · 4,096 agents · 16 ms target'
-                  : '4,096 cells · 512 agents · low-memory cap'}
-              </span>
-              <span className="text-success">Host Verified</span>
-            </div>
-
-            <div className="bg-surface-container border border-outline-variant rounded-xs divide-y divide-outline-variant mt-gutter-md">
-              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
-                <Tooltip description="Shadow map resolution in pixels. Higher = sharper shadows, more GPU cost.">
-                  <span className="font-body text-body-sm text-on-surface">shadow_map_size</span>
-                </Tooltip>
+              <SettingRow
+                label="Shadow Quality"
+                description="Lower resolutions render significantly faster."
+                unit="px"
+              >
                 <select
                   value={String(settings.shadowMapSize)}
                   onChange={(e) => updateSettings({ shadowMapSize: Number(e.target.value) })}
-                  className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                  className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-2 py-1 font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
                 >
-                  <option value="512">512</option>
-                  <option value="1024">1024</option>
-                  <option value="2048">2048</option>
-                  <option value="4096">4096</option>
+                  <option value="512">512 (Fastest)</option>
+                  <option value="1024">1024 (Balanced · Default)</option>
+                  <option value="2048">2048 (Sharp)</option>
+                  <option value="4096">4096 (Ultra)</option>
                 </select>
-                <span className="font-mono text-mono-sm text-on-surface-variant">px</span>
-              </div>
+              </SettingRow>
 
-              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
-                <Tooltip description="Maximum texture size in pixels. Higher = sharper textures, more VRAM.">
-                  <span className="font-body text-body-sm text-on-surface">max_texture_size</span>
-                </Tooltip>
+              <SettingRow
+                label="Detail Distance Bias"
+                description="Controls mesh detail level without affecting simulation."
+              >
                 <select
-                  value={String(settings.maxTextureSize)}
-                  onChange={(e) => updateSettings({ maxTextureSize: Number(e.target.value) })}
-                  className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                  value={String(settings.renderLodBias)}
+                  onChange={(e) => updateSettings({ renderLodBias: Number(e.target.value) })}
+                  className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-2 py-1 font-body text-body-sm text-on-surface focus:border-primary focus:outline-none"
                 >
-                  <option value="512">512</option>
-                  <option value="1024">1024</option>
-                  <option value="2048">2048</option>
-                  <option value="4096">4096</option>
+                  <option value="1">Full Detail (1.00)</option>
+                  <option value="0.75">Medium (0.75)</option>
+                  <option value="0.5">Performance (0.50)</option>
                 </select>
-                <span className="font-mono text-mono-sm text-on-surface-variant">px</span>
-              </div>
+              </SettingRow>
 
-              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
-                <Tooltip description="DEM grain particle instances. Higher = more detailed granular physics, more GPU/CPU cost.">
-                  <span className="font-body text-body-sm text-on-surface">max_grains (DEM)</span>
-                </Tooltip>
-                <select
-                  value={String(settings.maxGrains)}
-                  onChange={(e) => updateSettings({ maxGrains: Number(e.target.value) })}
-                  className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
-                >
-                  <option value="256">256</option>
-                  <option value="1024">1024</option>
-                  <option value="4096">4096</option>
-                  <option value="8192">8192</option>
-                </select>
-                <span className="font-mono text-mono-sm text-on-surface-variant">instances</span>
-              </div>
-
-              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
-                <Tooltip description="SPH fluid-solid particle instances. Higher = more detailed fluid simulation, more GPU/CPU cost.">
-                  <span className="font-body text-body-sm text-on-surface">max_particles</span>
-                </Tooltip>
-                <select
-                  value={String(settings.maxParticles)}
-                  onChange={(e) => updateSettings({ maxParticles: Number(e.target.value) })}
-                  className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
-                >
-                  <option value="256">256</option>
-                  <option value="512">512</option>
-                  <option value="1024">1024</option>
-                  <option value="2048">2048</option>
-                </select>
-                <span className="font-mono text-mono-sm text-on-surface-variant">instances</span>
-              </div>
-
-              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
-                <Tooltip description="Post-processing bloom effect (perspective panes). Visual only; tier-gated (disabled on UltraLow/Low).">
-                  <span className="font-body text-body-sm text-on-surface">bloom_enabled</span>
-                </Tooltip>
-                <label className="inline-flex items-center gap-gutter-xs font-mono text-mono-sm text-on-surface cursor-pointer">
+              <SettingRow
+                label="Bloom Glow"
+                description="Soft highlight glow in the 3D perspective camera."
+              >
+                <label className="inline-flex items-center gap-2 font-body text-body-sm text-on-surface cursor-pointer">
                   <input
                     type="checkbox"
                     checked={settings.bloomEnabled}
@@ -343,144 +345,85 @@ export const SettingsWorkspace: React.FC = () => {
                     }}
                     className="accent-primary"
                   />
-                  <span>Post-processing bloom (Perspective panes)</span>
+                  <span>{settings.bloomEnabled ? 'On' : 'Off'}</span>
                 </label>
-                <span className="font-mono text-mono-sm text-on-surface-variant">Tier-gated</span>
-              </div>
-            </div>
-          </section>
-        )}
+              </SettingRow>
 
-        {cat === 'env' && (
-          <section className="flex flex-col gap-gutter-md max-w-3xl">
-            <div className="border-b border-outline-variant pb-gutter-xs">
-              <h1 className="font-headline text-headline-md text-on-surface">
-                Environment &amp; Coastal Sky
-              </h1>
-              <p className="font-body text-body-sm text-on-surface-variant">
-                Synced live to both the 3D Scene Editor viewport and simulation exposure solvers.
-              </p>
-            </div>
-            <div className="bg-surface-container border border-outline-variant rounded-xs divide-y divide-outline-variant">
-              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
-                <Tooltip description="Sun azimuth angle in degrees (0-360). Controls sun position around the horizon. Synced live to 3D viewport and simulation exposure solvers.">
-                  <span className="font-body text-body-sm text-on-surface">sun_azimuth_deg</span>
-                </Tooltip>
-                <div className="flex items-center gap-gutter-sm">
-                  <input
-                    type="range"
-                    min={0}
-                    max={360}
-                    value={settings.sunAzimuthDeg}
-                    onChange={(e) => updateSettings({ sunAzimuthDeg: Number(e.target.value) })}
-                    className="flex-1"
-                  />
-                  <span className="font-mono text-mono-sm text-primary w-12 text-right tabular-nums">
-                    {settings.sunAzimuthDeg}°
-                  </span>
-                </div>
-                <span className="font-mono text-mono-sm text-on-surface-variant">SI (deg)</span>
-              </div>
-
-              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
-                <Tooltip description="Sun elevation angle in degrees (10-88). Controls sun height above horizon. Affects lighting and temperature simulation.">
-                  <span className="font-body text-body-sm text-on-surface">sun_elevation_deg</span>
-                </Tooltip>
-                <div className="flex items-center gap-gutter-sm">
-                  <input
-                    type="range"
-                    min={10}
-                    max={88}
-                    value={settings.sunElevationDeg}
-                    onChange={(e) => updateSettings({ sunElevationDeg: Number(e.target.value) })}
-                    className="flex-1"
-                  />
-                  <span className="font-mono text-mono-sm text-primary w-12 text-right tabular-nums">
-                    {settings.sunElevationDeg}°
-                  </span>
-                </div>
-                <span className="font-mono text-mono-sm text-on-surface-variant">SI (deg)</span>
-              </div>
-
-              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
-                <Tooltip description="Ambient salt exposure in mol/kg. Affects corrosion and weathering simulation on exposed surfaces.">
-                  <span className="font-body text-body-sm text-on-surface">ambient_salt_exposure</span>
-                </Tooltip>
-                <div className="flex items-center gap-gutter-sm">
-                  <input
-                    type="range"
-                    min={0}
-                    max={1.2}
-                    step={0.02}
-                    value={settings.ambientSaltMolKg}
-                    onChange={(e) => updateSettings({ ambientSaltMolKg: Number(e.target.value) })}
-                    className="flex-1"
-                  />
-                  <span className="font-mono text-mono-sm text-tertiary w-12 text-right tabular-nums">
-                    {settings.ambientSaltMolKg.toFixed(2)}
-                  </span>
-                </div>
-                <span className="font-mono text-mono-sm text-tertiary">mol/kg</span>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {cat === 'sim' && (
-          <section className="flex flex-col gap-gutter-md max-w-3xl">
-            <div className="border-b border-outline-variant pb-gutter-xs">
-              <h1 className="font-headline text-headline-md text-on-surface">
-                Simulation &amp; Determinism
-              </h1>
-              <p className="font-body text-body-sm text-on-surface-variant">
-                Fixed timestep, SplitMix RNG seed, DEM step_size, and undo transaction cap.
-              </p>
-            </div>
-            <div className="bg-surface-container border border-outline-variant rounded-xs divide-y divide-outline-variant">
-              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
-                <Tooltip description="SplitMix64 RNG seed. Deterministic seed for reproducible simulation runs.">
-                  <span className="font-body text-body-sm text-on-surface">rng_seed</span>
-                </Tooltip>
-                <input
-                  type="number"
-                  value={settings.splitMixSeed}
-                  onChange={(e) => updateSettings({ splitMixSeed: Number(e.target.value) })}
-                  className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-sm text-on-surface tabular-nums focus:border-primary focus:outline-none"
-                />
-                <span className="font-mono text-mono-sm text-primary">SplitMix64</span>
-              </div>
-              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
-                <Tooltip description="Undo stack cap in transactions. Maximum number of undoable actions kept in memory.">
-                  <span className="font-body text-body-sm text-on-surface">undo_stack_cap</span>
-                </Tooltip>
-                <input
-                  type="number"
-                  min={10}
-                  max={200}
-                  value={settings.undoCap}
-                  onChange={(e) => updateSettings({ undoCap: Number(e.target.value) })}
-                  className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-sm text-on-surface tabular-nums focus:border-primary focus:outline-none"
-                />
-                <span className="font-mono text-mono-sm text-on-surface-variant">Transactions</span>
-              </div>
-              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
-                <Tooltip description="DEM solver step size in seconds. 5e-4 = default settle, 1e-4 = high precision (more CPU cost).">
-                  <span className="font-body text-body-sm text-on-surface">dem_step_size</span>
-                </Tooltip>
+              <SettingRow
+                label="Granular Physics Backend"
+                tip="CPU rigid bodies work everywhere. GPU DEM requires the Standard preset."
+              >
                 <select
-                  value={String(settings.demStepSize)}
-                  onChange={(e) => updateSettings({ demStepSize: Number(e.target.value) })}
-                  className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                  value={settings.granularBackend}
+                  onChange={(e) =>
+                    updateSettings({ granularBackend: e.target.value as 'rigid_only' | 'dem_gpu' })
+                  }
+                  className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-2 py-1 font-body text-body-sm text-on-surface focus:border-primary focus:outline-none"
                 >
-                  <option value="0.0005">5e-4 s (Default Settle)</option>
-                  <option value="0.0001">1e-4 s (High Precision)</option>
+                  <option value="rigid_only">CPU Rigid Only (Safe Default)</option>
+                  <option value="dem_gpu" disabled={settings.deviceTier !== 'standard'}>
+                    GPU DEM (Standard Preset Only)
+                  </option>
                 </select>
-                <span className="font-mono text-mono-sm text-tertiary">GPU Parallel</span>
-              </div>
-              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
-                <Tooltip description="Real-world duration in minutes for one full 24-hour in-world day-night cycle (default 30 min = 1,800 s IRL = 48x real-time).">
-                  <span className="font-body text-body-sm text-on-surface">day_length_irl_min</span>
-                </Tooltip>
+              </SettingRow>
+
+              <SettingRow label="Max Texture Size" unit="px">
+                <select
+                  value={String(settings.maxTextureSize)}
+                  onChange={(e) => updateSettings({ maxTextureSize: Number(e.target.value) })}
+                  className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-2 py-1 font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                >
+                  <option value="512">512</option>
+                  <option value="1024">1024</option>
+                  <option value="2048">2048</option>
+                  <option value="4096">4096</option>
+                </select>
+              </SettingRow>
+
+              <SettingRow label="Max Granular Grains" unit="count">
+                <select
+                  value={String(settings.maxGrains)}
+                  onChange={(e) => updateSettings({ maxGrains: Number(e.target.value) })}
+                  className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-2 py-1 font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                >
+                  <option value="256">256</option>
+                  <option value="1024">1024</option>
+                  <option value="4096">4096</option>
+                  <option value="8192">8192</option>
+                </select>
+              </SettingRow>
+
+              <SettingRow label="Max Particles" unit="count">
+                <select
+                  value={String(settings.maxParticles)}
+                  onChange={(e) => updateSettings({ maxParticles: Number(e.target.value) })}
+                  className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-2 py-1 font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                >
+                  <option value="256">256</option>
+                  <option value="512">512</option>
+                  <option value="1024">1024</option>
+                  <option value="2048">2048</option>
+                </select>
+              </SettingRow>
+            </div>
+          </section>
+        )}
+
+        {cat === 'world' && (
+          <section className="flex flex-col gap-gutter-md max-w-3xl">
+            <div className="border-b border-outline-variant pb-gutter-xs">
+              <h1 className="font-headline text-headline-md text-on-surface">World &amp; Environment</h1>
+              <p className="font-body text-body-sm text-on-surface-variant">
+                Control time scale, manual sun angle, coastal salt exposure, and loaded scenarios.
+              </p>
+            </div>
+
+            <div className="bg-surface-container border border-outline-variant rounded-xs divide-y divide-outline-variant">
+              <SettingRow
+                label="Day Length"
+                description="Real-world minutes for one full 24-hour day/night cycle."
+                unit="min"
+              >
                 <div className="flex items-center gap-gutter-xs">
                   <input
                     type="number"
@@ -491,22 +434,59 @@ export const SettingsWorkspace: React.FC = () => {
                     onBlur={async (e) => {
                       const mins = Math.max(1, Number(e.target.value) || 30);
                       const res = await runBridgeCommands([`apply_editor_command set_day_length minutes=${mins}`]);
-                      notify(res[0]?.output ?? `Day length set to ${mins} min IRL`, res[0]?.ok ? 'success' : 'warn');
+                      notify(res[0]?.output ?? `Day length set to ${mins} min`, res[0]?.ok ? 'success' : 'warn');
                     }}
-                    className="w-24 bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-sm text-on-surface tabular-nums focus:border-primary focus:outline-none"
+                    className="w-24 rounded-xs border border-outline-variant bg-surface-container-lowest px-2 py-1 font-mono text-mono-sm text-on-surface tabular-nums focus:border-primary focus:outline-none"
                   />
                   <span className="font-mono text-mono-xs text-on-surface-variant">
-                    ({Math.round(worldTime.dayLengthIrlSec)} s · {worldTime.ticksPerDay} ticks/day)
+                    ({worldTime.ticksPerDay} ticks/day)
                   </span>
                 </div>
-                <span className="font-mono text-mono-sm text-primary">30m Default</span>
-              </div>
-              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
-                <span className="font-body text-body-sm text-on-surface">load_scenario</span>
+              </SettingRow>
+
+              <SettingRow label="Sun Direction (Azimuth)" unit={`${settings.sunAzimuthDeg}°`}>
+                <input
+                  type="range"
+                  min={0}
+                  max={360}
+                  value={settings.sunAzimuthDeg}
+                  onChange={(e) => updateSettings({ sunAzimuthDeg: Number(e.target.value) })}
+                  className="w-full accent-primary"
+                />
+              </SettingRow>
+
+              <SettingRow label="Sun Height (Elevation)" unit={`${settings.sunElevationDeg}°`}>
+                <input
+                  type="range"
+                  min={10}
+                  max={88}
+                  value={settings.sunElevationDeg}
+                  onChange={(e) => updateSettings({ sunElevationDeg: Number(e.target.value) })}
+                  className="w-full accent-primary"
+                />
+              </SettingRow>
+
+              <SettingRow
+                label="Coastal Salt Exposure"
+                description="Affects weathering and corrosion on exposed materials."
+                unit={settings.ambientSaltMolKg.toFixed(2)}
+              >
+                <input
+                  type="range"
+                  min={0}
+                  max={1.2}
+                  step={0.02}
+                  value={settings.ambientSaltMolKg}
+                  onChange={(e) => updateSettings({ ambientSaltMolKg: Number(e.target.value) })}
+                  className="w-full accent-primary"
+                />
+              </SettingRow>
+
+              <SettingRow label="Load Scenario" description="Switch the active world map inside the engine.">
                 <div className="flex flex-wrap gap-gutter-xs">
                   {([
-                    ['grand_village_150km2', 'Grand Village (15 km · 225 km²)'],
-                    ['village', 'Village'],
+                    ['grand_village_150km2', 'Grand Village (1.2×1.2 km)'],
+                    ['village', 'Small Village'],
                     ['big_village', 'Big Village'],
                     ['minimal', 'Minimal'],
                     ['empty', 'Empty 20×20'],
@@ -515,7 +495,7 @@ export const SettingsWorkspace: React.FC = () => {
                       key={sc}
                       type="button"
                       onClick={() => void loadScenarioViaBridge(sc)}
-                      className={`rounded-xs border px-gutter-sm py-1 font-label text-label-sm hover:border-primary hover:text-primary ${
+                      className={`rounded-xs border px-2 py-1 font-label text-label-sm hover:border-primary hover:text-primary ${
                         sc === 'grand_village_150km2'
                           ? 'border-primary/60 bg-secondary-container text-on-secondary-container'
                           : 'border-outline-variant bg-surface-container-lowest text-on-surface'
@@ -527,13 +507,82 @@ export const SettingsWorkspace: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => void resetCoreViaBridge()}
-                    className="rounded-xs border border-error/50 bg-surface-container-lowest px-gutter-sm py-1 font-label text-label-sm text-error hover:border-error"
+                    className="rounded-xs border border-error/50 bg-surface-container-lowest px-2 py-1 font-label text-label-sm text-error hover:border-error"
                   >
-                    Reset Core
+                    Reset World
                   </button>
                 </div>
-                <span className="font-mono text-mono-sm text-primary">Rust Core</span>
-              </div>
+              </SettingRow>
+            </div>
+          </section>
+        )}
+
+        {cat === 'sim' && (
+          <section className="flex flex-col gap-gutter-md max-w-3xl">
+            <div className="border-b border-outline-variant pb-gutter-xs">
+              <h1 className="font-headline text-headline-md text-on-surface">Simulation</h1>
+              <p className="font-body text-body-sm text-on-surface-variant">
+                Timing, random seed, physics precision, and undo history settings.
+              </p>
+            </div>
+
+            <div className="bg-surface-container border border-outline-variant rounded-xs divide-y divide-outline-variant">
+              <SettingRow label="Random Seed" description="Use the same number to reproduce identical runs.">
+                <input
+                  type="number"
+                  value={settings.splitMixSeed}
+                  onChange={(e) => updateSettings({ splitMixSeed: Number(e.target.value) })}
+                  className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-2 py-1 font-mono text-mono-sm text-on-surface tabular-nums focus:border-primary focus:outline-none"
+                />
+              </SettingRow>
+
+              <SettingRow label="Tick Rate" description="How often the simulation advances.">
+                <select
+                  value={String(settings.simCadenceMs)}
+                  onChange={(e) => updateSettings({ simCadenceMs: Number(e.target.value) })}
+                  className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-2 py-1 font-body text-body-sm text-on-surface focus:border-primary focus:outline-none"
+                >
+                  <option value="16">60 Hz (16.0 ms per tick)</option>
+                  <option value="33.3">30 Hz (33.3 ms per tick)</option>
+                </select>
+              </SettingRow>
+
+              <SettingRow label="Physics Step Precision">
+                <select
+                  value={String(settings.demStepSize)}
+                  onChange={(e) => updateSettings({ demStepSize: Number(e.target.value) })}
+                  className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-2 py-1 font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                >
+                  <option value="0.0005">0.0005 s (Standard)</option>
+                  <option value="0.0001">0.0001 s (High Precision)</option>
+                </select>
+              </SettingRow>
+
+              <SettingRow label="Undo History Limit" unit="steps">
+                <input
+                  type="number"
+                  min={10}
+                  max={200}
+                  value={settings.undoCap}
+                  onChange={(e) => updateSettings({ undoCap: Number(e.target.value) })}
+                  className="w-28 rounded-xs border border-outline-variant bg-surface-container-lowest px-2 py-1 font-mono text-mono-sm text-on-surface tabular-nums focus:border-primary focus:outline-none"
+                />
+              </SettingRow>
+
+              <SettingRow
+                label="Headless Simulation"
+                description="Run simulation ticks independently of rendering."
+              >
+                <label className="inline-flex items-center gap-2 font-body text-body-sm text-on-surface cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={settings.headlessSim}
+                    onChange={(e) => updateSettings({ headlessSim: e.target.checked })}
+                    className="accent-primary"
+                  />
+                  <span>{settings.headlessSim ? 'Enabled' : 'Disabled'}</span>
+                </label>
+              </SettingRow>
             </div>
           </section>
         )}
@@ -541,36 +590,35 @@ export const SettingsWorkspace: React.FC = () => {
         {cat === 'plugins' && (
           <section className="flex flex-col gap-gutter-md max-w-3xl">
             <div className="border-b border-outline-variant pb-gutter-xs">
-              <h1 className="font-headline text-headline-md text-on-surface">
-                Plugins &amp; Extensions
-              </h1>
+              <h1 className="font-headline text-headline-md text-on-surface">Plugins</h1>
               <p className="font-body text-body-sm text-on-surface-variant">
-                Install/disable preserves project data. Native Rust plugins state machine access
-                honestly (PLAN.md §7).
+                Enable or disable extensions without removing project data.
               </p>
             </div>
             <div className="bg-surface-container border border-outline-variant rounded-xs divide-y divide-outline-variant">
-              {plugins.map((p) => (
-                <div key={p.id} className="flex items-center justify-between p-gutter-sm gap-gutter-md">
-                  <div>
-                    <div className="font-mono text-mono-sm text-on-surface">
-                      {p.id} ({p.runtime})
-                    </div>
-                    <div className="font-body text-body-sm text-on-surface-variant">
-                      {p.description}
-                    </div>
-                  </div>
-                  <label className="inline-flex items-center gap-2 font-mono text-mono-sm text-on-surface cursor-pointer shrink-0">
-                    <input
-                      type="checkbox"
-                      checked={p.enabled}
-                      onChange={() => togglePlugin(p.id)}
-                      className="accent-primary"
-                    />
-                    <span>{p.enabled ? 'Enabled' : 'Disabled'}</span>
-                  </label>
+              {plugins.length === 0 ? (
+                <div className="p-gutter-md font-body text-body-sm text-on-surface-variant">
+                  No plugins loaded yet.
                 </div>
-              ))}
+              ) : (
+                plugins.map((p) => (
+                  <div key={p.id} className="flex items-center justify-between p-gutter-sm gap-gutter-md">
+                    <div>
+                      <div className="font-body text-body-sm font-medium text-on-surface">{p.id}</div>
+                      <div className="font-body text-body-xs text-on-surface-variant">{p.description}</div>
+                    </div>
+                    <label className="inline-flex items-center gap-2 font-body text-body-sm text-on-surface cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={p.enabled}
+                        onChange={() => togglePlugin(p.id)}
+                        className="accent-primary"
+                      />
+                      <span>{p.enabled ? 'On' : 'Off'}</span>
+                    </label>
+                  </div>
+                ))
+              )}
             </div>
           </section>
         )}
@@ -578,14 +626,9 @@ export const SettingsWorkspace: React.FC = () => {
         {cat === 'export' && (
           <section className="flex flex-col gap-gutter-md max-w-3xl">
             <div className="border-b border-outline-variant pb-gutter-xs">
-              <h1 className="font-headline text-headline-md text-on-surface">
-                Scene Save &amp; Desktop Export
-              </h1>
+              <h1 className="font-headline text-headline-md text-on-surface">Save &amp; Export</h1>
               <p className="font-body text-body-sm text-on-surface-variant">
-                Authoritative saving is done by the Rust core over the bridge (save_scene,
-                native dialog in Electron). The browser buttons below only download/import a
-                Rust-shaped scene snapshot for preview; desktop export builds are
-                implementation-phase work (see FRONTEND_FIXES.md).
+                Export or load a JSON scene snapshot for backup or sharing.
               </p>
             </div>
 
@@ -593,7 +636,7 @@ export const SettingsWorkspace: React.FC = () => {
               <select
                 value={exportTarget}
                 onChange={(e) => setExportTarget(e.target.value)}
-                className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-2xs font-mono text-mono-sm text-on-surface"
+                className="bg-surface-container-lowest border border-outline-variant rounded-xs px-2 py-1 font-body text-body-sm text-on-surface"
               >
                 <option>Windows x64 (.exe)</option>
                 <option>Linux x64 (AppImage)</option>
@@ -603,9 +646,9 @@ export const SettingsWorkspace: React.FC = () => {
                 <button
                   type="button"
                   onClick={downloadSave}
-                  className="px-gutter-sm py-gutter-xs rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110"
+                  className="px-gutter-sm py-1.5 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110"
                 >
-                  Export Scene Snapshot (JSON)
+                  Export Snapshot (JSON)
                 </button>
                 <input
                   ref={fileRef}
@@ -623,25 +666,15 @@ export const SettingsWorkspace: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => fileRef.current?.click()}
-                  className="px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-high border border-outline-variant hover:border-primary text-on-surface font-label text-label-sm"
+                  className="px-gutter-sm py-1.5 rounded-xs bg-surface-container-high border border-outline-variant hover:border-primary text-on-surface font-label text-label-sm"
                 >
-                  Load Scene Snapshot...
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    downloadSave();
-                    notify(`Export bundle ready for ${exportTarget} (snapshot downloaded)`, 'success');
-                  }}
-                  className="px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-high border border-outline-variant hover:border-primary text-on-surface font-label text-label-sm"
-                >
-                  Prepare Export
+                  Load Snapshot…
                 </button>
               </div>
             </div>
 
             {importError && (
-              <div className="bg-error-container border border-error rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-sm text-on-error-container">
+              <div className="bg-error-container border border-error rounded-xs px-gutter-sm py-gutter-xs font-body text-body-sm text-on-error-container">
                 Scene Import Error: {importError}
               </div>
             )}
