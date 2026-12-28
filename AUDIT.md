@@ -501,3 +501,17 @@ The following were removed to clean up the repository:
 | 14 Voxel Workshop templates | verified | `14/14` templates present (bricks, mud house, bunker, wardrobe, furniture, cart, well, club, hearth) |
 | Universal affordances & mud→brick→bunker | verified | `compute_affordances`, `shape_brick`, `build_from_bricks`, `improvise_action` + **`122/122` Rust tests** |
 | External-only limits | open | AAA scans / full procedural mesh-from-elements compiler (beyond Voxel templates), native C++ Chrono/Cantera SDKs, local LLM server install |
+
+---
+
+## 2026-12-28 — v12 Living Village, Deep Social/Ecology Core, Sifu Painterly Visuals & Soundscape
+
+| Area | Status | Evidence |
+|------|--------|----------|
+| Enriched species & medical/craft recipes | verified | All 28 species in `data/species.json` enriched (`color_hex`, `accent_hex`, `habitat`, `diet_label`, `social_structure`, `activity_window`, `sound_profile`, `speed_m_s`); `data/recipes.json` expanded with 8 medical/household recipes (`herbal_tea`, `antiviral`, `poultice`, `painkiller`, `salve`, `mud_brick`, `furniture_wardrobe`, `hearth_stove`) |
+| Complete living village (`data/grand_village_150km2.json`) | verified | `366` structures+props (courthouse, jail, guild_hall, treasury, fenced Livestock Ranch & breeding pens, downwind Trash Dump & Compost Yard with `16` polluted cells, home appliances), `200` humans placed at real workplaces with homes, 4 political factions, 6 teams, social classes & ranks, `753` organisms in true ecological habitats |
+| Deep Rust core simulation (`core/src/lib.rs`) | verified | `World` fields `agent_faction`, `agent_team`, `agent_class`, `agent_work_pos`, `dump_cells`, `rank`/`set_rank` helpers, `person_summary_json` exposure, medicine administration, waste generation/hauling, daily routine steering, dynamic social class updates, inheritance to living partner/child/household, misunderstandings/arguments, crime/theft & Watch Patrol arrest/fining, `animal_fight` & defensive counter-bites; **`125 passed; 0 failed`** (`cargo test --lib --quiet`), release `niu-core.exe` built & staged |
+| Sifu painterly visuals, animated water, wind & drifting leaves | verified | Cached Sifu rim-light shader (`niu-sifu-rim-v1`), golden-amber key / cool-teal hemi + solar `FogExp2` grading (`toneMappingExposure = 0.96`), animated ripple/Fresnel/glint water shader (`niu-water-shader-v12`), wind-swaying crossed multi-blade grass/wheat/reeds, `340` drifting leaves (all frozen when paused); **`0` WebGL shader errors**, `51 FPS` idle HUD / `38 FPS` running |
+| Living procedural village soundscape (`audioManager.ts`) | verified | LFO-swept pink-noise wind bed, proximity-scaled water babble, daytime bird chirps, nighttime crickets, throttled world event SFX (`animal_fight`, `argument`, `crime`, `arrest`, `trade`, `craft`, `medicine_administered`, `inheritance`); routed through `ambience`/`sfx` buses, starts on first user gesture |
+| Live Electron sweep (`verify-v12.cjs`) | verified | `ok: true`, `pausedAgentCheck.frozenWhilePaused: true` (`dy: 0, dxz: 0, walkBlend: 0`), `Tick 2550 → 2559`, `1323 → 1773` live entities, `lodCounts: { buildings: 107, trees: 163, agents: 120 }`, `consoleErrors: []`, `pageErrors: []` |
+| Known visual follow-up | open | Trash Dump at `gx=62..65, gz=67..70` partially overlaps the river bend (`rx ≈ 60.8`) and should be nudged ~6 cells east onto dry ground; models remain stylized CC0 Quaternius rigs (not Sifu-grade AAA sculpted assets/textures); native Chrono/Cantera SDKs & local LLM (`ollama`) remain external |

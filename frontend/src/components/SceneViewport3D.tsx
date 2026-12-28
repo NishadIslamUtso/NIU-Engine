@@ -18,6 +18,7 @@ import {
   getMaterialColorHex,
 } from '../utils/meshFactory';
 import { parseAndCacheMeshAsset, onBundledGlbLoaded, HumanBoneBinding } from '../utils/assetGeometryCache';
+import { audioManager } from '../utils/audioManager';
 import { OrientationCompass } from './OrientationCompass';
 
 const OBJECT_TOOLS: Array<{ id: ObjectTool; label: string; keyHint: string }> = [
@@ -457,6 +458,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     shaderGraph,
     particleSync,
     rigState,
+    worldTime,
   });
   stateRef.current = {
     world,
@@ -476,6 +478,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     shaderGraph,
     particleSync,
     rigState,
+    worldTime,
   };
 
   const actionsRef = useRef({
@@ -688,6 +691,11 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     lodBuildingRoofsIM: THREE.InstancedMesh;
     lodTreesIM: THREE.InstancedMesh;
     lodAgentsIM: THREE.InstancedMesh;
+    leavesInstanced: THREE.InstancedMesh;
+    leafSeeds: Float32Array;
+    waterUniforms: { uWaterTime: { value: number }; uSunDir: { value: THREE.Vector3 } };
+    windUniforms: { uWindTime: { value: number }; uWindStrength: { value: number } };
+    animTimeSec: number;
     sceneParticles: THREE.Points;
     selectionHelper: THREE.BoxHelper;
     entityMap: Map<string, THREE.Group>;
@@ -738,7 +746,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         renderer.setSize(width, height);
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 0.88;
+        renderer.toneMappingExposure = 0.96;
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFShadowMap;
         renderer.shadowMap.autoUpdate = false;
@@ -837,13 +845,13 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     transform.setSize(0.85);
     scene.add(transform.getHelper());
 
-    const hemiLight = new THREE.HemisphereLight('#bfd8f8', '#3c362e', 0.55);
+    const hemiLight = new THREE.HemisphereLight('#5B82A8', '#2A231E', 0.65);
     scene.add(hemiLight);
 
-    const ambientLight = new THREE.AmbientLight('#8fb0d4', 0.25);
+    const ambientLight = new THREE.AmbientLight('#7F9FB8', 0.22);
     scene.add(ambientLight);
 
-    const dirLight = new THREE.DirectionalLight('#fff1d9', 2.1);
+    const dirLight = new THREE.DirectionalLight('#FFE0AD', 2.25);
     dirLight.position.set(18, 24, 14);
     dirLight.castShadow = true;
     // Shadow map size from settings (tier-driven)
@@ -957,19 +965,60 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     sunDiscMesh.name = 'niu_sun_disc';
     scene.add(sunDiscMesh);
 
-    // Water mesh (polygonOffset eliminates depth-buffer Z-fighting at 15 km scale)
+    // Animated realistic water shader (dual scrolling ripples, Schlick Fresnel, depth tint, sun glints)
+    const waterUniforms = {
+      uWaterTime: { value: 0 },
+      uSunDir: { value: new THREE.Vector3(0.45, 0.72, 0.52).normalize() },
+    };
+    const windUniforms = {
+      uWindTime: { value: 0 },
+      uWindStrength: { value: 0.42 },
+    };
     const waterMat = new THREE.MeshStandardMaterial({
-      color: '#1B6291',
-      roughness: 0.14,
-      metalness: 0.22,
+      color: '#19647A',
+      roughness: 0.11,
+      metalness: 0.28,
       transparent: true,
-      opacity: 0.86,
+      opacity: 0.88,
       polygonOffset: true,
       polygonOffsetFactor: 2,
       polygonOffsetUnits: 2,
     });
     const waterGraph = installGraphShader(waterMat);
-    waterGraph.uMossOn.value = 0; // water gets fresnel only
+    waterGraph.uMossOn.value = 0;
+    const baseWaterCompile = waterMat.onBeforeCompile;
+    waterMat.onBeforeCompile = (shader, r) => {
+      baseWaterCompile.call(waterMat, shader, r);
+      shader.uniforms.uWaterTime = waterUniforms.uWaterTime;
+      shader.uniforms.uSunDir = waterUniforms.uSunDir;
+      shader.fragmentShader =
+        'uniform float uWaterTime;\nuniform vec3 uSunDir;\n' +
+        shader.fragmentShader.replace(
+          '#include <dithering_fragment>',
+          [
+            '{',
+            '  vec2 wp = vNiuWP.xz;',
+            '  float w1 = sin(wp.x * 0.48 + uWaterTime * 1.45 + cos(wp.y * 0.34 - uWaterTime * 0.9));',
+            '  float w2 = cos(wp.y * 0.62 - uWaterTime * 1.15 + sin(wp.x * 0.29 + uWaterTime * 0.7));',
+            '  float w3 = sin((wp.x + wp.y) * 1.15 + uWaterTime * 2.2) * 0.45;',
+            '  vec3 wN = normalize(vec3((w1 + w3) * 0.085, 1.0, (w2 - w3) * 0.085));',
+            '  vec3 wV = normalize(cameraPosition - vNiuWP);',
+            '  float fres = pow(clamp(1.0 - max(dot(wN, wV), 0.0), 0.0, 1.0), 3.2);',
+            '  vec3 deepCol = vec3(0.055, 0.29, 0.36);',
+            '  vec3 shallowCol = vec3(0.17, 0.55, 0.58);',
+            '  vec3 skyCol = vec3(0.56, 0.74, 0.87);',
+            '  vec3 wCol = mix(deepCol, shallowCol, 0.35 + 0.28 * (w1 * 0.5 + 0.5));',
+            '  wCol = mix(wCol, skyCol, clamp(fres * 0.78, 0.0, 0.82));',
+            '  vec3 wH = normalize(uSunDir + wV);',
+            '  float spec = pow(max(dot(wN, wH), 0.0), 96.0) * 1.45;',
+            '  float foam = smoothstep(1.18, 1.55, w1 + w2 * 0.6) * 0.16;',
+            '  gl_FragColor.rgb = mix(gl_FragColor.rgb, wCol, 0.68) + vec3(1.0, 0.93, 0.78) * spec + vec3(0.82, 0.92, 0.95) * foam;',
+            '}',
+            '#include <dithering_fragment>',
+          ].join('\n')
+        );
+    };
+    waterMat.customProgramCacheKey = () => 'niu-water-shader-v12';
     const waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), waterMat);
     waterMesh.rotation.x = -Math.PI / 2;
     waterMesh.receiveShadow = true;
@@ -1068,6 +1117,44 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     lodAgentsIM.count = 0;
     scene.add(lodAgentsIM);
 
+    // GPU-instanced drifting falling leaves (Sifu golden olive & amber canopy drift)
+    const LEAF_COUNT = 340;
+    const leafGeo = new THREE.PlaneGeometry(0.32, 0.18);
+    const leafMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.82,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+    });
+    const leavesInstanced = new THREE.InstancedMesh(leafGeo, leafMat, LEAF_COUNT);
+    leavesInstanced.frustumCulled = false;
+    leavesInstanced.castShadow = false;
+    leavesInstanced.receiveShadow = false;
+    leavesInstanced.name = 'niu_drifting_leaves';
+    const leafSeeds = new Float32Array(LEAF_COUNT * 4);
+    const leafPalette = ['#C88A3B', '#A89B3E', '#D8A24A', '#6D8C3F', '#B66335'];
+    const leafCol = new THREE.Color();
+    const leafDummy = new THREE.Object3D();
+    for (let i = 0; i < LEAF_COUNT; i++) {
+      const lx = 534 + (Math.random() - 0.5) * 320;
+      const ly = 4 + Math.random() * 24;
+      const lz = 606 + (Math.random() - 0.5) * 320;
+      leafSeeds[i * 4 + 0] = lx;
+      leafSeeds[i * 4 + 1] = ly;
+      leafSeeds[i * 4 + 2] = lz;
+      leafSeeds[i * 4 + 3] = Math.random() * Math.PI * 2;
+      leafDummy.position.set(lx, ly, lz);
+      leafDummy.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      leafDummy.scale.setScalar(0.8 + Math.random() * 0.9);
+      leafDummy.updateMatrix();
+      leavesInstanced.setMatrixAt(i, leafDummy.matrix);
+      leafCol.set(leafPalette[i % leafPalette.length]);
+      leavesInstanced.setColorAt(i, leafCol);
+    }
+    leavesInstanced.instanceMatrix.needsUpdate = true;
+    if (leavesInstanced.instanceColor) leavesInstanced.instanceColor.needsUpdate = true;
+    scene.add(leavesInstanced);
+
     // Coastal Particle Emitter synced with Particles workspace
     const pCount = settings.maxParticles;
     const pPositions = new Float32Array(pCount * 3);
@@ -1128,6 +1215,11 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       lodBuildingRoofsIM,
       lodTreesIM,
       lodAgentsIM,
+      leavesInstanced,
+      leafSeeds,
+      waterUniforms,
+      windUniforms,
+      animTimeSec: 0,
       sceneParticles,
       selectionHelper,
       entityMap,
@@ -1202,6 +1294,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     };
 
     const onPointerDown = (ev: PointerEvent) => {
+      audioManager.startVillageAmbience();
       if (ev.button !== 0 || !threeRef.current) return;
       if (threeRef.current.isDraggingGizmo) return;
       // Do not intercept if clicking directly on TransformControls gizmo axis
@@ -1336,6 +1429,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     };
 
     const onKeyDown = (ev: KeyboardEvent) => {
+      audioManager.startVillageAmbience();
       const tag = (ev.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       keysDownRef.current.add(ev.key.toLowerCase());
@@ -1428,8 +1522,22 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       return { id: b.id, pos: [p.x, p.y, p.z], walkBlend: b.grp.userData.walkBlend ?? 0 };
     };
 
+    (window as unknown as { __niuMoveCamera?: (px: number, py: number, pz: number, tx: number, ty: number, tz: number) => void }).__niuMoveCamera = (px, py, pz, tx, ty, tz) => {
+      const ctxNow = threeRef.current;
+      if (!ctxNow) return;
+      ctxNow.activeCam = ctxNow.perspCam;
+      ctxNow.controls.object = ctxNow.perspCam;
+      ctxNow.perspCam.position.set(px, py, pz);
+      ctxNow.controls.target.set(tx, ty, tz);
+      ctxNow.controls.update();
+    };
+
+    let prevAnimMs = 0;
+    const leafDummyFrame = new THREE.Object3D();
     const animate = (timeMs: number) => {
       rafId = requestAnimationFrame(animate);
+      const frameDtSec = prevAnimMs > 0 ? Math.min(0.05, Math.max(0.0, (timeMs - prevAnimMs) * 0.001)) : 0.016;
+      prevAnimMs = timeMs;
       const ctx = threeRef.current;
       if (!ctx) return;
 
@@ -1469,11 +1577,54 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
       ctx.controls.update();
 
-      // Gentle animated water shimmer
+      // Gentle animated water shimmer, wind waves, drifting leaves & procedural soundscape
       const tSec = timeMs * 0.001;
       const stLoop = stateRef.current;
+      const isSimRunning = stLoop.simState === 'running';
+      if (isSimRunning) {
+        ctx.animTimeSec += Math.min(0.05, Math.max(0.0, frameDtSec));
+        ctx.waterUniforms.uWaterTime.value = ctx.animTimeSec;
+        ctx.windUniforms.uWindTime.value = ctx.animTimeSec;
+      }
+      ctx.waterUniforms.uSunDir.value
+        .copy(ctx.dirLight.position)
+        .sub(ctx.dirLight.target.position)
+        .normalize();
       ctx.waterMesh.position.y =
-        stLoop.world.terrain.waterLevel + Math.sin(tSec * 1.3) * 0.025;
+        stLoop.world.terrain.waterLevel + Math.sin(ctx.animTimeSec * 1.3) * 0.025;
+
+      // Update drifting falling leaves only when simulation is running
+      if (isSimRunning) {
+        const lCount = ctx.leavesInstanced.count;
+        const tLeaf = ctx.animTimeSec;
+        const ld = leafDummyFrame;
+        const cx = ctx.controls.target.x;
+        const cz = ctx.controls.target.z;
+        for (let i = 0; i < lCount; i++) {
+          const sx = ctx.leafSeeds[i * 4 + 0];
+          const sy = ctx.leafSeeds[i * 4 + 1];
+          const sz = ctx.leafSeeds[i * 4 + 2];
+          const ph = ctx.leafSeeds[i * 4 + 3];
+          const wx = cx + ((((sx - cx) + tLeaf * 2.8) % 240 + 360) % 240 - 120) + Math.sin(tLeaf * 1.4 + ph) * 1.8;
+          const wz = cz + ((((sz - cz) + tLeaf * 1.1) % 240 + 360) % 240 - 120) + Math.cos(tLeaf * 1.1 + ph) * 1.4;
+          const wy = ((sy - tLeaf * (0.95 + (ph % 0.55))) % 22 + 22) % 22 + 3.8;
+          ld.position.set(wx, wy, wz);
+          ld.rotation.set(tLeaf * 1.5 + ph, tLeaf * 1.1 + ph * 0.7, Math.sin(tLeaf * 2.0 + ph) * 1.2);
+          ld.scale.setScalar(0.85 + (ph % 0.6));
+          ld.updateMatrix();
+          ctx.leavesInstanced.setMatrixAt(i, ld.matrix);
+        }
+        ctx.leavesInstanced.instanceMatrix.needsUpdate = true;
+      }
+
+      // Procedural village soundscape (wind, water proximity, day birds / night crickets)
+      const camWaterDist = Math.abs(ctx.activeCam.position.x - 816) < 120 || ctx.activeCam.position.z > 920 ? 0.85 : 0.12;
+      audioManager.updateVillageAmbience({
+        windStrength: ctx.windUniforms.uWindStrength.value,
+        nearWater: camWaterDist,
+        hourOfDay: stLoop.worldTime?.hourOfDay ?? 8.5,
+        running: isSimRunning,
+      });
 
       // Sync live coastal particle emitter from Particles workspace
       ctx.sceneParticles.visible = stLoop.particleSync.enabled;
@@ -2320,22 +2471,72 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           if (im.instanceColor) im.instanceColor.needsUpdate = true;
           scGrp.add(im);
         };
-        const tuftGeo = new THREE.ConeGeometry(0.32, 0.72, 4);
-        tuftGeo.translate(0, 0.34, 0);
-        addLayer(grassPts, tuftGeo, new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 }), ['#4D7F37', '#5E8D40', '#3F6C2E', '#6C9846']);
+        const makeWindMat = (key: string, rough: number) => {
+          const m = new THREE.MeshStandardMaterial({ roughness: rough, metalness: 0, side: THREE.DoubleSide });
+          m.onBeforeCompile = (shader) => {
+            shader.uniforms.uWindTime = ctx.windUniforms.uWindTime;
+            shader.uniforms.uWindStrength = ctx.windUniforms.uWindStrength;
+            shader.vertexShader =
+              'uniform float uWindTime;\nuniform float uWindStrength;\n' +
+              shader.vertexShader.replace(
+                '#include <begin_vertex>',
+                [
+                  '#include <begin_vertex>',
+                  '#ifdef USE_INSTANCING',
+                  '  vec3 instPos = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);',
+                  '  float swayAmt = max(0.0, transformed.y) * uWindStrength;',
+                  '  float gust = sin(uWindTime * 2.1 + instPos.x * 0.09 + instPos.z * 0.07) + 0.45 * cos(uWindTime * 3.7 + instPos.x * 0.19);',
+                  '  transformed.x += gust * swayAmt * 0.42;',
+                  '  transformed.z += gust * swayAmt * 0.22;',
+                  '#endif',
+                ].join('\n')
+              );
+          };
+          m.customProgramCacheKey = () => key;
+          return m;
+        };
+        // Crossed multi-blade grass tuft geometry (replaces flat cone)
+        const b1 = new THREE.PlaneGeometry(0.68, 0.78, 1, 2);
+        b1.translate(0, 0.36, 0);
+        const pos1 = b1.attributes.position as THREE.BufferAttribute;
+        for (let k = 0; k < pos1.count; k++) {
+          if (pos1.getY(k) > 0.65) pos1.setX(k, pos1.getX(k) * 0.18);
+        }
+        const b2 = b1.clone(); b2.rotateY(Math.PI / 3);
+        const b3 = b1.clone(); b3.rotateY((Math.PI * 2) / 3);
+        const parts = [b1, b2, b3];
+        const totalV = parts.reduce((acc, g) => acc + g.attributes.position.count, 0);
+        const posArr = new Float32Array(totalV * 3);
+        const normArr = new Float32Array(totalV * 3);
+        const idxArr: number[] = [];
+        let vOff = 0;
+        for (const g of parts) {
+          g.computeVertexNormals();
+          posArr.set(g.attributes.position.array as Float32Array, vOff * 3);
+          normArr.set(g.attributes.normal.array as Float32Array, vOff * 3);
+          const ix = g.index;
+          if (ix) for (let k = 0; k < ix.count; k++) idxArr.push(ix.getX(k) + vOff);
+          vOff += g.attributes.position.count;
+          g.dispose();
+        }
+        const tuftGeo = new THREE.BufferGeometry();
+        tuftGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+        tuftGeo.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+        tuftGeo.setIndex(idxArr);
+        addLayer(grassPts, tuftGeo, makeWindMat('niu-wind-grass-v12', 0.9), ['#4B7C36', '#5D8C3E', '#3D692D', '#6D9945']);
 
-        const wheatGeo = new THREE.CylinderGeometry(0.08, 0.16, 1.15, 5);
-        wheatGeo.translate(0, 0.55, 0);
-        addLayer(wheatPts, wheatGeo, new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 }), ['#C8AA52', '#B99842', '#D4B860']);
+        const wheatGeo = new THREE.CylinderGeometry(0.08, 0.15, 1.18, 5);
+        wheatGeo.translate(0, 0.56, 0);
+        addLayer(wheatPts, wheatGeo, makeWindMat('niu-wind-wheat-v12', 0.88), ['#C8AA52', '#B99842', '#D4B860']);
 
         const pebbleGeo = new THREE.DodecahedronGeometry(0.55, 0);
         pebbleGeo.scale(1.2, 0.72, 1.0);
         pebbleGeo.translate(0, 0.24, 0);
         addLayer(rockPts, pebbleGeo, new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0.04 }), ['#696E77', '#595E67', '#7A7E85']);
 
-        const reedGeo = new THREE.CylinderGeometry(0.04, 0.08, 1.55, 4);
-        reedGeo.translate(0, 0.72, 0);
-        addLayer(reedPts, reedGeo, new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0 }), ['#4F6A3B', '#677C44', '#5A6338']);
+        const reedGeo = new THREE.CylinderGeometry(0.04, 0.08, 1.6, 4);
+        reedGeo.translate(0, 0.74, 0);
+        addLayer(reedPts, reedGeo, makeWindMat('niu-wind-reed-v12', 0.86), ['#4F6A3B', '#677C44', '#5A6338']);
       }
     }
 
@@ -2769,24 +2970,26 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     const skyColor = !realistic
       ? '#131922'
       : isNight
-        ? '#162235'
+        ? '#142033'
         : isTwilight
-          ? '#6f7e9c'
-          : '#6b95be';
+          ? '#6E7A96'
+          : '#6E9AC0';
     const fogColor = !realistic
       ? '#131922'
       : isNight
-        ? '#162235'
+        ? '#142033'
         : isTwilight
-          ? '#c49d80'
-          : '#8db3d6';
+          ? '#C8A57E'
+          : '#7CA6C8';
     ctx.scene.background = new THREE.Color(skyColor);
     ctx.scene.fog = displayFlags.fog && viewMode !== 'wireframe' && viewMode !== 'moisture' && viewMode !== 'heat' && viewMode !== 'pollution'
-      ? new THREE.FogExp2(fogColor, isLargeWorld ? (realistic ? 0.00085 : 0.00065) : (realistic ? 0.008 : 0.012))
+      ? new THREE.FogExp2(fogColor, isLargeWorld ? (realistic ? 0.00088 : 0.00065) : (realistic ? 0.008 : 0.012))
       : null;
-    ctx.dirLight.color.set(isNight ? '#9db8e0' : isTwilight ? '#e8b082' : '#fff0d2');
-    ctx.hemiLight.intensity = isNight ? 0.35 : realistic ? 0.68 : 0.58;
-    ctx.dirLight.intensity = isNight ? 0.55 : isTwilight ? 1.65 : realistic ? 2.05 : 1.85;
+    ctx.dirLight.color.set(isNight ? '#8EAEDB' : isTwilight ? '#F0A868' : '#FFE0AD');
+    ctx.hemiLight.color.set(isNight ? '#3B567D' : isTwilight ? '#7B728E' : '#5B82A8');
+    ctx.hemiLight.groundColor.set(isNight ? '#191D24' : '#2A231E');
+    ctx.hemiLight.intensity = isNight ? 0.36 : realistic ? 0.68 : 0.58;
+    ctx.dirLight.intensity = isNight ? 0.55 : isTwilight ? 1.85 : realistic ? 2.25 : 1.95;
 
     ctx.transform.setTranslationSnap(settings.snapEnabled ? settings.snapStepM : null);
     ctx.transform.setRotationSnap(

@@ -272,3 +272,14 @@
 - **Frontend checks:** `tsc --noEmit` (`0`), `vitest` (`6/6`), `vite build` (`0`), `electron-builder --win --dir` (`0`).
 - **Live Electron (`verify-v11.cjs`):** `pausedAgentCheck.frozenWhilePaused: true` (`dy: 0, dxz: 0, walkBlend: 0`), `voxelTemplates: 14/14`, **`47 FPS` idle HUD / `28 FPS` running**, `549` calls / `400,422` tris, `lodCounts: { buildings: 78, trees: 153, agents: 156 }`, `Tick 2550 → 2558`, `consoleErrors: []`, `pageErrors: []`.
 - Inspected `v11_3d_weathering.png`, `v11_animate_slim.png`, `v11_voxel_wardrobe.png`, `v11_voxel_mudhouse.png`.
+
+## v12 Completed & Verified (2026-12-28)
+- Enriched all 28 species in `data/species.json` with visual/habitat/social/sound/speed metadata and added 8 medical/household craft recipes to `data/recipes.json`.
+- Expanded `tools/generate_grand_village.mjs` and regenerated `data/grand_village_150km2.json`: `366` structures+props (courthouse, jail, guild_hall, treasury, Livestock Ranch & breeding pens, Trash Dump & Compost Yard with `16` polluted cells, home appliances), `200` humans at real workplaces/homes with 4 political factions, 6 teams, social classes & ranks, and `753` organisms in true habitats.
+- Implemented deep Rust core simulation systems (`agent_faction`, `agent_team`, `agent_class`, `agent_work_pos`, `dump_cells`, `rank`/`set_rank`, routines, dynamic social class, medicine administration, waste hauling, inheritance to living partner/child/household, misunderstandings/arguments, crime/theft & Watch Patrol arrests/fines, `animal_fight` & defensive counter-bites). Reordered formal schooling ahead of informal peer teaching.
+- Verified **`125 passed; 0 failed`** in `cargo test --manifest-path core/Cargo.toml --lib --quiet`, and rebuilt/staged release `shell/resources/core/niu-core.exe`.
+- Added Sifu-inspired rim-light shader (`meshFactory.ts`), warm-key/cool-fill lighting & solar `FogExp2`, animated ripple/Fresnel/glint water shader, wind-swaying crossed multi-blade grass/wheat/reeds, `340` drifting leaves (frozen when paused), and procedural village soundscape (`audioManager.ts`).
+- Fixed missing `worldTime` field in `SceneViewport3D.tsx` `stateRef.current` and `baseWaterCompile.call(waterMat, ...)`.
+- Verified live in Electron (`verify-v12.cjs`): `ok: true`, `pausedAgentCheck.frozenWhilePaused: true` (`dy: 0, dxz: 0, walkBlend: 0`), `51 FPS` idle / `38 FPS` running, `Tick 2550 → 2559`, `consoleErrors: []`, `pageErrors: []`.
+- Visually inspected `v12_plaza_sifu.png`, `v12_river_water.png`, `v12_livestock_ranch.png`, and `v12_trash_dump.png`.
+- Honest open follow-ups: Trash Dump (`gx=62..65, gz=67..70`) slightly overlaps the river bend (`rx ≈ 60.8`) and should shift east onto dry land; base 3D models remain stylized CC0 Quaternius rigs rather than bespoke Sifu-grade sculpted/hand-painted assets; native C++ Chrono/Cantera SDKs and local LLM (`ollama`) remain external.

@@ -2673,12 +2673,13 @@ pub fn job_parse(name: &str) -> Option<u8> {
         "none" => Some(JOB_NONE),
         "farmer" => Some(JOB_FARMER),
         "lumberjack" => Some(JOB_LUMBERJACK),
-        "builder" => Some(JOB_BUILDER),
+        "builder" | "smith" => Some(JOB_BUILDER),
         "herbalist" => Some(JOB_HERBALIST),
         "trader" => Some(JOB_TRADER),
         "fisher" => Some(JOB_FISHER),
         "cook" => Some(JOB_COOK),
         "herder" => Some(JOB_HERDER),
+        "guard" | "teacher" | "collector" | "politician" => Some(JOB_NONE),
         _ => None,
     }
 }
@@ -3784,6 +3785,16 @@ pub struct World {
         pub agent_inventory: BTreeMap<u64, BTreeMap<String, f64>>,
         /// Rich cognitive mind state per agent (memories, mental models, daily activity, goals).
         pub persons: BTreeMap<u64, Person>,
+        /// Political party / civic faction membership per agent.
+        pub agent_faction: BTreeMap<u64, String>,
+        /// Work crew / guild / sport team per agent.
+        pub agent_team: BTreeMap<u64, String>,
+        /// Social class ("destitute", "working", "merchant", "noble", "elder") per agent.
+        pub agent_class: BTreeMap<u64, String>,
+        /// Workplace XZ coordinates (in world meters) per agent.
+        pub agent_work_pos: BTreeMap<u64, [f64; 2]>,
+        /// Terrain cell raw IDs designated as village trash dump / compost yard.
+        pub dump_cells: Vec<u64>,
     }
 
 /// A spatial chunk covering a region of the world grid.
@@ -3874,6 +3885,11 @@ impl World {
             parcel_models: BTreeMap::new(),
             agent_inventory: BTreeMap::new(),
             persons: BTreeMap::new(),
+            agent_faction: BTreeMap::new(),
+            agent_team: BTreeMap::new(),
+            agent_class: BTreeMap::new(),
+            agent_work_pos: BTreeMap::new(),
+            dump_cells: Vec::new(),
         }
     }
     pub fn spawn(&mut self, pos: [f64; 3]) -> EntityId {
@@ -4929,6 +4945,17 @@ impl World {
         }
     }
 
+    pub fn rank(&self, id: EntityId) -> Option<Rank> {
+        let e = self.ecs.entity_from_id(id.0);
+        if !e.is_alive() { return None; }
+        e.try_get::<&Rank>(|r| *r)
+    }
+
+    pub fn set_rank(&mut self, id: EntityId, rank: Rank) {
+        let e = self.ecs.entity_from_id(id.0);
+        if e.is_alive() { e.set(rank); }
+    }
+
     pub fn person_summary_json(&mut self, aid: EntityId) -> Result<String, String> {
         if self.agent(aid).is_none() {
             return Err("person: unknown agent id".into());
@@ -4942,11 +4969,19 @@ impl World {
         let goals: Vec<serde_json::Value> = p.goals.iter().map(|g| {
             serde_json::json!({ "text": g.text, "progress": g.progress })
         }).collect();
+        let rank_val = self.rank(aid).map(|r| r.rank).unwrap_or(0);
+        let faction_val = self.agent_faction.get(&aid.0).cloned().unwrap_or_default();
+        let team_val = self.agent_team.get(&aid.0).cloned().unwrap_or_default();
+        let class_val = self.agent_class.get(&aid.0).cloned().unwrap_or_else(|| "working".into());
         Ok(serde_json::json!({
             "id": p.id,
             "age": p.age,
             "life_stage": p.life_stage,
             "job": p.job,
+            "faction": faction_val,
+            "team": team_val,
+            "social_class": class_val,
+            "rank": rank_val,
             "activity": p.last_act,
             "health": p.body.health,
             "hunger": p.body.hunger,
@@ -6920,6 +6955,42 @@ impl World {
                         orgs.get_mut(&pid).unwrap().biomass -= bite;
                         intake += bite * def.assim_efficiency;
                         last_biter.insert(pid, oid);
+                        // Defensive counter-bite when predators attack large herbivores/livestock/dogs
+                        let prey_sp = orgs[&pid].species;
+                        let prey_agg = defs.get(&prey_sp).map(|d| d.aggression).unwrap_or(0.0);
+                        let prey_bio_now = orgs[&pid].biomass;
+                        if def.diet == 3 && (prey_bio_now >= 2.5 || prey_agg >= 0.25) {
+                            let counter = (prey_bio_now * 0.06 + prey_agg * 0.25).min(0.35 * dt);
+                            if let Some(attacker) = orgs.get_mut(&oid) {
+                                attacker.biomass = (attacker.biomass - counter * 0.4).max(0.05);
+                                attacker.energy -= counter;
+                            }
+                            let _ = self.events.push(self.clock.tick, vec![oid, pid], "animal_fight",
+                                "predator clashed with defending animal", None);
+                        }
+                    }
+                }
+                // Territorial & inter-species animal fights (dog vs predator, cat vs rat, rival predators)
+                if def.diet == 3 || def.name == "dog" || def.name == "cat" {
+                    let rival_opt = orgs.iter()
+                        .find(|(rid, r)| {
+                            **rid != oid && r.cell == cell_id && (
+                                (def.name == "cat" && defs.get(&r.species).map(|d| d.name == "rat").unwrap_or(false)) ||
+                                (def.name == "dog" && defs.get(&r.species).map(|d| d.name == "predator").unwrap_or(false)) ||
+                                (def.name == "predator" && defs.get(&r.species).map(|d| d.name == "dog" || (d.name == "predator" && d.aggression >= 0.8)).unwrap_or(false))
+                            )
+                        })
+                        .map(|(rid, _)| *rid);
+                    if let Some(rid) = rival_opt {
+                        let dmg = (0.12 + def.aggression * 0.25) * dt;
+                        if let Some(riv) = orgs.get_mut(&rid) {
+                            riv.biomass = (riv.biomass - dmg * 0.5).max(0.01);
+                            riv.energy -= dmg;
+                        }
+                        org.energy -= dmg * 0.45;
+                        last_biter.insert(rid, oid);
+                        let _ = self.events.push(self.clock.tick, vec![oid, rid], "animal_fight",
+                            &format!("{} fought rival animal", def.name), None);
                     }
                 }
                 // Fruit fallback: eat fallen fruit in this cell (dispersal).
@@ -8802,48 +8873,111 @@ pub fn tick_agents(&mut self, dt: f64) {
             if a.health <= 0.0 {
                 deaths.push(aid);
             } else {
+                // Medicine administration: treat active disorders/illness from inventory or nearby herbalist
+                let has_cond = !self.conditions(aid).is_empty();
+                if has_cond || a.ill > 0.2 {
+                    let meds = ["antiviral", "salve", "poultice", "painkiller", "herbal_remedy", "herbal_tea"];
+                    let used_med = {
+                        let inv = self.agent_inventory.get_mut(&aid.0);
+                        if let Some(inv_map) = inv {
+                            let found = meds.iter().find(|k| inv_map.get(**k).copied().unwrap_or(0.0) >= 0.5).copied();
+                            if let Some(mk) = found {
+                                if let Some(v) = inv_map.get_mut(mk) { *v = (*v - 1.0).max(0.0); }
+                                if inv_map.get(mk).copied().unwrap_or(0.0) <= 0.01 { inv_map.remove(mk); }
+                                Some(mk)
+                            } else { None }
+                        } else { None }
+                    };
+                    let near_healer = if used_med.is_none() {
+                        let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+                        (-2..=2).any(|dx| (-2..=2).any(|dz| {
+                            agents_by_cell.get(&(cgx + dx, cgz + dz)).map(|v| {
+                                v.iter().any(|(oid, _)| *oid != aid && agents_at_start.iter().any(|(id0, a0)| id0 == oid && (a0.job == JOB_HERBALIST || a0.knows & KNOW_HERBAL != 0)))
+                            }).unwrap_or(false)
+                        }))
+                    } else { false };
+                    if used_med.is_some() || near_healer {
+                        let heal = if used_med == Some("antiviral") { 0.45 } else { 0.28 };
+                        let mut cl = self.ecs.entity_from_id(aid.0).try_get::<&ConditionList>(|c| c.clone()).unwrap_or_default();
+                        for c in cl.0.iter_mut() {
+                            c.severity = (c.severity - heal * dt).max(0.0);
+                            c.duration_ticks = c.duration_ticks.saturating_sub(25);
+                        }
+                        cl.0.retain(|c| c.severity > 0.05 && c.duration_ticks > 0);
+                        self.ecs.entity_from_id(aid.0).set(cl);
+                        a.ill = (a.ill - heal * 0.6 * dt).max(0.0);
+                        a.health = (a.health + 4.0 * dt).min(100.0);
+                        recompute_injury(&mut a);
+                        let _ = self.events.push(tick_now, vec![aid.0], "medicine_administered",
+                            &format!("treated illness with {}", used_med.unwrap_or("herbalist care")), None);
+                    }
+                }
+                // Waste generation & hauling to village dump cells
+                if tick_now > 0 && tick_now % 180 == (aid.0 % 180) {
+                    let inv = self.agent_inventory.entry(aid.0).or_default();
+                    *inv.entry("waste".into()).or_insert(0.0) += 0.2;
+                }
+                if !self.dump_cells.is_empty() {
+                    let waste_amt = self.agent_inventory.get(&aid.0).and_then(|m| m.get("waste")).copied().unwrap_or(0.0);
+                    let is_collector = self.agent_team.get(&aid.0).map(|t| t == "Watch Patrol").unwrap_or(false);
+                    if waste_amt >= (if is_collector { 0.2 } else { 0.8 }) {
+                        let dc = EntityId(self.dump_cells[(aid.0 as usize) % self.dump_cells.len()]);
+                        if let Some(mut cell) = self.cell(dc) {
+                            cell.detritus += waste_amt * 0.5;
+                            cell.pollution = (cell.pollution + waste_amt * 0.08).min(5.0);
+                            self.set_cell(dc, cell);
+                        }
+                        if let Some(inv) = self.agent_inventory.get_mut(&aid.0) { inv.remove("waste"); }
+                        let _ = self.events.push(tick_now, vec![aid.0, dc.0], "waste_dumped",
+                            "hauled refuse to village trash dump", None);
+                    }
+                }
+                // Occupation daily routine steering (macro village or explicit workplace, only when idle & fed/hydrated)
+                let (_, _, tod) = self.calendar.date(tick_now);
+                let hour = (tod as f64 / self.calendar.ticks_per_day.max(1) as f64) * 24.0;
+                let has_routine = self.cell_size_m > 1.0 || self.agent_work_pos.contains_key(&aid.0);
+                if has_routine && a.goal == GOAL_IDLE && a.hunger < 45.0 && a.thirst < 45.0 && a.health > 30.0 {
+                    let target_xz = if (7.0..16.0).contains(&hour) {
+                        self.agent_work_pos.get(&aid.0).copied()
+                    } else if hour >= 20.0 || hour < 6.0 {
+                        self.position(EntityId(a.home_cell)).map(|p| [p[0], p[2]])
+                    } else { None };
+                    if let Some([tx, tz]) = target_xz {
+                        let mut p = self.position(aid).unwrap_or([0.0, 0.0, 0.0]);
+                        let dx = tx - p[0];
+                        let dz = tz - p[2];
+                        let dist = (dx * dx + dz * dz).sqrt();
+                        if dist > 1.5 {
+                            let step = (1.6 * move_factor(&a) * dt).min(dist);
+                            p[0] += (dx / dist) * step;
+                            p[2] += (dz / dist) * step;
+                            p[1] = self.ground_height_at(p[0], p[2]);
+                            self.set_position(aid, p);
+                        }
+                    }
+                }
+                // Dynamic social class update from wealth & rank
+                let wealth = a.coins + a.goods * 3.0;
+                let rank_n = self.rank(aid).map(|r| r.rank).unwrap_or(0);
+                let cls = if a.age > 9000.0 {
+                    "elder"
+                } else if wealth >= 60.0 || rank_n >= 3 {
+                    "noble"
+                } else if wealth >= 25.0 {
+                    "merchant"
+                } else if wealth >= 5.0 {
+                    "working"
+                } else {
+                    "destitute"
+                };
+                self.agent_class.insert(aid.0, cls.into());
+
                 self.tick_agent_behavior(aid, &mut a, dt);
                 self.tick_person_mind(aid, &a, dt);
                 self.set_agent(aid, a);
             }
         }
-        // Teaching: villagers standing close may pass on a skill they know.
-        for (aid, a) in &agents_at_start {
-            let apos = self.position(*aid).unwrap_or([0.0, 0.0, 0.0]);
-            for bit in 0..KNOW_COUNT {
-                let mask = 1u64 << bit;
-                if a.knows & mask == 0 { continue; }
-                // Spatial: only check agents within 1.5 cells
-                let (cgx, cgz) = (apos[0].round() as i32, apos[2].round() as i32);
-                for dx in -2..=2 {
-                    for dz in -2..=2 {
-                        if let Some(nearby) = agents_by_cell.get(&(cgx + dx, cgz + dz)) {
-                            for (bid, _) in nearby {
-                                if bid.0 == aid.0 { continue; }
-                                let Some(mut b) = self.agent(*bid) else { continue };
-                                if b.knows & mask != 0 { continue; }
-                                if self.agent_traits.get(&(bid.0, "detail".to_string())).copied().unwrap_or(2.0) < 1.5 { continue; }
-                                let bpos = self.position(*bid).unwrap_or([0.0, 0.0, 0.0]);
-                                let dx2 = apos[0] - bpos[0];
-                                let dz2 = apos[2] - bpos[2];
-                                if dx2 * dx2 + dz2 * dz2 > 2.25 { continue; }
-                                let att = 0.4 + b.attention.clamp(0.0, 1.0) * 0.9;
-                                if self.rng.next_f64() < 0.3 * att * dt.min(1.0) {
-                                    b.knows |= mask;
-                                    b.know_used[bit] = tick_now;
-                                    self.set_agent(*bid, b);
-                                    self.adjust_trust(*bid, aid.0, 0.25);
-                                    self.adjust_trust(*aid, bid.0, 0.1);
-                                    let _ = self.events.push(tick_now, vec![aid.0, bid.0], "learn",
-                                        &format!("learned {}", know_name(bit as u8)), None);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        // School: children near a school learn from a nearby adult.
+        // School: children near a school learn from a nearby adult (runs before informal peer teaching).
         for (sid, _) in self.schools() {
             let Some(spos) = self.position(sid) else { continue };
             let mut lessons_done: u64 = 0;
@@ -8880,6 +9014,42 @@ pub fn tick_agents(&mut self, dt: f64) {
                 if let Some(mut sc) = self.school(sid) {
                     sc.lessons += lessons_done;
                     self.set_school(sid, sc);
+                }
+            }
+        }
+        // Teaching: villagers standing close may pass on a skill they know.
+        for (aid, a) in &agents_at_start {
+            let apos = self.position(*aid).unwrap_or([0.0, 0.0, 0.0]);
+            for bit in 0..KNOW_COUNT {
+                let mask = 1u64 << bit;
+                if a.knows & mask == 0 { continue; }
+                // Spatial: only check agents within 1.5 cells
+                let (cgx, cgz) = (apos[0].round() as i32, apos[2].round() as i32);
+                for dx in -2..=2 {
+                    for dz in -2..=2 {
+                        if let Some(nearby) = agents_by_cell.get(&(cgx + dx, cgz + dz)) {
+                            for (bid, _) in nearby {
+                                if bid.0 == aid.0 { continue; }
+                                let Some(mut b) = self.agent(*bid) else { continue };
+                                if b.knows & mask != 0 { continue; }
+                                if self.agent_traits.get(&(bid.0, "detail".to_string())).copied().unwrap_or(2.0) < 1.5 { continue; }
+                                let bpos = self.position(*bid).unwrap_or([0.0, 0.0, 0.0]);
+                                let dx2 = apos[0] - bpos[0];
+                                let dz2 = apos[2] - bpos[2];
+                                if dx2 * dx2 + dz2 * dz2 > 2.25 { continue; }
+                                let att = 0.4 + b.attention.clamp(0.0, 1.0) * 0.9;
+                                if self.rng.next_f64() < 0.3 * att * dt.min(1.0) {
+                                    b.knows |= mask;
+                                    b.know_used[bit] = tick_now;
+                                    self.set_agent(*bid, b);
+                                    self.adjust_trust(*bid, aid.0, 0.25);
+                                    self.adjust_trust(*aid, bid.0, 0.1);
+                                    let _ = self.events.push(tick_now, vec![aid.0, bid.0], "learn",
+                                        &format!("learned {}", know_name(bit as u8)), None);
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -9108,18 +9278,41 @@ pub fn tick_agents(&mut self, dt: f64) {
         }
         for aid in deaths {
             if let Some(dead) = self.agent(aid) {
-                let home = EntityId(dead.home_cell);
-                let mut hs = self.household_store(home).unwrap_or_default();
-                hs.food += dead.food;
-                hs.goods += dead.goods;
-                hs.coins += dead.coins;
-                self.set_household_store(home, hs);
-                if dead.flux > 0.0 { self.add_residue(home, CH_THERMAL, dead.flux); }
                 let tick0 = self.clock.tick;
-                if let Ok(eid) = self.events.push(tick0, vec![aid.0], "inheritance",
-                    &format!("household inherited {:.1} food, {:.1} goods, {:.1} coins", dead.food, dead.goods, dead.coins), None) {
+                // Choose living heir: partner first, else living child, else household store
+                let living_partner = if dead.partner_id != 0 && dead.partner_id != u64::MAX && self.agent(EntityId(dead.partner_id)).is_some() {
+                    Some(EntityId(dead.partner_id))
+                } else { None };
+                let living_child = living_partner.or_else(|| {
+                    self.agents().into_iter()
+                        .find(|(cid2, ca)| *cid2 != aid && (ca.mother == aid.0 || ca.father == aid.0))
+                        .map(|(cid2, _)| cid2)
+                });
+                let dead_inv = self.agent_inventory.remove(&aid.0).unwrap_or_default();
+                let (heir_id, heir_label) = if let Some(heir) = living_child {
+                    if let Some(mut ha) = self.agent(heir) {
+                        ha.food += dead.food;
+                        ha.goods += dead.goods;
+                        ha.coins += dead.coins;
+                        self.set_agent(heir, ha);
+                    }
+                    let hinv = self.agent_inventory.entry(heir.0).or_default();
+                    for (k, v) in dead_inv { *hinv.entry(k).or_insert(0.0) += v; }
+                    (heir.0, "heir")
+                } else {
+                    let home = EntityId(dead.home_cell);
+                    let mut hs = self.household_store(home).unwrap_or_default();
+                    hs.food += dead.food;
+                    hs.goods += dead.goods;
+                    hs.coins += dead.coins;
+                    self.set_household_store(home, hs);
+                    (home.0, "household")
+                };
+                if dead.flux > 0.0 { self.add_residue(EntityId(dead.home_cell), CH_THERMAL, dead.flux); }
+                if let Ok(eid) = self.events.push(tick0, vec![aid.0, heir_id], "inheritance",
+                    &format!("{} inherited {:.1} food, {:.1} goods, {:.1} coins", heir_label, dead.food, dead.goods, dead.coins), None) {
                     for (cid2, ca) in self.agents() {
-                        if ca.mother == aid.0 || ca.father == aid.0 {
+                        if ca.mother == aid.0 || ca.father == aid.0 || cid2.0 == heir_id {
                             self.remember(cid2, aid.0, eid);
                         }
                     }
@@ -9127,7 +9320,7 @@ pub fn tick_agents(&mut self, dt: f64) {
             }
             self.despawn(aid);
             let tick = self.clock.tick;
-            let _ = self.events.push(tick, vec![aid.0], "death", "villager died of hunger", None);
+            let _ = self.events.push(tick, vec![aid.0], "death", "villager died", None);
         }
     }
 
@@ -11276,6 +11469,11 @@ pub fn tick_agents(&mut self, dt: f64) {
             "break_kinds": break_rows,
             "agent_inventory": self.agent_inventory,
             "persons": self.persons,
+            "agent_faction": self.agent_faction,
+            "agent_team": self.agent_team,
+            "agent_class": self.agent_class,
+            "agent_work_pos": self.agent_work_pos,
+            "dump_cells": self.dump_cells,
         });
         // Save hash verification: hash canonical re-parsed Value so float formatting matches from_json exactly.
         let save_str_raw = serde_json::to_string(&save_obj).unwrap();
@@ -11368,6 +11566,11 @@ pub fn tick_agents(&mut self, dt: f64) {
             obj.entry("day_length_irl_sec").or_insert_with(|| serde_json::json!(1800.0));
             obj.entry("agent_inventory").or_insert_with(|| serde_json::json!({}));
             obj.entry("persons").or_insert_with(|| serde_json::json!({}));
+            obj.entry("agent_faction").or_insert_with(|| serde_json::json!({}));
+            obj.entry("agent_team").or_insert_with(|| serde_json::json!({}));
+            obj.entry("agent_class").or_insert_with(|| serde_json::json!({}));
+            obj.entry("agent_work_pos").or_insert_with(|| serde_json::json!({}));
+            obj.entry("dump_cells").or_insert_with(|| serde_json::json!([]));
             obj.insert("save_version".into(), serde_json::json!(Self::SAVE_VERSION));
             obj.insert("format_version".into(), serde_json::json!(Self::SAVE_VERSION));
         }
@@ -11593,6 +11796,21 @@ pub fn tick_agents(&mut self, dt: f64) {
             if let Ok(parsed) = serde_json::from_value::<BTreeMap<u64, Person>>(pers_val.clone()) {
                 w.persons = parsed;
             }
+        }
+        if let Some(val) = v.get("agent_faction") {
+            if let Ok(parsed) = serde_json::from_value::<BTreeMap<u64, String>>(val.clone()) { w.agent_faction = parsed; }
+        }
+        if let Some(val) = v.get("agent_team") {
+            if let Ok(parsed) = serde_json::from_value::<BTreeMap<u64, String>>(val.clone()) { w.agent_team = parsed; }
+        }
+        if let Some(val) = v.get("agent_class") {
+            if let Ok(parsed) = serde_json::from_value::<BTreeMap<u64, String>>(val.clone()) { w.agent_class = parsed; }
+        }
+        if let Some(val) = v.get("agent_work_pos") {
+            if let Ok(parsed) = serde_json::from_value::<BTreeMap<u64, [f64; 2]>>(val.clone()) { w.agent_work_pos = parsed; }
+        }
+        if let Some(val) = v.get("dump_cells") {
+            if let Ok(parsed) = serde_json::from_value::<Vec<u64>>(val.clone()) { w.dump_cells = parsed; }
         }
         if let Some(arr) = v.get("hidden_entities").and_then(|x| x.as_array()) {
             for t in arr {
@@ -12349,8 +12567,20 @@ pub fn tick_agents(&mut self, dt: f64) {
                 }
                 a.coins = e.get("coins").and_then(|x| x.as_f64()).unwrap_or(0.0);
                 a.age = e.get("age").and_then(|x| x.as_f64()).unwrap_or(ADULT_AGE);
+                if let (Some(hx), Some(hz)) = (e.get("home_x").and_then(|x| x.as_f64()), e.get("home_z").and_then(|x| x.as_f64())) {
+                    let hgx = if cs_m > 1.0 { (hx / cs_m).floor() as i64 } else { hx.round() as i64 };
+                    let hgz = if cs_m > 1.0 { (hz / cs_m).floor() as i64 } else { hz.round() as i64 };
+                    if let Ok(hcid) = cell_at(hgx, hgz) { a.home_cell = hcid.0; }
+                }
                 for u in a.know_used.iter_mut() { *u = 0; }
                 w.set_agent(aid, a);
+                if let Some(f) = e.get("faction").and_then(|x| x.as_str()) { w.agent_faction.insert(aid.0, f.to_string()); }
+                if let Some(tm) = e.get("team").and_then(|x| x.as_str()) { w.agent_team.insert(aid.0, tm.to_string()); }
+                if let Some(sc) = e.get("social_class").and_then(|x| x.as_str()) { w.agent_class.insert(aid.0, sc.to_string()); }
+                if let Some(rk) = e.get("rank").and_then(|x| x.as_u64()) { w.set_rank(aid, Rank { rank: rk as u8, superior: 0 }); }
+                if let (Some(wkx), Some(wkz)) = (e.get("work_x").and_then(|x| x.as_f64()), e.get("work_z").and_then(|x| x.as_f64())) {
+                    w.agent_work_pos.insert(aid.0, [wkx, wkz]);
+                }
                 if let Some(traits) = e.get("traits").and_then(|x| x.as_object()) {
                     for (tk, tv) in traits {
                         if let Some(fv) = tv.as_f64() {
@@ -12468,6 +12698,9 @@ pub fn tick_agents(&mut self, dt: f64) {
                     if kind == "school" { w.set_school(pid, School { lessons: 0 }); }
                     if kind == "shrine" { w.set_shrine(pid, Shrine { ceremonies: 0 }); }
                     if kind == "well" { w.set_well(pid, Well { level: 1.0 }); }
+                    if kind == "waste_dump" || kind == "compost_pit" {
+                        if !w.dump_cells.contains(&cid.0) { w.dump_cells.push(cid.0); }
+                    }
                     if let Some(nm) = e.get("name").and_then(|x| x.as_str()) {
                         w.name_overrides.insert(pid.0, nm.to_string());
                     } else {
@@ -18082,6 +18315,100 @@ mod tests {
     }
 
     #[test]
+    fn village_social_politics_crime_and_inheritance() {
+        let mut w = World::new(717);
+        let c = w.spawn_cell(0, 0, 2.0, MAT_DIRT);
+        let dump = w.spawn_cell(2, 0, 2.0, MAT_MUD);
+        w.dump_cells.push(dump.0);
+
+        let guard = w.spawn_agent(c, 10.0, 95.0).unwrap();
+        let thief = w.spawn_agent(c, 90.0, 80.0).unwrap();
+        let victim = w.spawn_agent(c, 15.0, 95.0).unwrap();
+        let heir = w.spawn_agent(c, 15.0, 95.0).unwrap();
+
+        w.agent_faction.insert(guard.0, "Civic Reformers".into());
+        w.agent_faction.insert(thief.0, "Merchant League".into());
+        w.agent_team.insert(guard.0, "Watch Patrol".into());
+        w.set_rank(guard, Rank { rank: 3, superior: 0 });
+
+        if let Some(mut va) = w.agent(victim) {
+            va.coins = 40.0;
+            va.food = 8.0;
+            va.partner_id = heir.0;
+            w.set_agent(victim, va);
+        }
+        if let Some(mut ta) = w.agent(thief) {
+            ta.coins = 0.0;
+            ta.hunger = 88.0;
+            ta.regulation_violations = 1;
+            w.set_agent(thief, ta);
+        }
+        w.agent_traits.insert((thief.0, "greed".into()), 0.9);
+        w.agent_traits.insert((thief.0, "conscientiousness".into()), 0.1);
+        w.agent_inventory.entry(victim.0).or_default().insert("mud_brick".into(), 4.0);
+        w.agent_inventory.entry(guard.0).or_default().insert("waste".into(), 0.5);
+
+        let mut g_agent = w.agent(guard).unwrap();
+        w.tick_social_behavior(guard, &mut g_agent, 1.0);
+        w.set_agent(guard, g_agent);
+        assert!(w.events.events.values().any(|e| e.kind == "arrest"), "guard should fine offender");
+
+        // Trigger inheritance on victim death -> partner heir receives coins + inventory
+        if let Some(mut va) = w.agent(victim) { va.health = 0.0; w.set_agent(victim, va); }
+        w.tick_agents(1.0);
+        assert!(w.agent(victim).is_none());
+        let h_after = w.agent(heir).expect("heir should remain alive");
+        assert!(h_after.coins >= 40.0, "heir should inherit victim coins");
+        assert!(w.agent_inventory_summary(heir).contains("mud_brick:4.000"));
+        assert!(w.events.events.values().any(|e| e.kind == "inheritance"));
+        assert!(w.events.events.values().any(|e| e.kind == "waste_dumped"));
+        let summary = w.person_summary_json(guard).unwrap();
+        assert!(summary.contains("Civic Reformers") && summary.contains("Watch Patrol"));
+    }
+
+    #[test]
+    fn animal_fights_and_food_chain() {
+        let mut w = World::new(818);
+        let c = w.spawn_cell(0, 0, 2.0, MAT_GRASS);
+        let pred = w.spawn_organism(c, 4, 6.0, 2.0).unwrap(); // predator
+        let cow = w.spawn_organism(c, 18, 12.0, 2.0).unwrap(); // cow (large livestock)
+        let dog = w.spawn_organism(c, 19, 5.0, 1.5).unwrap(); // dog
+        assert!(w.organism(pred).is_some() && w.organism(cow).is_some() && w.organism(dog).is_some());
+        for _ in 0..4 {
+            w.tick_biology(1.0);
+        }
+        assert!(
+            w.events.events.values().any(|e| e.kind == "animal_fight"),
+            "expected animal_fight event between predator/cow/dog"
+        );
+    }
+
+    #[test]
+    fn medicine_treats_active_disorder() {
+        let mut w = World::new(919);
+        let c = w.spawn_cell(0, 0, 2.0, MAT_GRASS);
+        let sick = w.spawn_agent(c, 10.0, 70.0).unwrap();
+        let mut sa = w.agent(sick).unwrap();
+        sa.ill = 0.6;
+        w.set_agent(sick, sa);
+        w.ecs.entity_from_id(sick.0).set(ConditionList(vec![Condition {
+            id: "flu_test".into(),
+            disorder_id: "influenza".into(),
+            name: "Influenza".into(),
+            severity: 0.6,
+            max_severity: 0.6,
+            duration_ticks: 500,
+            total_duration_ticks: 500,
+            stat_modifiers: BTreeMap::new(),
+        }]));
+        w.agent_inventory.entry(sick.0).or_default().insert("antiviral".into(), 2.0);
+        w.tick_agents(1.0);
+        let sa_after = w.agent(sick).unwrap();
+        assert!(sa_after.ill < 0.6, "medicine should reduce illness severity");
+        assert!(w.events.events.values().any(|e| e.kind == "medicine_administered"));
+    }
+
+    #[test]
     fn muscle_pulls_displaced_segment_back() {
         let (mut w, ids) = cell_world();
         let body = w.spawn_character_body(ids[1], 42, 70.0).unwrap();
@@ -18313,6 +18640,67 @@ impl World {
                         a.willpower_budget = (a.willpower_budget - 3.0).max(0.0);
                         let _ = self.events.push(self.clock.tick, vec![aid.0, other_id], "revenge",
                             format!("agent seeks revenge on entity {}", other_id).as_str(), None);
+                    }
+                }
+            }
+        }
+
+        // Political/personality friction: misunderstandings & arguments with nearby agents
+        let my_pos = self.position(aid).unwrap_or([0.0, 0.0, 0.0]);
+        let my_fac = self.agent_faction.get(&aid.0).cloned();
+        let greed = self.agent_traits.get(&(aid.0, "greed".to_string())).copied().unwrap_or(0.3).clamp(0.0, 1.0);
+        let consc = self.agent_traits.get(&(aid.0, "conscientiousness".to_string())).copied().unwrap_or(0.5).clamp(0.0, 1.0);
+        let neighbors: Vec<(EntityId, f64, f64)> = self.agents().into_iter()
+            .filter(|(oid, _)| *oid != aid)
+            .filter_map(|(oid, oa)| {
+                let op = self.position(oid)?;
+                let d2 = (op[0] - my_pos[0]).powi(2) + (op[2] - my_pos[2]).powi(2);
+                if d2 <= 25.0 { Some((oid, oa.coins, oa.food)) } else { None }
+            })
+            .take(4)
+            .collect();
+        for (oid, ocoins, ofood) in neighbors {
+            let diff_fac = my_fac.is_some() && self.agent_faction.get(&oid.0) != my_fac.as_ref();
+            let friction = if diff_fac { 0.025 } else { 0.006 } + (1.0 - agree) * 0.012 + neuro * 0.01;
+            if self.rng.next_f64() < friction * dt.min(1.0) {
+                self.adjust_trust(aid, oid.0, -0.06);
+                let kind = if diff_fac || agree < 0.45 { "argument" } else { "misunderstanding" };
+                let e = self.agent_traits.entry((aid.0, "wrath".to_string())).or_insert(0.0);
+                *e = (*e + 0.02).clamp(0.0, 1.0);
+                let _ = self.events.push(self.clock.tick, vec![aid.0, oid.0], kind,
+                    &format!("{} erupted between villagers", kind), None);
+            }
+            // Crime / theft: desperate or greedy low-conscientiousness agent steals from wealthier neighbor
+            let desperate = a.hunger > 75.0 && a.coins < 1.0 && ofood >= 1.0;
+            let greedy_theft = greed > 0.7 && consc < 0.35 && ocoins > a.coins + 8.0;
+            if (desperate || greedy_theft) && self.rng.next_f64() < 0.04 * dt.min(1.0) {
+                let stolen_coins = if greedy_theft { ocoins.min(3.0) } else { 0.0 };
+                let stolen_food = if desperate { ofood.min(1.0) } else { 0.0 };
+                if let Some(mut victim) = self.agent(oid) {
+                    victim.coins = (victim.coins - stolen_coins).max(0.0);
+                    victim.food = (victim.food - stolen_food).max(0.0);
+                    self.set_agent(oid, victim);
+                }
+                a.coins += stolen_coins;
+                a.food += stolen_food;
+                a.regulation_violations += 1;
+                self.adjust_trust(oid, aid.0, -0.25);
+                let _ = self.events.push(self.clock.tick, vec![aid.0, oid.0], "crime",
+                    &format!("theft committed ({:.1} coins, {:.1} food)", stolen_coins, stolen_food), None);
+            }
+            // Watch Patrol / high-rank guard detects recent violation & arrests/fines
+            let is_guard = self.agent_team.get(&aid.0).map(|t| t == "Watch Patrol").unwrap_or(false)
+                || self.rank(aid).map(|r| r.rank >= 2).unwrap_or(false);
+            if is_guard {
+                if let Some(mut suspect) = self.agent(oid) {
+                    if suspect.regulation_violations > 0 {
+                        let fine = suspect.coins.min(4.0);
+                        suspect.coins -= fine;
+                        suspect.regulation_violations -= 1;
+                        self.set_agent(oid, suspect);
+                        a.coins += fine * 0.25;
+                        let _ = self.events.push(self.clock.tick, vec![aid.0, oid.0], "arrest",
+                            &format!("guard fined offender {:.1} coins", fine), None);
                     }
                 }
             }

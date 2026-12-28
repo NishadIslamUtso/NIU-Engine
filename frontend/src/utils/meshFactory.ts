@@ -214,6 +214,41 @@ const MEDIEVAL_OUTFIT_PALETTES = [
 ];
 const weatheredMatCache = new Map<string, THREE.MeshStandardMaterial>();
 
+/**
+ * Lightweight Sifu-inspired painterly rim lighting + subtle cool-teal shadow lift.
+ * Uses a distinct customProgramCacheKey so Three.js compiles and caches it once.
+ */
+function applySifuPainterlyRim(mat: THREE.MeshStandardMaterial): void {
+  if ((mat as unknown as { userData?: { niuSifuRim?: boolean } }).userData?.niuSifuRim) return;
+  mat.userData = { ...(mat.userData || {}), niuSifuRim: true };
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      'varying vec3 vSifuWN;\nvarying vec3 vSifuWP;\n' +
+      shader.vertexShader.replace(
+        '#include <worldpos_vertex>',
+        '#include <worldpos_vertex>\n' +
+          'vSifuWN = normalize(mat3(modelMatrix) * objectNormal);\n' +
+          'vSifuWP = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+      );
+    shader.fragmentShader =
+      'varying vec3 vSifuWN;\nvarying vec3 vSifuWP;\n' +
+      shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        [
+          '{',
+          '  vec3 sN = normalize(vSifuWN);',
+          '  vec3 sV = normalize(cameraPosition - vSifuWP);',
+          '  float sFr = pow(clamp(1.0 - max(dot(sN, sV), 0.0), 0.0, 1.0), 3.0);',
+          '  float sTop = smoothstep(-0.2, 0.75, sN.y);',
+          '  gl_FragColor.rgb += mix(vec3(0.06, 0.14, 0.19), vec3(1.0, 0.86, 0.65), sTop) * sFr * 0.22;',
+          '}',
+          '#include <dithering_fragment>',
+        ].join('\n')
+      );
+  };
+  mat.customProgramCacheKey = () => 'niu-sifu-rim-v1';
+}
+
 function applyEntityMaterialAndWeathering(
   root: THREE.Object3D,
   entity: EntityNode,
@@ -287,6 +322,7 @@ function applyEntityMaterialAndWeathering(
         const s = Math.min(0.32, (saltBucket > 0.4 ? (saltBucket - 0.4) * 0.25 : 0) + (uvHigh ? 0.12 : 0));
         cloned.color.lerp(saltCol, s);
       }
+      applySifuPainterlyRim(cloned);
       cloned.needsUpdate = true;
       weatheredMatCache.set(key, cloned);
       changed = true;
@@ -312,6 +348,7 @@ function getTintedOutfitMaterial(src: THREE.MeshStandardMaterial, hex: string): 
   }
   cloned.roughness = 0.88;
   cloned.metalness = 0.04;
+  applySifuPainterlyRim(cloned);
   cloned.needsUpdate = true;
   outfitMatCache.set(key, cloned);
   return cloned;

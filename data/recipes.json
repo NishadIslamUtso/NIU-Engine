@@ -103,6 +103,60 @@
       "output_goods": 0.4,
       "parcel_fuel": 0.35,
       "parcel_mass": 0.2
+    },
+    {
+      "name": "herbal_tea",
+      "goods_cost": 0.4,
+      "skill": "herbal",
+      "heal": 15.0,
+      "parcel_mass": 0.2
+    },
+    {
+      "name": "antiviral",
+      "goods_cost": 1.2,
+      "skill": "herbal",
+      "heal": 35.0,
+      "parcel_mass": 0.15
+    },
+    {
+      "name": "poultice",
+      "goods_cost": 0.5,
+      "skill": "herbal",
+      "heal": 20.0,
+      "parcel_mass": 0.3
+    },
+    {
+      "name": "painkiller",
+      "goods_cost": 0.7,
+      "skill": "herbal",
+      "heal": 18.0,
+      "parcel_mass": 0.1
+    },
+    {
+      "name": "salve",
+      "goods_cost": 0.6,
+      "skill": "herbal",
+      "heal": 22.0,
+      "parcel_mass": 0.25
+    },
+    {
+      "name": "mud_brick",
+      "goods_cost": 0.2,
+      "output_goods": 1.0,
+      "parcel_mass": 2.2
+    },
+    {
+      "name": "furniture_wardrobe",
+      "goods_cost": 1.6,
+      "skill": "tool",
+      "output_goods": 2.0,
+      "parcel_mass": 12.0
+    },
+    {
+      "name": "hearth_stove",
+      "goods_cost": 1.4,
+      "output_goods": 1.6,
+      "parcel_mass": 15.0
     }
   ]
 }

@@ -93,6 +93,7 @@ function heightAt(gx, gz) {
 
 const heights = [];
 const water = [];
+const pollution = [];
 const stone = [];
 const mud = [];
 const sand = [];
@@ -132,6 +133,15 @@ for (let gz = 0; gz < GRID; gz++) {
 for (let gz = 54; gz <= 58; gz++) {
   for (let gx = 56; gx <= 59; gx++) {
     clay.push([gx, gz]);
+  }
+}
+
+// Downwind southeast Village Trash Dump & Compost Yard (gx = 62..65, gz = 67..70)
+for (let gz = 67; gz <= 70; gz++) {
+  for (let gx = 62; gx <= 65; gx++) {
+    if ((gx + gz) % 2 === 0) mud.push([gx, gz]);
+    else dirt.push([gx, gz]);
+    pollution.push({ gx, gz, amount: Number(range(0.45, 0.85).toFixed(2)) });
   }
 }
 
@@ -176,8 +186,12 @@ const addStruct = (kind, x, z, name, model_path) => {
   structures.push(s);
 };
 
-// 1) Civic Core — Town Hall, Market Plaza, 8 Stalls, 4 Schools, 3 Clinics, 3 Inns, 2 Shrines, 6 Wells
+// 1) Civic Core — Town Hall, Market Plaza, Courthouse, Jail, Guild Hall, Treasury, 8 Stalls, 4 Schools, 3 Clinics, 3 Inns, 2 Shrines, 6 Wells
 addStruct('hall', TOWN_X, TOWN_Z - 26, 'Grand Town Hall', 'hall.glb');
+addStruct('courthouse', TOWN_X + 26, TOWN_Z - 28, 'Village Courthouse & Council', 'hall.glb');
+addStruct('jail', TOWN_X + 46, TOWN_Z - 32, 'Watchhouse & Jail', 'watchtower.glb');
+addStruct('guild_hall', TOWN_X - 28, TOWN_Z + 32, 'Guild & Team Arena', 'hall.glb');
+addStruct('treasury', TOWN_X - 24, TOWN_Z - 28, 'Village Mint & Treasury', 'smithy.glb');
 addStruct('market', TOWN_X, TOWN_Z + 10, 'Central Market Plaza', 'market.glb');
 addStruct('well', TOWN_X - 15, TOWN_Z - 6, 'Plaza Well', 'well.glb');
 addStruct('well', TOWN_X + 15, TOWN_Z - 6, 'East Well', 'well.glb');
@@ -275,6 +289,62 @@ for (let i = 0; i < 12; i++) {
 addStruct('bonfire', TOWN_X, TOWN_Z - 7, 'Town Square Bonfire', 'bonfire.glb');
 addStruct('bonfire', TOWN_X - 66, TOWN_Z + 38, 'Inn Hearth', 'bonfire.glb');
 addStruct('bonfire', TOWN_X + 102, TOWN_Z + 90, 'Harbor Fire', 'bonfire.glb');
+
+// Livestock Ranch & Breeding Pens (west-south pasture around TOWN_X - 135, TOWN_Z + 115)
+const RANCH_X = TOWN_X - 135;
+const RANCH_Z = TOWN_Z + 115;
+addStruct('barn', RANCH_X, RANCH_Z - 22, 'Central Livestock Barn', 'barn.glb');
+addStruct('barn', RANCH_X - 38, RANCH_Z - 12, 'Sheepfold Shed', 'barn.glb');
+addStruct('barn', RANCH_X + 36, RANCH_Z - 10, 'Horse Stable', 'barn.glb');
+addStruct('hut', RANCH_X + 26, RANCH_Z + 22, 'Chicken Coop', 'hut.glb');
+addStruct('well', RANCH_X, RANCH_Z + 4, 'Pasture Water Trough', 'well.glb');
+addStruct('well', RANCH_X - 30, RANCH_Z + 14, 'Sheepfold Trough', 'well.glb');
+addStruct('hay', RANCH_X - 14, RANCH_Z - 6, 'Cattle Hay Stack', 'hay.glb');
+addStruct('hay', RANCH_X - 34, RANCH_Z + 4, 'Sheep Hay Stack', 'hay.glb');
+addStruct('hay', RANCH_X + 28, RANCH_Z + 4, 'Horse Hay Stack', 'hay.glb');
+// Perimeter & inner paddock fences enclosing cattle, sheep, horse & poultry pens
+for (let i = 0; i < 6; i++) {
+  addStruct('fence', RANCH_X - 48 + i * 19, RANCH_Z - 32, `Ranch North Fence ${i + 1}`, 'fence.glb');
+  addStruct('fence', RANCH_X - 48 + i * 19, RANCH_Z + 36, `Ranch South Fence ${i + 1}`, 'fence.glb');
+}
+for (let i = 0; i < 4; i++) {
+  addStruct('fence', RANCH_X - 54, RANCH_Z - 24 + i * 18, `Ranch West Fence ${i + 1}`, 'fence.glb');
+  addStruct('fence', RANCH_X + 54, RANCH_Z - 24 + i * 18, `Ranch East Fence ${i + 1}`, 'fence.glb');
+  addStruct('fence', RANCH_X - 18, RANCH_Z - 18 + i * 16, `Cattle Pen Divider ${i + 1}`, 'fence.glb');
+  addStruct('fence', RANCH_X + 16, RANCH_Z - 18 + i * 16, `Horse Pen Divider ${i + 1}`, 'fence.glb');
+}
+
+// Village Trash Dump & Compost Yard (downwind southeast margin gx = 62..65, gz = 67..70)
+const DUMP_X = 63.5 * CELL_M;
+const DUMP_Z = 68.5 * CELL_M;
+addStruct('waste_dump', DUMP_X, DUMP_Z, 'Village Trash Dump', 'crate.glb');
+addStruct('compost_pit', DUMP_X + 14, DUMP_Z + 8, 'Compost Pit', 'barrel.glb');
+for (let i = 0; i < 6; i++) {
+  addStruct('crate', DUMP_X + range(-14, 14), DUMP_Z + range(-12, 12), `Refuse Crate ${i + 1}`, 'crate.glb');
+  addStruct('barrel', DUMP_X + range(-16, 16), DUMP_Z + range(-14, 14), `Refuse Barrel ${i + 1}`, 'barrel.glb');
+}
+
+// Home Appliances & Workshop Fixtures adjacent to houses, inns, clinics & smithies
+const houseCoords = structures.filter((s) => s.kind === 'house' || s.kind === 'cottage').slice(0, 14);
+houseCoords.forEach((hc, idx) => {
+  addStruct('hearth', hc.x + 5.5, hc.z + 2.5, `Home Hearth ${idx + 1}`, 'bonfire.glb');
+  addStruct('wardrobe', hc.x - 5.0, hc.z + 3.0, `Home Wardrobe ${idx + 1}`, 'crate.glb');
+  addStruct('table', hc.x + 3.0, hc.z - 5.5, `Dining Table ${idx + 1}`, 'bench.glb');
+  addStruct('bed', hc.x - 4.0, hc.z - 4.5, `Timber Bed ${idx + 1}`, 'bench.glb');
+  if (idx % 3 === 0) addStruct('loom', hc.x + 6.5, hc.z - 2.0, `Weaving Loom ${idx + 1}`, 'crate.glb');
+});
+structures.filter((s) => s.kind === 'smithy').forEach((sm, idx) => {
+  addStruct('anvil', sm.x + 5.0, sm.z + 3.0, `Blacksmith Anvil ${idx + 1}`, 'rock.glb');
+  addStruct('hearth', sm.x - 4.5, sm.z + 3.5, `Forge Hearth ${idx + 1}`, 'bonfire.glb');
+});
+structures.filter((s) => s.kind === 'inn').forEach((inn, idx) => {
+  addStruct('hearth', inn.x + 5.0, inn.z + 4.0, `Inn Kitchen Stove ${idx + 1}`, 'bonfire.glb');
+  addStruct('table', inn.x - 5.0, inn.z + 5.0, `Inn Feast Table ${idx + 1}`, 'bench.glb');
+});
+structures.filter((s) => s.kind === 'clinic').forEach((cl, idx) => {
+  addStruct('bed', cl.x + 4.5, cl.z + 3.0, `Clinic Recovery Bed ${idx + 1}`, 'bench.glb');
+  addStruct('table', cl.x - 4.5, cl.z + 3.0, `Apothecary Table ${idx + 1}`, 'crate.glb');
+});
 for (let i = 0; i < 8; i++) {
   const ang = (i / 8) * Math.PI * 2 + 0.3;
   addStruct('bench', TOWN_X + Math.cos(ang) * 11, TOWN_Z - 7 + Math.sin(ang) * 9, `Plaza Bench ${i + 1}`, 'bench.glb');
@@ -323,7 +393,27 @@ const lastNames = [
   'Rahman', 'Hossain', 'Khan', 'Das', 'Chowdhury', 'Varga', 'Okafor', 'Sato', 'Keller', 'Alvarez',
   'Mendes', 'Novak', 'Patel', 'Singh', 'Haddad', 'Farooq', 'Bauer', 'Kim', 'Silva', 'Moreau',
 ];
-const jobs = ['farmer', 'lumberjack', 'builder', 'herbalist', 'trader', 'fisher', 'cook', 'herder', 'none'];
+const jobs = [
+  'farmer', 'herder', 'fisher', 'lumberjack', 'builder', 'herbalist',
+  'trader', 'cook', 'smith', 'guard', 'teacher', 'collector', 'politician', 'none',
+];
+const factions = ['Agrarian Guild', 'Merchant League', 'Civic Reformers', 'Traditionalists'];
+const teamByJob = {
+  farmer: 'Harvest Crew',
+  herder: 'Harvest Crew',
+  fisher: 'Harbor Crew',
+  lumberjack: 'Builders Guild',
+  builder: 'Builders Guild',
+  smith: 'Builders Guild',
+  guard: 'Watch Patrol',
+  collector: 'Watch Patrol',
+  herbalist: 'Healers Circle',
+  teacher: 'Healers Circle',
+  trader: 'Market Syndicate',
+  cook: 'Market Syndicate',
+  politician: 'Market Syndicate',
+  none: 'Harvest Crew',
+};
 const disabilityPool = ['mobility_impaired', 'visually_impaired', 'hearing_impaired', 'chronic_pain', 'missing_limb'];
 const disorderPool = [
   'common_cold', 'influenza', 'pneumonia', 'anemia', 'depression',
@@ -336,17 +426,41 @@ const lawSets = [
   ['no_hit'],
 ];
 
+const homesPool = structures.filter((s) => s.kind === 'house' || s.kind === 'cottage' || s.kind === 'hut');
+const findWorkPos = (job, idx) => {
+  const byKind = (k) => {
+    const arr = structures.filter((s) => s.kind === k);
+    return arr.length ? arr[idx % arr.length] : null;
+  };
+  let target = null;
+  if (job === 'farmer') target = byKind('farm_plot');
+  else if (job === 'herder') target = { x: RANCH_X + range(-32, 32), z: RANCH_Z + range(-22, 24) };
+  else if (job === 'fisher') target = byKind('dock');
+  else if (job === 'lumberjack') target = byKind('lumbermill');
+  else if (job === 'builder') target = byKind('house') || byKind('granary');
+  else if (job === 'herbalist') target = byKind('clinic');
+  else if (job === 'trader') target = byKind('market_stall') || byKind('market');
+  else if (job === 'cook') target = byKind('inn');
+  else if (job === 'smith') target = byKind('smithy');
+  else if (job === 'guard') target = idx % 2 === 0 ? byKind('watchtower') : byKind('jail');
+  else if (job === 'teacher') target = byKind('school');
+  else if (job === 'collector') target = { x: DUMP_X + range(-12, 12), z: DUMP_Z + range(-10, 10) };
+  else if (job === 'politician') target = idx % 2 === 0 ? byKind('hall') : byKind('courthouse');
+  if (target) return [target.x + range(-8, 8), target.z + range(-8, 8)];
+  return [TOWN_X + range(-38, 38), TOWN_Z + range(-34, 34)];
+};
+
 const agents = [];
 for (let i = 0; i < 200; i++) {
   const isInfant = i < 10;
   const isChild = i >= 10 && i < 32;
   const isElder = i >= 166;
   const ageTicks = isInfant ? range(80, 240) : isChild ? range(260, 940) : isElder ? range(8600, 13000) : range(1050, 8200);
-  const job = isInfant || isChild ? 'none' : i >= 188 ? 'none' : jobs[i % jobs.length];
+  const job = isInfant || isChild ? 'none' : i >= 188 ? 'none' : jobs[i % (jobs.length - 1)];
   const knows = [];
   if (job === 'herbalist') knows.push('herbal');
-  if (job === 'builder' || job === 'farmer' || job === 'lumberjack') knows.push('tool');
-  if (job === 'cook' || job === 'trader') knows.push('charcoal');
+  if (job === 'builder' || job === 'farmer' || job === 'lumberjack' || job === 'smith') knows.push('tool');
+  if (job === 'cook' || job === 'trader' || job === 'smith') knows.push('charcoal');
 
   const disabilities = i % 10 === 0 ? [disabilityPool[i % disabilityPool.length]] : [];
   const disorders = i % 8 === 0 ? [{ id: disorderPool[i % disorderPool.length], severity: Number(range(0.35, 0.85).toFixed(2)) }] : [];
@@ -363,33 +477,57 @@ for (let i = 0; i < 200; i++) {
     pride: Number((rng() * 0.6).toFixed(2)),
   };
 
-  // Put 120 villagers right inside the Town Plaza, market stalls & main streets!
-  let ax, az;
-  if (i < 120) {
-    ax = TOWN_X + range(-58, 58);
-    az = TOWN_Z + range(-52, 52);
-  } else if (i < 155) {
-    ax = TOWN_X + range(-155, -80);
-    az = TOWN_Z + range(-72, 72);
-  } else if (i < 180) {
-    ax = TOWN_X + range(75, 145);
-    az = TOWN_Z + range(-72, 72);
-  } else {
-    ax = (34 + rng() * 26) * CELL_M;
-    az = (76 + rng() * 5.0) * CELL_M;
-  }
+  const homeStruct = homesPool[i % homesPool.length];
+  const homeX = homeStruct.x + range(-6, 6);
+  const homeZ = homeStruct.z + range(-6, 6);
+  const [workX, workZ] = isInfant || isChild || job === 'none'
+    ? [isChild ? structures.filter((s) => s.kind === 'school')[i % 4].x + range(-8, 8) : homeX,
+       isChild ? structures.filter((s) => s.kind === 'school')[i % 4].z + range(-8, 8) : homeZ]
+    : findWorkPos(job, i);
+
+  // Morning (08:30 AM) placement: workers start at their actual workplace, children at school, infants/elders near home or plaza
+  const ax = isInfant ? homeX : (i >= 188 && i % 2 === 0 ? TOWN_X + range(-22, 22) : workX);
+  const az = isInfant ? homeZ : (i >= 188 && i % 2 === 0 ? TOWN_Z + range(-18, 18) : workZ);
+
+  const coins = job === 'politician' || job === 'trader'
+    ? range(35, 95)
+    : job === 'smith' || job === 'herbalist' || job === 'builder'
+      ? range(18, 52)
+      : job === 'collector' || isInfant
+        ? range(1, 10)
+        : range(6, 36);
+  const goods = Number(range(job === 'trader' ? 4 : 0, job === 'trader' ? 14 : 8).toFixed(1));
+  const wealth = coins + goods * 3.0;
+  const rank = job === 'politician' ? 4 : job === 'guard' ? 2 : job === 'trader' || job === 'herbalist' || job === 'teacher' ? 2 : job === 'smith' || job === 'builder' ? 1 : 0;
+  const social_class = isElder ? 'elder' : (wealth >= 60 || rank >= 3) ? 'noble' : wealth >= 25 ? 'merchant' : wealth >= 5 ? 'working' : 'destitute';
+  const faction = job === 'farmer' || job === 'herder' || job === 'lumberjack'
+    ? 'Agrarian Guild'
+    : job === 'trader' || job === 'cook' || job === 'smith'
+      ? 'Merchant League'
+      : job === 'teacher' || job === 'herbalist' || job === 'politician' || job === 'collector'
+        ? 'Civic Reformers'
+        : factions[i % factions.length];
+  const team = teamByJob[job] || 'Harvest Crew';
 
   agents.push({
     name: `${firstNames[i % firstNames.length]} ${lastNames[(i * 7 + Math.floor(i / 30)) % lastNames.length]}`,
     x: Number(ax.toFixed(2)),
     z: Number(az.toFixed(2)),
+    home_x: Number(homeX.toFixed(2)),
+    home_z: Number(homeZ.toFixed(2)),
+    work_x: Number(workX.toFixed(2)),
+    work_z: Number(workZ.toFixed(2)),
     hunger: Number(range(5, 45).toFixed(1)),
     health: Number((disorders.length ? range(55, 84) : isElder ? range(62, 88) : range(80, 100)).toFixed(1)),
     food: Number(range(1, 6).toFixed(1)),
-    goods: Number(range(0, 8).toFixed(1)),
-    coins: Number(range(2, 40).toFixed(1)),
+    goods,
+    coins: Number(coins.toFixed(1)),
     age: Number(ageTicks.toFixed(0)),
     job,
+    faction,
+    team,
+    social_class,
+    rank,
     knows,
     disabilities,
     disorders,
@@ -460,26 +598,56 @@ for (let i = 0; i < 24; i++) {
   pushOrg('shrub', x, z, 2.2, 0.8);
 }
 
-// Abundant livestock & village animals right inside Town Square & pastures!
-for (let i = 0; i < 28; i++) { const [x, z] = landPoint(20, 125); pushOrg('cow', x, z, 14.0, 2.2); }
-for (let i = 0; i < 24; i++) { const [x, z] = landPoint(28, 135); pushOrg('sheep', x, z, 6.5, 1.4); }
-for (let i = 0; i < 18; i++) { const [x, z] = landPoint(18, 82); pushOrg('horse', x, z, 13.5, 2.1); }
-for (let i = 0; i < 26; i++) { const [x, z] = landPoint(12, 72); pushOrg('chicken', x, z, 1.5, 0.5); }
-for (let i = 0; i < 18; i++) { const [x, z] = landPoint(10, 52); pushOrg('dog', x, z, 4.5, 1.0); }
-for (let i = 0; i < 14; i++) { const [x, z] = landPoint(12, 58); pushOrg('cat', x, z, 2.4, 0.7); }
-for (let i = 0; i < 14; i++) { const [x, z] = landPoint(18, 95); pushOrg('rat', x, z, 0.6, 0.25); }
+// Livestock placed strictly inside their fenced Ranch & Breeding Pens
+for (let i = 0; i < 28; i++) pushOrg('cow', RANCH_X + range(-15, 13), RANCH_Z + range(-12, 26), 14.0, 2.2);
+for (let i = 0; i < 24; i++) pushOrg('sheep', RANCH_X + range(-49, -22), RANCH_Z + range(-6, 28), 6.5, 1.4);
+for (let i = 0; i < 18; i++) pushOrg('horse', RANCH_X + range(20, 48), RANCH_Z + range(-2, 20), 13.5, 2.1);
+for (let i = 0; i < 26; i++) pushOrg('chicken', RANCH_X + range(18, 46), RANCH_Z + range(18, 32), 1.5, 0.5);
+
+// Domestic pets in residential streets & yards
+for (let i = 0; i < 18; i++) {
+  const hm = homesPool[i % homesPool.length];
+  pushOrg('dog', hm.x + range(-12, 12), hm.z + range(-12, 12), 4.5, 1.0);
+}
+for (let i = 0; i < 14; i++) {
+  const hm = homesPool[(i * 3) % homesPool.length];
+  pushOrg('cat', hm.x + range(-10, 10), hm.z + range(-10, 10), 2.4, 0.7);
+}
+
+// Rats, decomposers, fungi & bacteria concentrated around Trash Dump, granaries & damp riverbanks
+for (let i = 0; i < 16; i++) {
+  if (i < 10) pushOrg('rat', DUMP_X + range(-20, 20), DUMP_Z + range(-16, 16), 0.6, 0.25);
+  else {
+    const gr = structures.filter((s) => s.kind === 'granary')[i % 3];
+    pushOrg('rat', gr.x + range(-12, 12), gr.z + range(-10, 10), 0.6, 0.25);
+  }
+}
 
 // Wildlife, reptiles, birds, insects, microbes & aquatic life
 for (let i = 0; i < 18; i++) { const [x, z] = landPoint(20, 160); pushOrg('bird', x, z, 1.2, 0.5); }
-for (let i = 0; i < 16; i++) { const [x, z] = landPoint(110, 280); pushOrg('grazer', x, z, 3.2, 0.85); }
-for (let i = 0; i < 8; i++) pushOrg('predator', range(120, 420), range(120, 320), 4.2, 1.1);
-for (let i = 0; i < 12; i++) { const [x, z] = landPoint(32, 180); pushOrg('snake', x, z, 1.8, 0.6); }
+for (let i = 0; i < 16; i++) {
+  const gx = range(10, 58);
+  const gz = range(10, 32);
+  pushOrg('grazer', gx * CELL_M, gz * CELL_M, 3.2, 0.85);
+}
+for (let i = 0; i < 8; i++) pushOrg('predator', range(120, 420), range(100, 300), 4.2, 1.1);
+for (let i = 0; i < 12; i++) {
+  const gz = 28 + Math.floor(rng() * 50);
+  const rx = riverCenterX(gz) * CELL_M + CELL_M * 0.5;
+  pushOrg('snake', rx + (i % 2 === 0 ? -38 : 38) + range(-12, 12), gz * CELL_M, 1.8, 0.6);
+}
 for (let i = 0; i < 14; i++) { const [x, z] = landPoint(16, 100); pushOrg('butterfly', x, z, 0.3, 0.2); }
-for (let i = 0; i < 12; i++) { const [x, z] = landPoint(25, 140); pushOrg('beetle', x, z, 0.5, 0.25); }
-for (let i = 0; i < 12; i++) { const [x, z] = landPoint(20, 110); pushOrg('ant', x, z, 0.4, 0.2); }
-for (let i = 0; i < 10; i++) { const [x, z] = landPoint(25, 120); pushOrg('insect', x, z, 0.35, 0.15); }
-for (let i = 0; i < 10; i++) { const [x, z] = landPoint(25, 140); pushOrg('bacteria', x, z, 0.3, 0.15); }
-for (let i = 0; i < 4; i++) { const [x, z] = landPoint(20, 80); pushOrg('virus', x, z, 0.2, 0.1); }
+for (let i = 0; i < 12; i++) pushOrg('beetle', DUMP_X + range(-26, 26), DUMP_Z + range(-22, 22), 0.5, 0.25);
+for (let i = 0; i < 14; i++) pushOrg('ant', DUMP_X + range(-24, 24), DUMP_Z + range(-20, 20), 0.4, 0.2);
+for (let i = 0; i < 12; i++) pushOrg('insect', DUMP_X + range(-22, 22), DUMP_Z + range(-20, 20), 0.35, 0.15);
+for (let i = 0; i < 14; i++) {
+  if (i < 9) pushOrg('bacteria', DUMP_X + range(-20, 20), DUMP_Z + range(-16, 16), 0.3, 0.15);
+  else {
+    const gz = 34 + Math.floor(rng() * 44);
+    pushOrg('bacteria', (riverCenterX(gz) + 2.8) * CELL_M, gz * CELL_M, 0.3, 0.15);
+  }
+}
+for (let i = 0; i < 4; i++) pushOrg('virus', DUMP_X + range(-18, 18), DUMP_Z + range(-14, 14), 0.2, 0.1);
 
 // River & harbor aquatic ecosystem
 for (let i = 0; i < 20; i++) {
@@ -515,6 +683,7 @@ const scenario = {
   material: 'grass',
   heights,
   water,
+  pollution,
   stone,
   mud,
   sand,
