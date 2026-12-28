@@ -98,6 +98,33 @@ export const RightDock: React.FC = () => {
   const [hydDraft, setHydDraft] = useState(0.5);
   const [saltDraft, setSaltDraft] = useState(0.58);
 
+  // Universal Taxonomy NPC Inspector state
+  const [npcProfile, setNpcProfile] = useState<NpcPersonSummary | null>(null);
+  const [npcBackstoryDraft, setNpcBackstoryDraft] = useState('');
+
+  const refreshNpcProfile = async (id: string) => {
+    try {
+      const res = await runBridgeCommands([`person ${id}`]);
+      if (res[0]?.ok && res[0].output) {
+        const parsed = JSON.parse(res[0].output) as NpcPersonSummary;
+        setNpcProfile(parsed);
+        setNpcBackstoryDraft(parsed.backstory ?? '');
+      }
+    } catch {
+      /* ignore parse error */
+    }
+  };
+
+  useEffect(() => {
+    if (selectedEntity?.partKind === 'agent') {
+      void refreshNpcProfile(selectedEntity.id);
+    } else {
+      setNpcProfile(null);
+      setNpcBackstoryDraft('');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedEntity?.id, selectedEntity?.partKind]);
+
   // Inline JSON Schema Editor state
   const selectedFile = useMemo(
     () => virtualFiles.find((f) => f.id === selectedFileId) ?? null,
@@ -415,6 +442,103 @@ export const RightDock: React.FC = () => {
                   Talk / Speak
                 </button>
               </div>
+              {/* Universal Taxonomy NPC: Realism LOD, Autonomy Mode, Species Profile, History & Randomize */}
+              <div className="grid grid-cols-3 gap-1 pt-0.5">
+                <select
+                  aria-label="NPC realism LOD"
+                  value={npcProfile?.lod ?? 2}
+                  onChange={async (e) => {
+                    const v = e.target.value;
+                    const res = await runBridgeCommands([`npc_lod ${selectedEntity.id} ${v}`]);
+                    notify(res[0]?.output ?? 'LOD updated', res[0]?.ok ? 'success' : 'warn');
+                    await refreshNpcProfile(selectedEntity.id);
+                  }}
+                  className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-0.5 font-mono text-mono-xs text-on-surface min-w-0"
+                >
+                  <option value={0}>LOD 0: Ambient</option>
+                  <option value={1}>LOD 1: Scripted</option>
+                  <option value={2}>LOD 2: Emergent</option>
+                </select>
+                <select
+                  aria-label="NPC autonomy mode"
+                  value={npcProfile?.mode ?? 'free'}
+                  onChange={async (e) => {
+                    const res = await runBridgeCommands([`npc_mode ${selectedEntity.id} ${e.target.value}`]);
+                    notify(res[0]?.output ?? 'Mode updated', res[0]?.ok ? 'success' : 'warn');
+                    await refreshNpcProfile(selectedEntity.id);
+                  }}
+                  className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-0.5 font-mono text-mono-xs text-on-surface min-w-0"
+                >
+                  <option value="free">Mode: Free</option>
+                  <option value="scripted">Mode: Scripted</option>
+                  <option value="authored">Mode: Authored</option>
+                </select>
+                <select
+                  aria-label="NPC species profile"
+                  value={npcProfile?.species_profile ?? 'human'}
+                  onChange={async (e) => {
+                    const res = await runBridgeCommands([`npc_species ${selectedEntity.id} ${e.target.value}`]);
+                    notify(res[0]?.output ?? 'Species updated', res[0]?.ok ? 'success' : 'warn');
+                    await refreshNpcProfile(selectedEntity.id);
+                  }}
+                  className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-0.5 font-mono text-mono-xs text-on-surface min-w-0"
+                >
+                  {['human', 'livestock', 'canine', 'feline', 'rodent', 'avian', 'aquatic', 'insect', 'mythic'].map((sp) => (
+                    <option key={sp} value={sp}>{sp}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-center gap-1 pt-0.5">
+                <input
+                  type="text"
+                  aria-label="NPC background history"
+                  value={npcBackstoryDraft}
+                  onChange={(e) => setNpcBackstoryDraft(e.target.value)}
+                  placeholder="Background / history..."
+                  className="flex-1 min-w-0 rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-0.5 font-body text-body-xs text-on-surface"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const text = npcBackstoryDraft.trim();
+                    if (!text) return;
+                    const res = await runBridgeCommands([`npc_backstory ${selectedEntity.id} ${text}`]);
+                    notify(res[0]?.output ?? 'History saved', res[0]?.ok ? 'success' : 'warn');
+                    await refreshNpcProfile(selectedEntity.id);
+                  }}
+                  className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-primary hover:border-primary shrink-0"
+                >
+                  Set History
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await runBridgeCommands([`npc_randomize ${selectedEntity.id}`]);
+                    notify(res[0]?.output ?? 'NPC randomized', res[0]?.ok ? 'success' : 'warn');
+                    await refreshNpcProfile(selectedEntity.id);
+                  }}
+                  className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-on-surface-variant hover:text-primary hover:border-primary shrink-0"
+                >
+                  Randomize
+                </button>
+              </div>
+              {npcProfile && (
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded-xs bg-surface-container-lowest px-gutter-xs py-1 font-mono text-mono-xs text-on-surface-variant">
+                  <span>Faction: <strong className="text-on-surface">{npcProfile.faction || 'none'}</strong></span>
+                  <span>Team: <strong className="text-on-surface">{npcProfile.team || 'none'}</strong></span>
+                  <span>Class: <strong className="text-on-surface">{npcProfile.social_class || 'working'}</strong></span>
+                  <span>Rank: <strong className="text-on-surface">{npcProfile.rank ?? 0}</strong></span>
+                  <span>Learned: <strong className="text-primary">{npcProfile.implicit_values_count ?? 0}</strong></span>
+                  {npcProfile.morals && (
+                    <span>
+                      Care:{' '}
+                      <strong className="text-on-surface">{Math.round((npcProfile.morals.care ?? 0.5) * 100)}%</strong>
+                      {' '}Fair:{' '}
+                      <strong className="text-on-surface">{Math.round((npcProfile.morals.fairness ?? 0.5) * 100)}%</strong>
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           )}
           {selectedEntity.partKind === 'plant' && (

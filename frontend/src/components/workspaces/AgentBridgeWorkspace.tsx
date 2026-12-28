@@ -334,6 +334,59 @@ export const AgentBridgeWorkspace: React.FC = () => {
             </span>
           </div>
           <div className="p-gutter-sm flex flex-col gap-1.5 border-b border-outline-variant bg-surface-container-lowest shrink-0">
+            {activeNpc && (
+              <div className="grid grid-cols-4 gap-1">
+                <select
+                  aria-label="Bridge NPC LOD"
+                  defaultValue="2"
+                  onChange={async (e) => {
+                    const res = await runBridgeCommands([`npc_lod ${activeNpc.id} ${e.target.value}`]);
+                    setCliResults((prev) => [{ cmd: `npc_lod ${activeNpc.id} ${e.target.value}`, ok: Boolean(res[0]?.ok), out: res[0]?.output ?? '' }, ...prev]);
+                  }}
+                  className="bg-surface-container border border-outline-variant rounded-xs px-1 py-0.5 font-mono text-mono-xs text-on-surface"
+                >
+                  <option value="0">LOD 0</option>
+                  <option value="1">LOD 1</option>
+                  <option value="2">LOD 2</option>
+                </select>
+                <select
+                  aria-label="Bridge NPC mode"
+                  defaultValue="free"
+                  onChange={async (e) => {
+                    const res = await runBridgeCommands([`npc_mode ${activeNpc.id} ${e.target.value}`]);
+                    setCliResults((prev) => [{ cmd: `npc_mode ${activeNpc.id} ${e.target.value}`, ok: Boolean(res[0]?.ok), out: res[0]?.output ?? '' }, ...prev]);
+                  }}
+                  className="bg-surface-container border border-outline-variant rounded-xs px-1 py-0.5 font-mono text-mono-xs text-on-surface"
+                >
+                  <option value="free">Free</option>
+                  <option value="scripted">Scripted</option>
+                  <option value="authored">Authored</option>
+                </select>
+                <select
+                  aria-label="Bridge NPC species"
+                  defaultValue="human"
+                  onChange={async (e) => {
+                    const res = await runBridgeCommands([`npc_species ${activeNpc.id} ${e.target.value}`]);
+                    setCliResults((prev) => [{ cmd: `npc_species ${activeNpc.id} ${e.target.value}`, ok: Boolean(res[0]?.ok), out: res[0]?.output ?? '' }, ...prev]);
+                  }}
+                  className="bg-surface-container border border-outline-variant rounded-xs px-1 py-0.5 font-mono text-mono-xs text-on-surface"
+                >
+                  {['human', 'livestock', 'canine', 'feline', 'rodent', 'avian', 'aquatic', 'insect', 'mythic'].map((sp) => (
+                    <option key={sp} value={sp}>{sp}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await runBridgeCommands([`npc_randomize ${activeNpc.id}`]);
+                    setCliResults((prev) => [{ cmd: `npc_randomize ${activeNpc.id}`, ok: Boolean(res[0]?.ok), out: res[0]?.output ?? '' }, ...prev]);
+                  }}
+                  className="rounded-xs border border-outline-variant bg-surface-container px-1 py-0.5 font-label text-label-sm text-on-surface-variant hover:text-primary"
+                >
+                  Random
+                </button>
+              </div>
+            )}
             <div className="flex items-center gap-1">
               <input
                 type="text"

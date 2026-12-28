@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "description": "General-purpose taxonomy-based species cognition profiles for standalone NIU Engine NPCs. Editing these profiles changes needs weights, cognition tier, allowed actions, metabolic rate, and weak innate moral priors without recompiling.",
+  "profiles": [
+    {
+      "id": "human",
+      "name": "Human",
+      "taxonomy": "Animalia/Chordata/Mammalia/Primates/Hominidae/Homo",
+      "cognition_tier": 3,
+      "needs_weights": { "hunger": 1.0, "thirst": 1.0, "sleep": 1.0, "social": 0.9, "curiosity": 0.8, "territory": 0.5 },
+      "allowed_actions": ["eat", "drink", "rest", "work", "craft", "trade", "socialize", "learn", "invent", "argue", "build", "heal", "throw", "swing", "dig_hole", "shape_brick"],
+      "moral_prior_range": [0.40, 0.60],
+      "metabolic_rate": 1.0
+    },
+    {
+      "id": "livestock",
+      "name": "Livestock (Cow / Sheep / Horse / Chicken)",
+      "taxonomy": "Animalia/Chordata/Mammalia/Artiodactyla",
+      "cognition_tier": 1,
+      "needs_weights": { "hunger": 1.2, "thirst": 1.1, "sleep": 0.9, "social": 0.6, "curiosity": 0.25, "territory": 0.35 },
+      "allowed_actions": ["eat", "drink", "rest", "graze", "flee", "herd", "mate", "defend"],
+      "moral_prior_range": [0.45, 0.55],
+      "metabolic_rate": 0.95
+    },
+    {
+      "id": "canine",
+      "name": "Canine (Dog / Wolf)",
+      "taxonomy": "Animalia/Chordata/Mammalia/Carnivora/Canidae",
+      "cognition_tier": 2,
+      "needs_weights": { "hunger": 1.1, "thirst": 1.0, "sleep": 0.95, "social": 0.95, "curiosity": 0.7, "territory": 0.9 },
+      "allowed_actions": ["eat", "drink", "rest", "hunt", "pack_follow", "guard", "bark", "fight", "flee", "play"],
+      "moral_prior_range": [0.42, 0.58],
+      "metabolic_rate": 1.15
+    },
+    {
+      "id": "feline",
+      "name": "Feline (Cat / Big Cat)",
+      "taxonomy": "Animalia/Chordata/Mammalia/Carnivora/Felidae",
+      "cognition_tier": 2,
+      "needs_weights": { "hunger": 1.05, "thirst": 0.85, "sleep": 1.35, "social": 0.35, "curiosity": 0.9, "territory": 0.95 },
+      "allowed_actions": ["eat", "drink", "rest", "stalk", "hunt", "groom", "fight", "flee", "climb", "play"],
+      "moral_prior_range": [0.40, 0.55],
+      "metabolic_rate": 1.05
+    },
+    {
+      "id": "rodent",
+      "name": "Rodent (Rat / Mouse)",
+      "taxonomy": "Animalia/Chordata/Mammalia/Rodentia",
+      "cognition_tier": 1,
+      "needs_weights": { "hunger": 1.35, "thirst": 0.95, "sleep": 0.9, "social": 0.5, "curiosity": 0.85, "territory": 0.4 },
+      "allowed_actions": ["eat", "drink", "rest", "scavenge", "hide", "flee", "gnaw", "breed"],
+      "moral_prior_range": [0.45, 0.55],
+      "metabolic_rate": 1.4
+    },
+    {
+      "id": "avian",
+      "name": "Avian (Bird / Crow / Raptor)",
+      "taxonomy": "Animalia/Chordata/Aves",
+      "cognition_tier": 2,
+      "needs_weights": { "hunger": 1.25, "thirst": 0.9, "sleep": 0.95, "social": 0.75, "curiosity": 0.8, "territory": 0.7 },
+      "allowed_actions": ["eat", "drink", "rest", "forage", "flock", "fly", "sing", "flee", "nest"],
+      "moral_prior_range": [0.45, 0.55],
+      "metabolic_rate": 1.35
+    },
+    {
+      "id": "aquatic",
+      "name": "Aquatic (Fish / Amphibian)",
+      "taxonomy": "Animalia/Chordata/Actinopterygii",
+      "cognition_tier": 1,
+      "needs_weights": { "hunger": 1.0, "thirst": 0.0, "sleep": 0.6, "social": 0.55, "curiosity": 0.4, "territory": 0.5 },
+      "allowed_actions": ["eat", "rest", "swim", "school", "spawn", "flee"],
+      "moral_prior_range": [0.48, 0.52],
+      "metabolic_rate": 0.7
+    },
+    {
+      "id": "insect",
+      "name": "Insect / Arthropod (Ant / Beetle / Butterfly)",
+      "taxonomy": "Animalia/Arthropoda/Insecta",
+      "cognition_tier": 0,
+      "needs_weights": { "hunger": 1.1, "thirst": 0.5, "sleep": 0.4, "social": 0.8, "curiosity": 0.3, "territory": 0.3 },
+      "allowed_actions": ["forage", "carry", "swarm", "rest", "flee", "pollinate"],
+      "moral_prior_range": [0.50, 0.50],
+      "metabolic_rate": 0.55
+    },
+    {
+      "id": "mythic",
+      "name": "Mythic / Supernatural Entity",
+      "taxonomy": "Custom/Mythic",
+      "cognition_tier": 3,
+      "needs_weights": { "hunger": 0.5, "thirst": 0.5, "sleep": 0.6, "social": 0.7, "curiosity": 1.0, "territory": 1.1 },
+      "allowed_actions": ["eat", "drink", "rest", "hunt", "channel_flux", "fly", "guard", "socialize", "learn", "invent", "fight", "flee"],
+      "moral_prior_range": [0.35, 0.65],
+      "metabolic_rate": 0.85
+    }
+  ]
+}

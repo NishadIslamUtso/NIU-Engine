@@ -3795,6 +3795,14 @@ pub struct World {
         pub agent_work_pos: BTreeMap<u64, [f64; 2]>,
         /// Terrain cell raw IDs designated as village trash dump / compost yard.
         pub dump_cells: Vec<u64>,
+        /// Taxonomy species cognition profile id per agent (e.g. "human", "canine", "livestock", "mythic").
+        pub agent_species: BTreeMap<u64, String>,
+        /// Authored individual backstory / history text per agent.
+        pub agent_backstory: BTreeMap<u64, String>,
+        /// Per-agent realism LOD (0 = ambient physiology, 1 = scripted routine, 2 = full emergent brain).
+        pub agent_lod: BTreeMap<u64, u8>,
+        /// Per-agent autonomy mode ("free", "scripted", "authored").
+        pub agent_mode: BTreeMap<u64, String>,
     }
 
 /// A spatial chunk covering a region of the world grid.
@@ -3890,6 +3898,10 @@ impl World {
             agent_class: BTreeMap::new(),
             agent_work_pos: BTreeMap::new(),
             dump_cells: Vec::new(),
+            agent_species: BTreeMap::new(),
+            agent_backstory: BTreeMap::new(),
+            agent_lod: BTreeMap::new(),
+            agent_mode: BTreeMap::new(),
         }
     }
     pub fn spawn(&mut self, pos: [f64; 3]) -> EntityId {
@@ -4739,9 +4751,23 @@ impl World {
         let Some(a) = self.agent(aid) else { return; };
         let (o, c, e, ag, n) = agent_personality_traits(self.seed, aid.0);
         let mut r = Rng::new(self.seed ^ aid.0.wrapping_mul(0xD1B5_4A32_D192_ED03));
+        // Morality starts as weak innate priors (0.40..0.60), shaped afterward by world consequences & observation.
         let mut morals = BTreeMap::new();
         for k in ["care", "fairness", "loyalty", "authority", "purity", "liberty"] {
-            morals.insert(k.to_string(), r.next_f64() as f32);
+            morals.insert(k.to_string(), (0.40 + r.next_f64() * 0.20) as f32);
+        }
+        let mut init_memories = Vec::new();
+        if let Some(bg) = self.agent_backstory.get(&aid.0) {
+            if !bg.trim().is_empty() {
+                init_memories.push(Memory {
+                    tier: "formative".into(),
+                    text: format!("backstory: {}", bg.trim()),
+                    strength: 1.0,
+                    valence: 0.0,
+                    activation: 1.0,
+                    recent_uses: 1.0,
+                });
+            }
         }
         let pos = self.position(aid).unwrap_or([0.0, 0.0, 0.0]);
         let stage = if a.age < 250.0 {
@@ -4792,7 +4818,7 @@ impl World {
             needs,
             drives: BTreeMap::new(),
             emotions: a.emotions.clone(),
-            memories: Vec::new(),
+            memories: init_memories,
             relationships: BTreeMap::new(),
             mental_models: BTreeMap::new(),
             goals: vec![Goal {
@@ -4831,15 +4857,17 @@ impl World {
         let tick_now = self.clock.tick;
         let tpd = self.calendar.ticks_per_day.max(1);
         let hour = ((tick_now % tpd) as f64 / tpd as f64) * 24.0;
-        let recent_ev: Option<(String, f32)> = self.events.events.values().rev().take(24)
+        let recent_ev: Option<(String, String, f32)> = self.events.events.values().rev().take(24)
             .find(|ev| ev.tick == tick_now && ev.actors.contains(&aid.0))
             .map(|ev| {
                 let val = match ev.kind.as_str() {
-                    "ate" | "drank" | "food_shared" | "crafted" | "learn" | "lesson" | "promise_kept" | "fished" | "cooked" => 0.55f32,
-                    "cut" | "fracture" | "sickened" | "promise_broken" | "pain_rest" => -0.65f32,
+                    "ate" | "drank" | "food_shared" | "crafted" | "learn" | "lesson" | "promise_kept" | "fished" | "cooked" | "medicine_administered" => 0.55f32,
+                    "improvised_action" | "trade" | "show_compassion" | "built_from_bricks" => 0.45f32,
+                    "cut" | "fracture" | "sickened" | "promise_broken" | "pain_rest" | "arrest" | "argument" => -0.65f32,
+                    "crime" => -0.40f32,
                     _ => 0.1f32,
                 };
-                (format!("[t{}] {}: {}", ev.tick, ev.kind, ev.text), val)
+                (ev.kind.clone(), format!("[t{}] {}: {}", ev.tick, ev.kind, ev.text), val)
             });
         let rel_trust: Vec<(u64, f32)> = self.relations(aid)
             .map(|rel| rel.trust.iter().map(|(k, v)| (*k, *v)).collect())
@@ -4905,7 +4933,7 @@ impl World {
             m.activation = (m.activation * (1.0 - decay)).max(0.0);
         }
         p.memories.retain(|m| m.strength > 0.05);
-        if let Some((txt, val)) = recent_ev {
+        if let Some((ev_kind, txt, val)) = recent_ev {
             if p.memories.last().map(|m| m.text.as_str()) != Some(txt.as_str()) {
                 p.memories.push(Memory {
                     tier: "episodic".into(),
@@ -4918,6 +4946,42 @@ impl World {
                 if p.memories.len() > 32 {
                     p.memories.remove(0);
                 }
+            }
+            // Close learning feedback loop: implicit_values, skills, discovered_affordances, and emergent morality
+            let iv = p.implicit_values.entry(ev_kind.clone()).or_insert(0.0);
+            *iv = (*iv * 0.85 + val * 0.15).clamp(-1.0, 1.0);
+            if matches!(ev_kind.as_str(), "crafted" | "fished" | "cooked" | "medicine_administered" | "improvised_action" | "built_from_bricks" | "learn" | "lesson" | "shaped_brick") {
+                let sk = p.skills.entry(ev_kind.clone()).or_insert(0.0);
+                *sk = (*sk + 0.04).clamp(0.0, 1.0);
+            }
+            if matches!(ev_kind.as_str(), "improvised_action" | "crafted" | "shaped_brick" | "built_from_bricks") {
+                let aff_list = p.discovered_affordances.entry(ev_kind.clone()).or_default();
+                if let Some((_, score)) = aff_list.iter_mut().find(|(k, _)| k == "self") {
+                    *score = (*score + 0.15).clamp(0.0, 1.0);
+                } else {
+                    aff_list.push(("self".into(), 0.35));
+                }
+            }
+            match ev_kind.as_str() {
+                "food_shared" | "show_compassion" | "medicine_administered" => {
+                    let c = p.personality.morals.entry("care".into()).or_insert(0.5);
+                    *c = (*c + 0.025).clamp(0.0, 1.0);
+                }
+                "arrest" => {
+                    let a_m = p.personality.morals.entry("authority".into()).or_insert(0.5);
+                    *a_m = (*a_m + 0.03).clamp(0.0, 1.0);
+                    let f_m = p.personality.morals.entry("fairness".into()).or_insert(0.5);
+                    *f_m = (*f_m + 0.02).clamp(0.0, 1.0);
+                }
+                "crime" => {
+                    let f_m = p.personality.morals.entry("fairness".into()).or_insert(0.5);
+                    *f_m = (*f_m - 0.03).clamp(0.0, 1.0);
+                }
+                "argument" => {
+                    let c = p.personality.morals.entry("care".into()).or_insert(0.5);
+                    *c = (*c - 0.015).clamp(0.0, 1.0);
+                }
+                _ => {}
             }
         }
 
@@ -4973,16 +5037,29 @@ impl World {
         let faction_val = self.agent_faction.get(&aid.0).cloned().unwrap_or_default();
         let team_val = self.agent_team.get(&aid.0).cloned().unwrap_or_default();
         let class_val = self.agent_class.get(&aid.0).cloned().unwrap_or_else(|| "working".into());
+        let species_val = self.agent_species.get(&aid.0).cloned().unwrap_or_else(|| "human".into());
+        let lod_val = self.agent_lod.get(&aid.0).copied().unwrap_or_else(|| {
+            self.agent_traits.get(&(aid.0, "detail".to_string())).copied().unwrap_or(2.0).round().clamp(0.0, 2.0) as u8
+        });
+        let mode_val = self.agent_mode.get(&aid.0).cloned().unwrap_or_else(|| "free".into());
+        let backstory_val = self.agent_backstory.get(&aid.0).cloned().unwrap_or_default();
         Ok(serde_json::json!({
             "id": p.id,
             "age": p.age,
             "life_stage": p.life_stage,
             "job": p.job,
+            "species_profile": species_val,
+            "lod": lod_val,
+            "mode": mode_val,
+            "backstory": backstory_val,
             "faction": faction_val,
             "team": team_val,
             "social_class": class_val,
             "rank": rank_val,
             "activity": p.last_act,
+            "skills": p.skills,
+            "morals": p.personality.morals,
+            "implicit_values_count": p.implicit_values.len(),
             "health": p.body.health,
             "hunger": p.body.hunger,
             "thirst": p.body.thirst,
@@ -7851,7 +7928,8 @@ pub fn tick_agents(&mut self, dt: f64) {
             // lowers eat/drink thresholds; detail gates how much of the
             // mind runs (0 ambient body-only, 1 basic survival, 2 full).
             let glut = self.agent_traits.get(&(aid.0, "gluttony".to_string())).copied().unwrap_or(0.0).clamp(0.0, 1.0);
-            let adetail = self.agent_traits.get(&(aid.0, "detail".to_string())).copied().unwrap_or(2.0);
+            let adetail = self.agent_lod.get(&aid.0).map(|&v| v as f64)
+                .unwrap_or_else(|| self.agent_traits.get(&(aid.0, "detail".to_string())).copied().unwrap_or(2.0));
             let abehavior = self.agent_traits.get(&(aid.0, "behavior".to_string())).copied().unwrap_or(0.0);
             let pos = self.position(aid).unwrap_or([0.0, 0.0, 0.0]);
             // Sickening: standing on polluted ground can make a villager ill.
@@ -11474,6 +11552,10 @@ pub fn tick_agents(&mut self, dt: f64) {
             "agent_class": self.agent_class,
             "agent_work_pos": self.agent_work_pos,
             "dump_cells": self.dump_cells,
+            "agent_species": self.agent_species,
+            "agent_backstory": self.agent_backstory,
+            "agent_lod": self.agent_lod,
+            "agent_mode": self.agent_mode,
         });
         // Save hash verification: hash canonical re-parsed Value so float formatting matches from_json exactly.
         let save_str_raw = serde_json::to_string(&save_obj).unwrap();
@@ -11571,6 +11653,10 @@ pub fn tick_agents(&mut self, dt: f64) {
             obj.entry("agent_class").or_insert_with(|| serde_json::json!({}));
             obj.entry("agent_work_pos").or_insert_with(|| serde_json::json!({}));
             obj.entry("dump_cells").or_insert_with(|| serde_json::json!([]));
+            obj.entry("agent_species").or_insert_with(|| serde_json::json!({}));
+            obj.entry("agent_backstory").or_insert_with(|| serde_json::json!({}));
+            obj.entry("agent_lod").or_insert_with(|| serde_json::json!({}));
+            obj.entry("agent_mode").or_insert_with(|| serde_json::json!({}));
             obj.insert("save_version".into(), serde_json::json!(Self::SAVE_VERSION));
             obj.insert("format_version".into(), serde_json::json!(Self::SAVE_VERSION));
         }
@@ -11811,6 +11897,18 @@ pub fn tick_agents(&mut self, dt: f64) {
         }
         if let Some(val) = v.get("dump_cells") {
             if let Ok(parsed) = serde_json::from_value::<Vec<u64>>(val.clone()) { w.dump_cells = parsed; }
+        }
+        if let Some(val) = v.get("agent_species") {
+            if let Ok(parsed) = serde_json::from_value::<BTreeMap<u64, String>>(val.clone()) { w.agent_species = parsed; }
+        }
+        if let Some(val) = v.get("agent_backstory") {
+            if let Ok(parsed) = serde_json::from_value::<BTreeMap<u64, String>>(val.clone()) { w.agent_backstory = parsed; }
+        }
+        if let Some(val) = v.get("agent_lod") {
+            if let Ok(parsed) = serde_json::from_value::<BTreeMap<u64, u8>>(val.clone()) { w.agent_lod = parsed; }
+        }
+        if let Some(val) = v.get("agent_mode") {
+            if let Ok(parsed) = serde_json::from_value::<BTreeMap<u64, String>>(val.clone()) { w.agent_mode = parsed; }
         }
         if let Some(arr) = v.get("hidden_entities").and_then(|x| x.as_array()) {
             for t in arr {
@@ -13661,6 +13759,91 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
     if cmd == "person" {
         need(2)?;
         return world.person_summary_json(EntityId(u64a(1)?));
+    }
+    if cmd == "npc_lod" {
+        need(3)?;
+        let aid = EntityId(u64a(1)?);
+        let lod = u64a(2)?.min(2) as u8;
+        if world.agent(aid).is_none() { return Err("npc_lod: unknown agent id".into()); }
+        world.agent_lod.insert(aid.0, lod);
+        world.agent_traits.insert((aid.0, "detail".into()), lod as f64);
+        return Ok(format!("ok: npc {} lod={}", aid.0, lod));
+    }
+    if cmd == "npc_mode" {
+        need(3)?;
+        let aid = EntityId(u64a(1)?);
+        let mode = a[2].to_ascii_lowercase();
+        if !matches!(mode.as_str(), "free" | "scripted" | "authored") {
+            return Err("npc_mode: expected free|scripted|authored".into());
+        }
+        if world.agent(aid).is_none() { return Err("npc_mode: unknown agent id".into()); }
+        world.agent_mode.insert(aid.0, mode.clone());
+        return Ok(format!("ok: npc {} mode={}", aid.0, mode));
+    }
+    if cmd == "npc_species" {
+        need(3)?;
+        let aid = EntityId(u64a(1)?);
+        let sp = a[2].to_ascii_lowercase();
+        if world.agent(aid).is_none() { return Err("npc_species: unknown agent id".into()); }
+        world.agent_species.insert(aid.0, sp.clone());
+        return Ok(format!("ok: npc {} species_profile={}", aid.0, sp));
+    }
+    if cmd == "npc_backstory" {
+        need(3)?;
+        let aid = EntityId(u64a(1)?);
+        if world.agent(aid).is_none() { return Err("npc_backstory: unknown agent id".into()); }
+        let text = a[2..].join(" ");
+        world.agent_backstory.insert(aid.0, text.clone());
+        world.agent_mode.insert(aid.0, "authored".into());
+        world.ensure_person(aid);
+        if let Some(p) = world.persons.get_mut(&aid.0) {
+            p.memories.retain(|m| m.tier != "formative");
+            p.memories.insert(0, Memory {
+                tier: "formative".into(),
+                text: format!("backstory: {}", text),
+                strength: 1.0,
+                valence: 0.0,
+                activation: 1.0,
+                recent_uses: 1.0,
+            });
+        }
+        return Ok(format!("ok: npc {} backstory set (authored)", aid.0));
+    }
+    if cmd == "npc_randomize" {
+        need(2)?;
+        let aid = EntityId(u64a(1)?);
+        if world.agent(aid).is_none() { return Err("npc_randomize: unknown agent id".into()); }
+        let r_seed = world.seed ^ aid.0.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ world.clock.tick;
+        let mut r = Rng::new(r_seed);
+        let big5_names = ["openness", "conscientiousness", "extraversion", "agreeableness", "neuroticism"];
+        let mut b5 = [0.5f32; 5];
+        for (i, nm) in big5_names.iter().enumerate() {
+            let v = r.next_f64();
+            b5[i] = v as f32;
+            world.agent_traits.insert((aid.0, (*nm).into()), v);
+        }
+        world.agent_backstory.remove(&aid.0);
+        world.agent_mode.insert(aid.0, "free".into());
+        world.ensure_person(aid);
+        if let Some(p) = world.persons.get_mut(&aid.0) {
+            p.personality.big5 = b5;
+            p.memories.retain(|m| m.tier != "formative");
+            for k in ["care", "fairness", "loyalty", "authority", "purity", "liberty"] {
+                p.personality.morals.insert(k.into(), (0.40 + r.next_f64() * 0.20) as f32);
+            }
+        }
+        return Ok(format!("ok: npc {} randomized (free)", aid.0));
+    }
+    if cmd == "npc_set_civic" {
+        need(6)?;
+        let aid = EntityId(u64a(1)?);
+        if world.agent(aid).is_none() { return Err("npc_set_civic: unknown agent id".into()); }
+        let rk = u64a(5)?.min(10) as u8;
+        world.agent_faction.insert(aid.0, a[2].to_string());
+        world.agent_team.insert(aid.0, a[3].to_string());
+        world.agent_class.insert(aid.0, a[4].to_string());
+        world.set_rank(aid, Rank { rank: rk, superior: 0 });
+        return Ok(format!("ok: npc {} civic updated (rank={})", aid.0, rk));
     }
     if cmd == "affordances" {
         need(2)?;
@@ -18406,6 +18589,54 @@ mod tests {
         let sa_after = w.agent(sick).unwrap();
         assert!(sa_after.ill < 0.6, "medicine should reduce illness severity");
         assert!(w.events.events.values().any(|e| e.kind == "medicine_administered"));
+    }
+
+    #[test]
+    fn universal_npc_learning_and_emergent_morality() {
+        let mut w = World::new(1024);
+        let c = w.spawn_cell(0, 0, 2.0, MAT_GRASS);
+        let a = w.spawn_agent(c, 20.0, 90.0).unwrap();
+        w.ensure_person(a);
+        let care0 = w.persons[&a.0].personality.morals["care"];
+        let fair0 = w.persons[&a.0].personality.morals["fairness"];
+        assert!((0.39..=0.61).contains(&care0), "morals should start as weak innate priors");
+        let _ = w.events.push(w.clock.tick, vec![a.0], "show_compassion", "helped neighbor", None);
+        let ag = w.agent(a).unwrap();
+        w.tick_person_mind(a, &ag, 1.0);
+        assert!(w.persons[&a.0].personality.morals["care"] > care0, "care moral should rise from compassion");
+        assert!(w.persons[&a.0].implicit_values.contains_key("show_compassion"));
+        let _ = w.events.push(w.clock.tick, vec![a.0], "crime", "stole coin", None);
+        w.tick_person_mind(a, &ag, 1.0);
+        assert!(w.persons[&a.0].personality.morals["fairness"] < fair0, "fairness moral should shift from crime");
+    }
+
+    #[test]
+    fn npc_lod_and_species_profile_gating() {
+        let mut w = World::new(1025);
+        let c = w.spawn_cell(0, 0, 2.0, MAT_GRASS);
+        let a = w.spawn_agent(c, 20.0, 90.0).unwrap();
+        apply_editor_command(&mut w, &format!("npc_lod {} 0", a.0)).unwrap();
+        apply_editor_command(&mut w, &format!("npc_species {} canine", a.0)).unwrap();
+        apply_editor_command(&mut w, &format!("npc_mode {} scripted", a.0)).unwrap();
+        let sum = w.person_summary_json(a).unwrap();
+        assert!(sum.contains("\"lod\":0"));
+        assert!(sum.contains("\"species_profile\":\"canine\""));
+        assert!(sum.contains("\"mode\":\"scripted\""));
+    }
+
+    #[test]
+    fn npc_individual_backstory_and_randomize() {
+        let mut w = World::new(1026);
+        let c = w.spawn_cell(0, 0, 2.0, MAT_GRASS);
+        let a = w.spawn_agent(c, 20.0, 90.0).unwrap();
+        apply_editor_command(&mut w, &format!("npc_backstory {} Raised by harbor fishers after the storm", a.0)).unwrap();
+        let sum1 = w.person_summary_json(a).unwrap();
+        assert!(sum1.contains("Raised by harbor fishers"));
+        assert!(sum1.contains("\"mode\":\"authored\""));
+        apply_editor_command(&mut w, &format!("npc_randomize {}", a.0)).unwrap();
+        let sum2 = w.person_summary_json(a).unwrap();
+        assert!(sum2.contains("\"mode\":\"free\""));
+        assert!(!sum2.contains("Raised by harbor fishers"));
     }
 
     #[test]

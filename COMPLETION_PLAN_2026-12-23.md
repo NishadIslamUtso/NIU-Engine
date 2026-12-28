@@ -283,3 +283,14 @@
 - Verified live in Electron (`verify-v12.cjs`): `ok: true`, `pausedAgentCheck.frozenWhilePaused: true` (`dy: 0, dxz: 0, walkBlend: 0`), `51 FPS` idle / `38 FPS` running, `Tick 2550 → 2559`, `consoleErrors: []`, `pageErrors: []`.
 - Visually inspected `v12_plaza_sifu.png`, `v12_river_water.png`, `v12_livestock_ranch.png`, and `v12_trash_dump.png`.
 - Honest open follow-ups: Trash Dump (`gx=62..65, gz=67..70`) slightly overlaps the river bend (`rx ≈ 60.8`) and should shift east onto dry land; base 3D models remain stylized CC0 Quaternius rigs rather than bespoke Sifu-grade sculpted/hand-painted assets; native C++ Chrono/Cantera SDKs and local LLM (`ollama`) remain external.
+
+## v13 Completed & Verified (2026-12-28)
+- Created `data/species_profiles.json` with 9 general-purpose taxonomy profiles (`human`, `livestock`, `canine`, `feline`, `rodent`, `avian`, `aquatic`, `insect`, `mythic`).
+- Added `agent_species`, `agent_backstory`, `agent_lod` (0 Ambient / 1 Scripted / 2 Emergent), and `agent_mode` (`free`/`scripted`/`authored`) on `World` in `core/src/lib.rs` with full save/migrate/load support and commands `npc_lod`, `npc_mode`, `npc_species`, `npc_backstory`, `npc_randomize`, `npc_set_civic`.
+- Updated `ensure_person()` with weak innate moral priors (`0.40..0.60`) and formative backstory memories; closed learning & emergent morality loop in `tick_person_mind()` (`implicit_values`, `skills`, `discovered_affordances`, `morals`).
+- Verified **`128 passed; 0 failed`** (`cargo test --lib --quiet`) and rebuilt/staged release `shell/resources/core/niu-core.exe`.
+- Added Individual NPC Editor controls to `RightDock.tsx` and `AgentBridgeWorkspace.tsx`, and extended `npcVoiceLlm.ts` `NpcPersonSummary` & system prompt.
+- Moved Trash Dump onto dry land (`gx=70..73, gz=67..70`) in `tools/generate_grand_village.mjs`, regenerated `data/grand_village_150km2.json`, and refined `dirLight` shadow bias/normalBias.
+- Verified live in Electron (`verify-v13.cjs`): `ok: true`, `frozenWhilePaused: true` (`dy: 0, dxz: 0, walkBlend: 0`), `49–51 FPS` idle / `36 FPS` running, `Tick 2550 → 2559`, live `npc_species 11335 canine` command verified, `consoleErrors: []`, `pageErrors: []`.
+- Visually inspected `v13_trash_dump_dry.png` and `v13_agent_bridge.png`.
+- Honest open scope: full 1,290-card `npc-engine/` catalogue is not merged verbatim yet; 3D rigs remain stylized CC0 Quaternius assets; native C++ Chrono/Cantera SDKs and local LLM (`ollama`) remain external.

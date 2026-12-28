@@ -136,9 +136,9 @@ for (let gz = 54; gz <= 58; gz++) {
   }
 }
 
-// Downwind southeast Village Trash Dump & Compost Yard (gx = 62..65, gz = 67..70)
+// Downwind southeast Village Trash Dump & Compost Yard — dry land east of the river bend (rx ≈ 60.8)
 for (let gz = 67; gz <= 70; gz++) {
-  for (let gx = 62; gx <= 65; gx++) {
+  for (let gx = 70; gx <= 73; gx++) {
     if ((gx + gz) % 2 === 0) mud.push([gx, gz]);
     else dirt.push([gx, gz]);
     pollution.push({ gx, gz, amount: Number(range(0.45, 0.85).toFixed(2)) });
@@ -314,8 +314,8 @@ for (let i = 0; i < 4; i++) {
   addStruct('fence', RANCH_X + 16, RANCH_Z - 18 + i * 16, `Horse Pen Divider ${i + 1}`, 'fence.glb');
 }
 
-// Village Trash Dump & Compost Yard (downwind southeast margin gx = 62..65, gz = 67..70)
-const DUMP_X = 63.5 * CELL_M;
+// Village Trash Dump & Compost Yard — dry land east of the river bend (gx = 70..73, gz = 67..70)
+const DUMP_X = 71.5 * CELL_M;
 const DUMP_Z = 68.5 * CELL_M;
 addStruct('waste_dump', DUMP_X, DUMP_Z, 'Village Trash Dump', 'crate.glb');
 addStruct('compost_pit', DUMP_X + 14, DUMP_Z + 8, 'Compost Pit', 'barrel.glb');

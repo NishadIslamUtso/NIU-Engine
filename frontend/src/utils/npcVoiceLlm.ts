@@ -3,6 +3,17 @@ export interface NpcPersonSummary {
   age: number;
   life_stage: string;
   job: string;
+  species_profile?: string;
+  lod?: number;
+  mode?: string;
+  backstory?: string;
+  faction?: string;
+  team?: string;
+  social_class?: string;
+  rank?: number;
+  skills?: Record<string, number>;
+  morals?: Record<string, number>;
+  implicit_values_count?: number;
   activity: string;
   health: number;
   hunger: number;
@@ -133,8 +144,8 @@ export async function talkToNpc(
   cfg: LlmConfig
 ): Promise<{ reply: string; source: 'Local LLM' | 'Offline Cognitive'; spoke: boolean }> {
   const sys = person
-    ? `You are ${npcName}, a medieval villager in a live simulation. Stay brief (1-3 sentences), natural, and grounded in your real state: job=${person.job}, activity=${person.activity}, health=${Math.round(person.health)}, hunger=${Math.round(person.hunger)}, thirst=${Math.round(person.thirst)}, big5=${JSON.stringify(person.big5)}, emotions=${JSON.stringify(person.emotions)}, recent_memories=${JSON.stringify(person.memories)}, inventory=${JSON.stringify(person.inventory)}.`
-    : `You are ${npcName}, a medieval villager. Reply briefly in 1-2 sentences.`;
+    ? `You are ${npcName}, a simulated ${person.species_profile || 'human'} in a living world. Stay brief (1-3 sentences), natural, and grounded in your real state: job=${person.job}, faction=${person.faction || 'none'}, team=${person.team || 'none'}, class=${person.social_class || 'working'}, backstory=${JSON.stringify(person.backstory || '')}, activity=${person.activity}, health=${Math.round(person.health)}, hunger=${Math.round(person.hunger)}, thirst=${Math.round(person.thirst)}, big5=${JSON.stringify(person.big5)}, morals=${JSON.stringify(person.morals || {})}, emotions=${JSON.stringify(person.emotions)}, recent_memories=${JSON.stringify(person.memories)}, inventory=${JSON.stringify(person.inventory)}.`
+    : `You are ${npcName}. Reply briefly in 1-2 sentences.`;
 
   let reply: string | null = null;
   let source: 'Local LLM' | 'Offline Cognitive' = 'Offline Cognitive';

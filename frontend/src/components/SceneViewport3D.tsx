@@ -864,7 +864,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     dirLight.shadow.camera.right = d;
     dirLight.shadow.camera.top = d;
     dirLight.shadow.camera.bottom = -d;
-    dirLight.shadow.bias = -0.0005;
+    dirLight.shadow.bias = -0.0003;
+    dirLight.shadow.normalBias = 0.04;
     scene.add(dirLight);
 
     // Terrain mesh — multi-texture 1K Poly Haven PBR splat across Grass, Dirt, Mud, Rock, Sand & Cobble
