@@ -405,3 +405,18 @@ The following were removed to clean up the repository:
 - **3D village & default boot**: Default Electron boot passes `--scenario=data/village.json` paused at Tick 0 (`173` entities: `96` terrain, `47` parcels, `22` organisms, `6` agents, `1` grain_pile, `1` market); added `niu:loadScenario` IPC; fixed case-insensitive material colors and basin `waterLevel` calculation (stopping hilltop flooding); grounded plants/agents onto terrain; defaulted `viewMode='realistic'`, `realisticPbr=true`, `chunkGrid=false`, `proxies=false`; replaced barrel/giant-roof fallbacks with solid architectural parcel blocks, striped market stall canopy, and stone well mesh; populated NIU Palette with all 13 core organism species and 11 placeables.
 - **Rust core fixes & rebuilt `shell/resources/core/niu-core.exe`**: Un-nested the main stdio IPC `loop` from `if let Some(spec) = &net_host` in `engine-bin/src/main.rs` (fixing single-player 3 ms `code=0` exits); changed `let mut running = !starter_seeded;` to `false` so scenarios boot paused at Tick 0; made `waken-chem` optional (`chem` feature in `core/Cargo.toml` and `engine-bin/Cargo.toml`); fixed `contagion` `need(2)?` in `core/src/lib.rs`; fixed `TreatmentItem.type_` (`#[serde(rename = "type")]`) so `data/disorders.json` deserializes cleanly; auto-loaded `disorders.json`, `dialogue.json`, and `skill_tree.json` in `niu-core` on boot/reset/load. Verified live: `shell/resources/core/niu-core.exe` runs with default `PATH`, `verify-v3.cjs` passed with `errors=0 entities=173 resize_ok=true spawn_delta=2 bodily_bars=11/11`, and `contagion stats` returns `ok: contagion stats: agents=6 infected=0 disorders=[]`.
 - **Minor cosmetic follow-up**: Dialogue chips in `EmotionWorkspace` currently display raw tail tokens (`nodes=6)`, `nodes=3)`) from `list_dialogues` output formatting.
+
+
+---
+
+## 2026-12-28 — v4 Verification Receipt (15 km × 15 km / 225 km², 30-min IRL Clock, 65 CC0 GLBs)
+
+| Check | Status | Evidence |
+|---|---|---|
+| `grand_village_150km2.json` scale & clock | verified | `125×125 × 120 m = 15,000 m × 15,000 m (225.00 km²)`, `1:1` SI meters, `day_length_irl_sec=1800`, `ticks_per_day=7200`, `initial_tick=2400` (Day 1 · 08:00 AM), `238` structures+props, `200` humans, `553` organisms (all `28` species) |
+| Rust core release build & perf | verified | `cargo build --release --manifest-path engine-bin\Cargo.toml --target x86_64-pc-windows-gnu` exit `0`; `step_sim ticks=10` averaged `162.1 ms/tick` (budget `250.0 ms/tick`); `calendar_advances_and_seasons` passed |
+| 65 Quaternius CC0 GLB assets | verified | `tools/download_cc0_assets.mjs`, `frontend/public/assets/3d/manifest.json` (`65` files, `20.63 MB`, `LICENSE_CC0.txt`), pre-normalized `1:1` SI heights |
+| `tsc --noEmit` & `vitest run` (`jsdom` + RTL) | verified | `0` TS errors; `6/6` tests passing |
+| `frontend` build, `shell` build & `electron-builder --win --dir` | verified | `dist/win-unpacked/NIU Engine.exe`, `resources/niu-core.exe`, `resources/data/grand_village_150km2.json`, `65` packaged `.glb`s |
+| Live Electron `verify-v4.cjs` & screenshot inspection | verified | `consoleErrors=[]`, `pageErrors=[]`, `spawn 995→997`, `has30mClock=true`, `spawnBtns=65`, Serpent `Slither`/`Coil`/`Strike`/`Swim` + `Reset Rig`, resize rails OK, visual village/physics/snake/emotion/visual-script/assetlib confirmed |
+| Optional `waken-chem` | missing (opt-in) | Gated behind `chem` Cargo feature; requires local Cantera/Reaktoro build artifacts |

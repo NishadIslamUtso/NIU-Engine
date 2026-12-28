@@ -356,9 +356,16 @@ impl Resolver {
             }
         }
         let parcels: Vec<_> = world.parcels().into_iter().map(|(id, pos, p)| (id, pos, p.clone())).collect();
+        let mut parcels_by_cell: BTreeMap<(i32, i32), Vec<(EntityId, Parcel)>> = BTreeMap::new();
+        for (pid, pos, p) in &parcels {
+            let (pgx, pgz) = world.pos_to_cell(pos[0], pos[2]);
+            parcels_by_cell.entry((pgx, pgz)).or_default().push((*pid, *p));
+        }
+        let mut fungi_spread: Vec<(EntityId, f64)> = Vec::new();
+        let tick_now = world.clock.tick;
 
         for (pid, pos, p) in parcels {
-            let (gx, gz) = (pos[0].round() as i32, pos[2].round() as i32);
+            let (gx, gz) = world.pos_to_cell(pos[0], pos[2]);
 
             let (cid, cell_sun_dose, cell_wet_cycles, cell_oxygen_dose, cell_temp_integral, cell_contact_stress, cell_pollutant_dose) =
                 if let Some((cid, cell)) = world.cell_at(gx, gz) {
@@ -416,16 +423,13 @@ impl Resolver {
                     }
                 }
             }
-            // Organism -> Parcel: fungi organisms spread to neighboring parcels
+            // Organism -> Parcel: fungi organisms spread to neighboring parcels on same cell (indexed, no nested world.parcels() scan)
             if fungi_bio > 0.05 {
-                // Spread fungi to adjacent parcels on same cell
-                for (n_pid, n_pos, mut n_p) in world.parcels() {
-                    let (ngx, ngz) = (n_pos[0].round() as i32, n_pos[2].round() as i32);
-                    if ngx == gx && ngz == gz && n_pid != pid {
-                        if n_p.fungi < 0.5 && n_p.fuel > 0.0 {
-                            let spread = (fungi_bio * 0.0005 * dt.min(86_400.0)).min(0.01);
-                            n_p.fungi = (n_p.fungi + spread).min(1.0);
-                            world.set_parcel(n_pid, n_p);
+                if let Some(peers) = parcels_by_cell.get(&(gx, gz)) {
+                    let spread = (fungi_bio * 0.0005 * dt.min(86_400.0)).min(0.01);
+                    for (n_pid, n_p) in peers {
+                        if *n_pid != pid && n_p.fungi < 0.5 && n_p.fuel > 0.0 {
+                            fungi_spread.push((*n_pid, spread));
                         }
                     }
                 }
@@ -469,7 +473,26 @@ impl Resolver {
             p2.strength = (1.0 - total_damage * 0.6).max(0.1);
             p2.integrity = (1.0 - total_damage * 0.7).max(0.05);
 
+            // Structural collapse when decayed integrity drops to critical threshold
+            if p2.integrity <= 0.08 && !world.parcel_vel.contains_key(&pid.0) {
+                p2.fixed = false;
+                world.parcel_vel.insert(pid.0, [0.0, -0.1, 0.0]);
+                let _ = world.events.push(
+                    tick_now,
+                    vec![pid.0],
+                    "structure_collapse",
+                    "parcel collapsed from severe structural decay",
+                    None,
+                );
+            }
+
             world.set_parcel(pid, p2);
+        }
+        for (n_pid, spread) in fungi_spread {
+            if let Some(mut n_p) = world.parcel(n_pid) {
+                n_p.fungi = (n_p.fungi + spread).min(1.0);
+                world.set_parcel(n_pid, n_p);
+            }
         }
     }
 }

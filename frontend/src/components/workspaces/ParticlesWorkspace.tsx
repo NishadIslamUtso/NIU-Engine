@@ -79,6 +79,7 @@ export const ParticlesWorkspace: React.FC = () => {
   const [nodeFilter, setNodeFilter] = useState('');
   const [leftWidth, setLeftWidth] = useState(236);
   const [rightWidth, setRightWidth] = useState(292);
+  const [bottomHeight, setBottomHeight] = useState(176);
 
   const addRerouteNode = () => {
     const id = `reroute_${Date.now()}`;
@@ -314,7 +315,7 @@ export const ParticlesWorkspace: React.FC = () => {
             if (!items.length) return null;
             return (
               <React.Fragment key={g.group}>
-                <div className="text-[10px] text-on-surface-variant uppercase tracking-wider px-1">{g.group}</div>
+                <div className="text-mono-xs text-on-surface-variant uppercase tracking-wider px-1">{g.group}</div>
                 {items.map((n) => (
                   <button key={n.label} type="button" onClick={() => addSimNode(n.label, n.kind, n.color)} className={`text-left px-gutter-xs py-1 rounded-xs bg-surface-container border border-outline-variant hover:border-primary ${n.cls}`}>
                     + {n.label}
@@ -527,7 +528,7 @@ export const ParticlesWorkspace: React.FC = () => {
               >
                 {n.title}
               </div>
-              <div className="border-t border-outline-variant bg-surface-container-low px-2.5 py-1 font-mono text-[10.5px] text-on-surface-variant">
+              <div className="border-t border-outline-variant bg-surface-container-low px-2.5 py-1 font-mono text-mono-xs text-on-surface-variant">
                 {n.subtitle}
               </div>
             </div>
@@ -543,7 +544,9 @@ export const ParticlesWorkspace: React.FC = () => {
           </div>
         </div>
 
-        <section className="h-44 bg-surface-container-low border-t border-outline-variant flex flex-col shrink-0 font-mono text-mono-sm">
+        <PanelResizeRail orientation="horizontal" invert value={bottomHeight} min={90} max={420} onChange={setBottomHeight} />
+
+        <section className="bg-surface-container-low flex flex-col shrink-0 font-mono text-mono-sm" style={{ height: bottomHeight }}>
           <div className="px-gutter-sm py-gutter-xs bg-surface-container border-b border-outline-variant flex items-center justify-between">
             <span className="font-title text-title-sm text-on-surface">
               Live Graph Output Preview (2D rate preview — emission itself is live in the core)

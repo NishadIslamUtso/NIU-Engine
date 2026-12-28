@@ -5,7 +5,6 @@ import { sampleTerrainHeight } from '../../data/initialWorld';
 import { useNiuEngine } from '../../state/useNiuEngine';
 import { SubLabNav } from './SubLabNav';
 import { PanelResizeRail } from '../ui/PanelResizeRail';
-import { TerrainBrush } from '../../types/niu';
 import {
   buildEntityMeshGroup,
   disposeObject3D,
@@ -37,12 +36,6 @@ export const PhysicsWorkspace: React.FC = () => {
     selectEntity,
     selectedEntity,
     notify,
-    activeTool,
-    brushRadius,
-    brushStrength,
-    setActiveTool,
-    setBrushRadius,
-    setBrushStrength,
   } = useNiuEngine();
   const [showContacts, setShowContacts] = useState(true);
   const [showBuoyancy, setShowBuoyancy] = useState(true);
@@ -146,11 +139,14 @@ export const PhysicsWorkspace: React.FC = () => {
     sun.castShadow = true;
     scene.add(sun);
 
-    // Build actual terrain mesh from world.terrain
+    // Build actual terrain mesh from world.terrain (scaled by cellSizeM)
     const t = world.terrain;
+    const csM = Math.max(1, t.cellSizeM || 1);
+    const worldW = Math.max(1, t.width * csM);
+    const worldD = Math.max(1, t.depth * csM);
     const segW = Math.max(2, t.width - 1);
     const segD = Math.max(2, t.depth - 1);
-    const terrainGeo = new THREE.PlaneGeometry(segW, segD, segW, segD);
+    const terrainGeo = new THREE.PlaneGeometry(worldW, worldD, segW, segD);
     terrainGeo.rotateX(-Math.PI / 2);
     const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
     const colors = new Float32Array(posAttr.count * 3);
@@ -174,12 +170,28 @@ export const PhysicsWorkspace: React.FC = () => {
       side: THREE.DoubleSide,
     });
     const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
-    terrainMesh.position.set(t.originX + t.width / 2, 0, t.originZ + t.depth / 2);
+    const centerX = t.originX * csM + worldW / 2;
+    const centerZ = t.originZ * csM + worldD / 2;
+    terrainMesh.position.set(centerX, 0, centerZ);
     terrainMesh.receiveShadow = true;
     scene.add(terrainMesh);
 
+    const camFar = Math.max(500, Math.max(worldW, worldD) * 2.5);
+    cam.near = csM > 1 ? 1.0 : 0.1;
+    cam.far = camFar;
+    cam.updateProjectionMatrix();
+    const focusEnt = world.entities.find((e) => e.name.startsWith('fixture_'))
+      ?? world.entities.find((e) => /Grand Town Hall|Central Market Plaza/i.test(e.name))
+      ?? world.entities.find((e) => e.partKind === 'agent' || e.partKind === 'structure');
+    const fx = focusEnt ? focusEnt.position[0] : centerX;
+    const fy = focusEnt ? sampleTerrainHeight(t, fx, focusEnt.position[2]) : sampleTerrainHeight(t, centerX, centerZ);
+    const fz = focusEnt ? focusEnt.position[2] : centerZ;
+    cam.position.set(fx + 65, fy + 40, fz + 76);
+    controls.target.set(fx, fy + 3.0, fz);
+    controls.update();
+
     const water = new THREE.Mesh(
-      new THREE.PlaneGeometry(t.width + 16, t.depth + 16),
+      new THREE.PlaneGeometry(worldW + 16 * csM, worldD + 16 * csM),
       new THREE.MeshStandardMaterial({
         color: 0x205579,
         transparent: true,
@@ -188,7 +200,7 @@ export const PhysicsWorkspace: React.FC = () => {
       })
     );
     water.rotation.x = -Math.PI / 2;
-    water.position.set(t.originX + t.width / 2, t.waterLevel, t.originZ + t.depth / 2);
+    water.position.set(centerX, t.waterLevel, centerZ);
     scene.add(water);
 
     // Spawn all active world entities
@@ -215,14 +227,20 @@ export const PhysicsWorkspace: React.FC = () => {
         ent.partKind === 'prop' ||
         ent.partKind === 'primitive' ||
         ent.partKind === 'rock';
-      const startY = ent.position[1];
+      const startY = grp.userData?.isGlb && ent.placement !== 'Free'
+        ? sampleTerrainHeight(t, ent.position[0], ent.position[2])
+        : ent.position[1];
       grp.position.set(ent.position[0], startY, ent.position[2]);
       grp.rotation.set(
         THREE.MathUtils.degToRad(ent.rotation[0]),
         THREE.MathUtils.degToRad(ent.rotation[1]),
         THREE.MathUtils.degToRad(ent.rotation[2])
       );
-      grp.scale.set(ent.scale[0], ent.scale[1], ent.scale[2]);
+      if (grp.userData?.isGlb) {
+        grp.scale.set(1, 1, 1);
+      } else {
+        grp.scale.set(ent.scale[0], ent.scale[1], ent.scale[2]);
+      }
       scene.add(grp);
       simBodies.push({
         id: ent.id,
@@ -326,17 +344,23 @@ export const PhysicsWorkspace: React.FC = () => {
   // tick_parcels); the stage renders core snapshot poses only.
   const spawnFixture = async (k: 'coastal' | 'stack' | 'slope') => {
     setDropFixture(k);
+    const t = world.terrain;
+    const csM = Math.max(1, t.cellSizeM || 1);
+    const cx = csM > 1 ? (t.originX + t.width * 0.45) * csM : 0;
+    const cz = csM > 1 ? (t.originZ + t.depth * 0.49) * csM : 0.5;
+    const groundY = sampleTerrainHeight(t, cx, cz);
     const specs: Record<string, string[]> = {
-      coastal: [-0.5, 0, 0.5].map(
-        (x) => `apply_editor_command spawn_entity kind=sphere dynamic=1 name=fixture_coastal x=${x} y=2 z=0.5 overlap=1`
+      coastal: [-2.0, 0, 2.0].map(
+        (dx) =>
+          `apply_editor_command spawn_entity kind=sphere dynamic=1 name=fixture_coastal x=${(cx + dx).toFixed(1)} y=${(groundY + 4.0).toFixed(1)} z=${cz.toFixed(1)} overlap=1`
       ),
       stack: [0, 1, 2, 3].map(
         (i) =>
-          `apply_editor_command spawn_entity kind=box dynamic=1 name=fixture_stack${i} x=0.5 y=${(2 + i * 1.1).toFixed(1)} z=0.5 size=0.9,0.9,0.9 overlap=1`
+          `apply_editor_command spawn_entity kind=box dynamic=1 name=fixture_stack${i} x=${cx.toFixed(1)} y=${(groundY + 2.0 + i * 1.1).toFixed(1)} z=${cz.toFixed(1)} size=0.9,0.9,0.9 overlap=1`
       ),
-      slope: [-0.8, -0.3, 0.2, 0.7].map(
-        (x, i) =>
-          `apply_editor_command spawn_entity kind=sphere dynamic=1 name=fixture_slope${i} x=${x} y=${(3.5 - i * 0.2).toFixed(1)} z=0.5 overlap=1`
+      slope: [-3.0, -1.0, 1.0, 3.0].map(
+        (dx, i) =>
+          `apply_editor_command spawn_entity kind=sphere dynamic=1 name=fixture_slope${i} x=${(cx + dx).toFixed(1)} y=${(groundY + 5.5 - i * 0.4).toFixed(1)} z=${cz.toFixed(1)} overlap=1`
       ),
     };
     const res = await runBridgeCommands(specs[k]);
@@ -363,9 +387,12 @@ export const PhysicsWorkspace: React.FC = () => {
   return (
     <div className="flex h-full w-full min-h-0 flex-col bg-surface-dim select-none">
       <SubLabNav />
-      <div className="flex-1 w-full min-h-0 overflow-hidden" style={{ display: 'grid', gridTemplateColumns: `${leftWidth}px 1fr ${rightWidth}px` }}>
+      <div
+        className="flex-1 w-full min-h-0 overflow-hidden"
+        style={{ display: 'grid', gridTemplateColumns: `${leftWidth}px 8px 1fr 8px ${rightWidth}px` }}
+      >
       {/* Left Dock: Physics Bodies + Chrono Test Fixtures */}
-      <aside className="bg-surface-container-low border-r border-outline-variant flex flex-col min-h-0 overflow-hidden">
+      <aside className="bg-surface-container-low border-r border-outline-variant flex flex-col min-h-0 overflow-y-auto">
         <section className="flex flex-col border-b border-outline-variant min-h-0" style={{ flex: 1.2 }}>
           <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between">
             <span className="font-title text-title-sm text-on-surface">Physics Bodies</span>
@@ -379,7 +406,7 @@ export const PhysicsWorkspace: React.FC = () => {
                 className="flex cursor-pointer items-center justify-between px-gutter-sm py-1 text-on-surface hover:bg-surface-container-high"
               >
                 <span className="truncate">{b.name}</span>
-                <span className="text-[10px] text-primary shrink-0">{b.massKg} kg</span>
+                <span className="text-mono-xs text-primary shrink-0">{b.massKg} kg</span>
               </div>
             ))}
           </div>
@@ -497,6 +524,7 @@ export const PhysicsWorkspace: React.FC = () => {
             <div className="px-gutter-sm py-gutter-2xs text-on-surface-variant break-words">{musclesText}</div>
             {musclesText.includes('muscle(s):') &&
               musclesText
+                .replace(/^ok:\s*\d+\s*muscle\(s\):\s*/i, '')
                 .split('; ')
                 .map((seg) => seg.split(':')[0]?.trim())
                 .filter((id) => id && /^\d+$/.test(id))
@@ -510,57 +538,6 @@ export const PhysicsWorkspace: React.FC = () => {
                     Break joint #{mid} (stiffness → 0)
                   </button>
                 ))}
-          </div>
-        </section>
-
-        {/* Terrain Brush Tools */}
-        <section className="flex flex-col border-t border-outline-variant">
-          <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between">
-            <span className="font-title text-title-sm text-on-surface">Terrain Brush</span>
-            <span className="font-mono text-mono-sm text-on-surface-variant">core tick_terrain</span>
-          </div>
-          <div className="p-gutter-xs flex flex-col gap-gutter-2xs font-mono text-mono-sm">
-            <div className="flex items-center gap-gutter-xs">
-              <span className="font-body text-body-sm text-on-surface-variant shrink-0 w-24">Brush</span>
-              <select
-                value={activeTool}
-                onChange={(e) => setActiveTool(e.target.value as TerrainBrush)}
-                className="flex-1 rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-mono text-mono-sm text-on-surface focus:border-primary"
-              >
-                {(['Raise', 'Dig', 'Flatten', 'Smooth', 'Terrace', 'Pour', 'Drain', 'Paint'] as TerrainBrush[]).map((b) => (
-                  <option key={b} value={b}>{b}</option>
-                ))}
-              </select>
-            </div>
-            <div className="flex items-center gap-gutter-xs">
-              <span className="font-body text-body-sm text-on-surface-variant shrink-0 w-24">Radius</span>
-              <input
-                type="range"
-                min={0.5}
-                max={10}
-                step={0.5}
-                value={brushRadius}
-                onChange={(e) => setBrushRadius(Number(e.target.value))}
-                className="flex-1"
-              />
-              <span className="font-mono text-mono-sm text-on-surface tabular-nums shrink-0 w-12">{brushRadius.toFixed(1)}</span>
-            </div>
-            <div className="flex items-center gap-gutter-xs">
-              <span className="font-body text-body-sm text-on-surface-variant shrink-0 w-24">Strength</span>
-              <input
-                type="range"
-                min={0.05}
-                max={1}
-                step={0.05}
-                value={brushStrength}
-                onChange={(e) => setBrushStrength(Number(e.target.value))}
-                className="flex-1"
-              />
-              <span className="font-mono text-mono-sm text-on-surface tabular-nums shrink-0 w-12">{brushStrength.toFixed(2)}</span>
-            </div>
-            <div className="px-gutter-sm py-gutter-2xs text-on-surface-variant text-[10px]">
-              Left-click: apply brush · Right-click: smooth · Shift+Right: dig
-            </div>
           </div>
         </section>
       </aside>

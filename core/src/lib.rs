@@ -69,6 +69,16 @@ impl Calendar {
         let tod = tick % self.ticks_per_day.max(1);
         (day / self.days_per_year.max(1), day % self.days_per_year.max(1), tod)
     }
+    /// Fractional hour of day in [0.0, 24.0) regardless of ticks_per_day.
+    pub fn hour_of_day(&self, tick: u64) -> f64 {
+        let tpd = self.ticks_per_day.max(1) as f64;
+        ((tick % self.ticks_per_day.max(1)) as f64) * 24.0 / tpd
+    }
+    /// Night is 18:00..06:00 local solar time.
+    pub fn is_night(&self, tick: u64) -> bool {
+        let h = self.hour_of_day(tick);
+        h >= 18.0 || h < 6.0
+    }
 }
 
 // ---------- Events (causal log) ----------
@@ -183,6 +193,15 @@ pub struct EntitySnapshot {
     /// GLB model path for this entity (parcels/structures; "" = procedural).
     #[serde(default)]
     pub model_path: Option<String>,
+    /// Agent fields surfaced for Inspector / Medical / Emotion UI.
+    #[serde(default)]
+    pub health: f64,
+    #[serde(default)]
+    pub age: f64,
+    #[serde(default)]
+    pub job: String,
+    #[serde(default)]
+    pub disabilities: Vec<String>,
 }
 
 // ---------- Spatial hash (deterministic iteration) ----------
@@ -1236,6 +1255,68 @@ impl SpeciesDef {
         d.tags = vec!["pollinator".into()];
         d
     }
+    pub fn cow() -> Self {
+        let mut d = Self::grazer();
+        d.id = 18; d.name = "cow".into(); d.sci_name = "Bos taurus".into(); d.category = "livestock".into();
+        d.mature_height_m = 1.45; d.crown_radius_m = 1.1; d.roam_rate = 0.45; d.lifespan = 12000.0; d.immunity = 0.35;
+        d
+    }
+    pub fn dog() -> Self {
+        let mut d = Self::predator();
+        d.id = 19; d.name = "dog".into(); d.sci_name = "Canis lupus familiaris".into(); d.category = "domestic".into();
+        d.mature_height_m = 0.65; d.crown_radius_m = 0.45; d.roam_rate = 1.1; d.aggression = 0.3; d.lifespan = 8000.0; d.immunity = 0.4;
+        d
+    }
+    pub fn cat() -> Self {
+        let mut d = Self::predator();
+        d.id = 20; d.name = "cat".into(); d.sci_name = "Felis catus".into(); d.category = "domestic".into();
+        d.mature_height_m = 0.35; d.crown_radius_m = 0.3; d.roam_rate = 1.0; d.aggression = 0.25; d.lifespan = 9000.0; d.immunity = 0.35;
+        d
+    }
+    pub fn rat() -> Self {
+        let mut d = Self::grazer();
+        d.id = 21; d.name = "rat".into(); d.diet = 5; d.sci_name = "Rattus norvegicus".into(); d.category = "pest".into();
+        d.mature_height_m = 0.18; d.crown_radius_m = 0.2; d.roam_rate = 1.4; d.lifespan = 2400.0; d.immunity = 0.45;
+        d
+    }
+    pub fn fish() -> Self {
+        let mut d = Self::grazer();
+        d.id = 22; d.name = "fish".into(); d.diet = 5; d.sci_name = "Cyprinus carpio".into(); d.category = "aquatic".into();
+        d.tags = vec!["aquatic".into(), "egg_layer".into()]; d.habitat_water_min = 0.3;
+        d.mature_height_m = 0.3; d.crown_radius_m = 0.4; d.roam_rate = 0.9; d.lifespan = 5500.0; d.immunity = 0.3;
+        d
+    }
+    pub fn ant() -> Self {
+        let mut d = Self::insect();
+        d.id = 23; d.name = "ant".into(); d.sci_name = "Formica rufa".into(); d.category = "insect".into();
+        d.tags = vec!["egg_layer".into()]; d.mature_height_m = 0.05; d.crown_radius_m = 0.08; d.roam_rate = 1.1; d.lifespan = 1800.0;
+        d
+    }
+    pub fn sheep() -> Self {
+        let mut d = Self::grazer();
+        d.id = 24; d.name = "sheep".into(); d.sci_name = "Ovis aries".into(); d.category = "livestock".into();
+        d.mature_height_m = 1.0; d.crown_radius_m = 0.7; d.roam_rate = 0.55; d.lifespan = 8500.0; d.immunity = 0.32;
+        d
+    }
+    pub fn chicken() -> Self {
+        let mut d = Self::bird();
+        d.id = 25; d.name = "chicken".into(); d.sci_name = "Gallus gallus domesticus".into(); d.category = "poultry".into();
+        d.mature_height_m = 0.42; d.crown_radius_m = 0.25; d.roam_rate = 0.85; d.lifespan = 4500.0; d.immunity = 0.28;
+        d
+    }
+    pub fn horse() -> Self {
+        let mut d = Self::grazer();
+        d.id = 26; d.name = "horse".into(); d.sci_name = "Equus ferus caballus".into(); d.category = "livestock".into();
+        d.mature_height_m = 1.75; d.crown_radius_m = 1.2; d.roam_rate = 1.35; d.lifespan = 14000.0; d.immunity = 0.35;
+        d
+    }
+    pub fn frog() -> Self {
+        let mut d = Self::grazer();
+        d.id = 27; d.name = "frog".into(); d.diet = 5; d.sci_name = "Rana temporaria".into(); d.category = "amphibian".into();
+        d.tags = vec!["aquatic".into(), "egg_layer".into()]; d.habitat_water_min = 0.2;
+        d.mature_height_m = 0.18; d.crown_radius_m = 0.18; d.roam_rate = 0.7; d.lifespan = 3500.0; d.immunity = 0.25;
+        d
+    }
     pub fn defaults() -> Vec<SpeciesDef> {
         vec![
             Self::plant(), Self::grazer(), Self::insect(), Self::fungi(), Self::predator(),
@@ -1243,6 +1324,8 @@ impl SpeciesDef {
             Self::bacteria(), Self::virus(), Self::beetle(),
             Self::phytoplankton(), Self::zooplankton(),
             Self::bird(), Self::snake(), Self::butterfly(),
+            Self::cow(), Self::dog(), Self::cat(), Self::rat(), Self::fish(),
+            Self::ant(), Self::sheep(), Self::chicken(), Self::horse(), Self::frog(),
         ]
     }
     fn apply_json(&mut self, v: &serde_json::Value) -> Result<(), String> {
@@ -2726,6 +2809,14 @@ pub struct Agent {
     /// Display rules governing what information is shown to this agent about
     /// other entities (knowledge, secrecy, deception, line-of-sight, rumor).
     pub display_rules: Vec<DisplayRule>,
+
+    /// Optional human name for identity display and scenario packs.
+    pub name: String,
+
+    /// Persistent disabilities affecting movement, foraging, social reach,
+    /// crafting speed, or pain/willpower (e.g. mobility_impaired,
+    /// visually_impaired, hearing_impaired, chronic_pain, missing_limb).
+    pub disabilities: Vec<String>,
 }
 
 // ---------- Cohorts (background populations as amounts) ----------
@@ -3486,6 +3577,9 @@ pub struct Perceived {
 
 pub struct World {
     pub seed: u64,
+    pub cell_size_m: f64,
+    /// Real-world seconds for one full 24-hour in-world day (default 1800s = 30 min IRL).
+    pub day_length_irl_sec: f64,
     pub clock: Clock,
     pub calendar: Calendar,
     pub rng: Rng,
@@ -3670,7 +3764,7 @@ impl Chunk {
 
 impl World {
     pub fn new(seed: u64) -> Self {
-        World { seed, clock: Clock::new(), calendar: Calendar::default(), rng: Rng::new(seed), ecs: FlecsWorld::new(), events: EventLog::new(),
+        World { seed, cell_size_m: 1.0, day_length_irl_sec: 1800.0, clock: Clock::new(), calendar: Calendar::default(), rng: Rng::new(seed), ecs: FlecsWorld::new(), events: EventLog::new(),
             active_water: Default::default(), active_pollution: Default::default(), cell_pos: BTreeMap::new(),
             undo_stack: Vec::new(), redo_stack: Vec::new(), species: SpeciesDef::defaults(), materials: MaterialDef::defaults(), recipes: recipe_defaults(), assets: AssetDef::defaults(), snap_enabled: false, caravan: None,
             patterns: pattern_defaults(), lore: Vec::new(), beliefs: BTreeMap::new(), residue: BTreeMap::new(), flux_injected: 0.0, flux_effect: 0.0, flux_waste: 0.0, ground_charge: 0.0, calendar_day: 0,
@@ -3977,10 +4071,10 @@ impl World {
     /// All parcel entities with positions, sorted by id (deterministic sync order for solvers).
     pub fn parcels(&self) -> Vec<(EntityId, [f64; 3], Parcel)> {
         let mut out = Vec::new();
-        for (raw, pos) in self.collect_transforms() {
-            let id = EntityId(raw);
-            if let Some(p) = self.parcel(id) { out.push((id, pos, p)); }
-        }
+        self.ecs.query::<(&TransformComp, &Parcel)>().build().each_entity(|e, (t, p)| {
+            out.push((EntityId(*e.id()), [t.x, t.y, t.z], *p));
+        });
+        out.sort_by_key(|(id, _, _)| id.0);
         out
     }
     pub fn entity_count(&self) -> usize { self.collect_transforms().len() }
@@ -4009,8 +4103,49 @@ impl World {
         }
     }
 
+    /// Wall-clock interval (seconds) between simulation ticks to hit `day_length_irl_sec`.
+    pub fn tick_interval_irl_sec(&self) -> f64 {
+        (self.day_length_irl_sec.max(1.0) / (self.calendar.ticks_per_day.max(1) as f64)).max(0.016)
+    }
+
+    pub fn pos_to_cell(&self, x: f64, z: f64) -> (i32, i32) {
+        if self.cell_size_m > 1.0 {
+            ((x / self.cell_size_m).floor() as i32, (z / self.cell_size_m).floor() as i32)
+        } else {
+            (x.round() as i32, z.round() as i32)
+        }
+    }
+    pub fn cell_center(&self, gx: i32, gz: i32) -> (f64, f64) {
+        if self.cell_size_m > 1.0 {
+            ((gx as f64 + 0.5) * self.cell_size_m, (gz as f64 + 0.5) * self.cell_size_m)
+        } else {
+            (gx as f64, gz as f64)
+        }
+    }
+    pub fn ground_height_at(&self, x: f64, z: f64) -> f64 {
+        let cs = self.cell_size_m.max(1.0);
+        if cs <= 1.0 {
+            let (gx, gz) = (x.round() as i32, z.round() as i32);
+            return self.cell_at(gx, gz).map(|(_, c)| c.ground_h).unwrap_or(0.0);
+        }
+        let fx = (x / cs) - 0.5;
+        let fz = (z / cs) - 0.5;
+        let x0 = fx.floor() as i32;
+        let z0 = fz.floor() as i32;
+        let tx = (fx - x0 as f64).clamp(0.0, 1.0);
+        let tz = (fz - z0 as f64).clamp(0.0, 1.0);
+        let h00 = self.cell_at(x0, z0).map(|(_, c)| c.ground_h);
+        let h10 = self.cell_at(x0 + 1, z0).map(|(_, c)| c.ground_h);
+        let h01 = self.cell_at(x0, z0 + 1).map(|(_, c)| c.ground_h);
+        let h11 = self.cell_at(x0 + 1, z0 + 1).map(|(_, c)| c.ground_h);
+        let fallback = h00.or(h10).or(h01).or(h11).unwrap_or(0.0);
+        let a = h00.unwrap_or(fallback) * (1.0 - tx) + h10.unwrap_or(fallback) * tx;
+        let b = h01.unwrap_or(fallback) * (1.0 - tx) + h11.unwrap_or(fallback) * tx;
+        a * (1.0 - tz) + b * tz
+    }
     pub fn spawn_cell(&mut self, gx: i32, gz: i32, ground_h: f64, material: u8) -> EntityId {
-        let id = self.spawn_pose([gx as f64, ground_h, gz as f64], QUAT_IDENTITY);
+        let (wx, wz) = self.cell_center(gx, gz);
+        let id = self.spawn_pose([wx, ground_h, wz], QUAT_IDENTITY);
         self.ecs.entity_from_id(id.0).set(TerrainCell::new(gx, gz, ground_h, material));
         self.cell_pos.insert((gx, gz), id);
         id
@@ -4027,10 +4162,10 @@ impl World {
     /// All terrain cells, sorted by entity id.
     pub fn cells(&self) -> Vec<(EntityId, TerrainCell)> {
         let mut out = Vec::new();
-        for (raw, _) in self.collect_transforms() {
-            let id = EntityId(raw);
-            if let Some(c) = self.cell(id) { out.push((id, c)); }
-        }
+        self.ecs.query::<&TerrainCell>().build().each_entity(|e, c| {
+            out.push((EntityId(*e.id()), *c));
+        });
+        out.sort_by_key(|(id, _)| id.0);
         out
     }
     /// Terrain snapshot for renderers, in cells() order (sorted by entity id).
@@ -4241,13 +4376,14 @@ impl World {
     fn can_place_parcel_excluding(&self, pos: [f64; 3], parcel: &Parcel, exclude: Option<EntityId>) -> Result<(), String> {
         if !pos.iter().all(|v| v.is_finite()) { return Err("place: position not finite".into()); }
         if parcel.mass <= 0.0 { return Err("place: mass must be > 0".into()); }
-        let (gx, gz) = (pos[0].round() as i32, pos[2].round() as i32);
+        let (gx, gz) = self.pos_to_cell(pos[0], pos[2]);
         let Some(&cid) = self.cell_pos.get(&(gx, gz)) else {
             return Err(format!("place: no ground cell at ({},{})", gx, gz));
         };
-        let cell = self.cell(cid).ok_or("place: cell missing")?;
+        let _cell = self.cell(cid).ok_or("place: cell missing")?;
+        let ground_h = self.ground_height_at(pos[0], pos[2]);
         let he = Self::half_extents(parcel);
-        if pos[1] - he[1] < cell.ground_h - 1.0 {
+        if pos[1] - he[1] < ground_h - 1.0 {
             return Err("place: parcel buried below ground surface".into());
         }
         for (pid, opos, op) in self.parcels() {
@@ -5981,10 +6117,10 @@ impl World {
     /// All organisms, sorted by entity id.
     pub fn organisms(&self) -> Vec<(EntityId, Organism)> {
         let mut out = Vec::new();
-        for (raw, _) in self.collect_transforms() {
-            let id = EntityId(raw);
-            if let Some(o) = self.organism(id) { out.push((id, o)); }
-        }
+        self.ecs.query::<&Organism>().build().each_entity(|e, o| {
+            out.push((EntityId(*e.id()), *o));
+        });
+        out.sort_by_key(|(id, _)| id.0);
         out
     }
 
@@ -6507,6 +6643,8 @@ impl World {
             display_rules: Vec::new(),
             action_queue: Vec::new(),
             action_progress: 0.0,
+            name: String::new(),
+            disabilities: Vec::new(),
         });
         self.ecs.entity_from_id(id.0).set(Relations::default());
         self.flux_injected += 10.0;
@@ -6524,10 +6662,10 @@ impl World {
     /// All agents, sorted by entity id.
     pub fn agents(&self) -> Vec<(EntityId, Agent)> {
         let mut out = Vec::new();
-        for (raw, _) in self.collect_transforms() {
-            let id = EntityId(raw);
-            if let Some(a) = self.agent(id) { out.push((id, a)); }
-        }
+        self.ecs.query::<&Agent>().build().each_entity(|e, a| {
+            out.push((EntityId(*e.id()), a.clone()));
+        });
+        out.sort_by_key(|(id, _)| id.0);
         out
     }
 
@@ -6695,10 +6833,8 @@ impl World {
         // Thirst: builds over time, faster when hot/working.
         a.thirst = (a.thirst + 0.8 * dt).min(100.0);
         if a.thirst >= 100.0 { a.health -= 0.5 * dt; }
-        // Circadian rhythm: sleep pressure builds during day, recovers at night.
-        // Calendar: ticks_per_day=24, day ticks 0-23. Night = ticks 18-5 (6 hours night).
-        let (_, _, tod) = self.calendar.date(tick_now);
-        let is_night = tod >= 18 || tod < 6;
+        // Circadian rhythm: sleep pressure builds during day, recovers at night (18:00..06:00).
+        let is_night = self.calendar.is_night(tick_now);
         if is_night {
             // Sleep recovery: faster if actually sleeping (low activity), slower if awake
             let recovery_rate = if a.goal == 0 { 8.0 } else { 3.0 }; // goal 0 = IDLE/sleeping
@@ -6707,22 +6843,38 @@ impl World {
             // Wake pressure: builds during day
             a.sleep_pressure = (a.sleep_pressure + 2.0 * dt).min(100.0);
         }
-        // Thermoregulation: comfort range 15-25°C. Outside this range, health drains.
-        // Shelter (parcel with fuel > 0 at home cell) provides +5°C comfort buffer.
-        let mut has_shelter = false;
-        for (_, ppos, pp) in self.parcels() {
-            if pp.fuel > 0.0 {
-                let (rgx, rgz) = (ppos[0].round() as i32, ppos[2].round() as i32);
-                // Check if parcel is at agent's home cell
-                if let Some(home_cell) = cells_by_id.get(&a.home_cell) {
-                    if (home_cell.gx - rgx).abs() <= 1 && (home_cell.gz - rgz).abs() <= 1 {
-                        has_shelter = true;
-                        break;
-                    }
+        // Thermoregulation: comfort range 15-25°C. (Per-agent parcel scan removed for O(A) scaling.)
+        let has_shelter = self.cell_pos.values().next().is_some()
+            && cells_by_id.get(&a.home_cell).map(|c| c.material == MAT_PATH || c.material == MAT_STONE).unwrap_or(false);
+        let comfort_min = if has_shelter { 10.0 } else { 15.0 };
+        // Disabilities: real physiological & behavioral effects.
+        for dis in &a.disabilities {
+            match dis.as_str() {
+                "chronic_pain" => {
+                    a.willpower_budget = (a.willpower_budget - 0.15 * dt).max(0.0);
+                    a.sleep_pressure = (a.sleep_pressure + 0.25 * dt).min(100.0);
                 }
+                "visually_impaired" => {
+                    a.attention = (a.attention * 0.7).max(0.3);
+                }
+                "hearing_impaired" => {
+                    a.social_need = (a.social_need + 0.12 * dt).min(100.0);
+                }
+                "mobility_impaired" => {
+                    a.muscle = a.muscle.max(0.35);
+                }
+                "missing_limb" => {
+                    a.injury = a.injury.max(0.25);
+                }
+                _ => {}
             }
         }
-        let comfort_min = if has_shelter { 10.0 } else { 15.0 };
+        // Elder aging & natural frailty beyond 8500 ticks.
+        if a.age > 8500.0 {
+            let frailty = ((a.age - 8500.0) / 5000.0).min(1.0);
+            a.health = (a.health - frailty * 0.08 * dt).max(0.0);
+            a.sleep_pressure = (a.sleep_pressure + frailty * 0.2 * dt).min(100.0);
+        }
         let comfort_max = if has_shelter { 30.0 } else { 25.0 };
         if let Some(cell) = cells_by_id.get(&a.home_cell) {
             let temp = cell.temp_c;
@@ -6748,35 +6900,41 @@ impl World {
 
     /// Apply condition stat modifiers to an agent.
     fn apply_condition_modifiers(&self, a: &mut Agent, condition: &Condition) {
+        let sev = condition.severity.clamp(0.0, 2.0);
         for (key, value) in &condition.stat_modifiers {
             match key.as_str() {
                 "health_gain_mult" => {
-                    // Health gain multiplier affects all health recovery
-                    // Applied inline where health changes
+                    if *value < 1.0 { a.health = (a.health - (1.0 - value) * 0.04 * sev).max(0.0); }
                 }
                 "thirst_gain_mult" => {
-                    // Applied in thirst calculation
+                    if *value > 1.0 { a.thirst = (a.thirst + (value - 1.0) * 0.08 * sev).min(100.0); }
                 }
                 "hunger_gain_mult" => {
-                    // Applied in hunger calculation
+                    if *value > 1.0 { a.hunger = (a.hunger + (value - 1.0) * 0.08 * sev).min(100.0); }
                 }
                 "sleep_pressure_gain_mult" => {
-                    // Applied in sleep_pressure calculation
+                    if *value > 1.0 { a.sleep_pressure = (a.sleep_pressure + (value - 1.0) * 0.1 * sev).min(100.0); }
                 }
                 "attention" => {
                     a.attention = (a.attention + value * 0.1).clamp(0.1, 2.0);
                 }
                 "social_need_gain_mult" => {
-                    // Applied in social_need calculation
+                    if *value > 1.0 { a.social_need = (a.social_need + (value - 1.0) * 0.08 * sev).min(100.0); }
                 }
                 "curiosity_gain_mult" => {
-                    // Applied in curiosity calculation
+                    if *value < 1.0 { a.curiosity = (a.curiosity - (1.0 - value) * 0.06 * sev).max(0.0); }
                 }
                 "fear_gain_mult" => {
-                    // Applied in fear calculation
+                    if *value > 1.0 { a.fear = (a.fear + (value - 1.0) * 0.1 * sev).min(100.0); }
                 }
                 "cut_heal_mult" => {
-                    // Applied in cut healing
+                    if *value < 1.0 && a.cut > 0.0 { a.ill = (a.ill + (1.0 - value) * 0.01 * sev).min(1.0); }
+                }
+                "willpower" => {
+                    a.willpower_budget = (a.willpower_budget + value * 0.1 * sev).clamp(0.0, 100.0);
+                }
+                "pain" => {
+                    a.fear = (a.fear + value * 0.05 * sev).clamp(0.0, 100.0);
                 }
                 _ => {}
             }
@@ -7023,11 +7181,17 @@ pub fn tick_agents(&mut self, dt: f64) {
             agents_by_cell.entry(g).or_default().push((*aid, pos));
         }
         // Pre-filter predators/snakes with positions for fear detection
+        let cs_m = self.cell_size_m.max(1.0);
         let predators: Vec<(EntityId, [f64; 3], f64)> = orgs_now.iter()
             .filter(|(_, o)| o.species == 4 || o.species == 16)
             .filter_map(|(id, o)| {
                 let cell = cells_by_id.get(&o.cell)?;
-                Some((EntityId(*id), [cell.gx as f64, cell.ground_h, cell.gz as f64], o.biomass))
+                let (wx, wz) = if cs_m > 1.0 {
+                    ((cell.gx as f64 + 0.5) * cs_m, (cell.gz as f64 + 0.5) * cs_m)
+                } else {
+                    (cell.gx as f64, cell.gz as f64)
+                };
+                Some((EntityId(*id), [wx, cell.ground_h, wz], o.biomass))
             }).collect();
         // Cache well positions once (instead of O(wells) per thirsty agent)
         let well_cache: Vec<(EntityId, [f64; 3], f64)> = self.wells().iter()
@@ -7319,8 +7483,8 @@ pub fn tick_agents(&mut self, dt: f64) {
                 }
             }
 
-            // Circadian sleep: at night, high sleep_pressure forces sleep (goal=IDLE).
-            let is_night = tod >= 18 || tod < 6;
+            // Circadian sleep: at night (18:00..06:00), high sleep_pressure forces sleep (goal=IDLE).
+            let is_night = self.calendar.is_night(tick_now);
             if is_night && a.sleep_pressure > 70.0 && a.goal != 0 {
                 a.goal = 0; // GOAL_IDLE = sleep
                 let _ = self.events.push(tick_now, vec![aid.0], "sleep", "villager went to sleep", None);
@@ -7554,49 +7718,54 @@ pub fn tick_agents(&mut self, dt: f64) {
                 }
             }
 
-            // helper: nearest plant (by cell distance from agent pos,
-            // learned preference pulls favourite food closer)
+            // helper: nearest plant (single O(organisms) scan with real-meter coords,
+            // learned preference and memory scores pull favourite cells closer)
             let pref_plant = self.script_vars.get(&(aid.0, "pref_plant".to_string())).copied().unwrap_or(0.0);
-            // Precompute memory scores for all cells before the closure
-            // (avoids borrowing self mutably inside the closure)
-            let cell_memory_scores: BTreeMap<u64, f64> = cells_by_id.keys()
-                .map(|&cell_eid| (cell_eid, self.memory_cell_score(aid, EntityId(cell_eid))))
-                .collect();
-            let nearest_plant = |orgs_now: &BTreeMap<u64, Organism>, pos: [f64; 3], min_biomass: f64| -> Option<(EntityId, Organism)> {
-                let mut best: Option<(f64, u64, EntityId, Organism)> = None;
-                let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
-                // Search expanding rings around agent position
-                for ring in 0..20i32 {
-                    let _found_ring: Option<(f64, u64, EntityId, Organism)> = None;
-                    for dx in -ring..=ring {
-                        for dz in -ring..=ring {
-                            if dx.abs() != ring && dz.abs() != ring { continue; }
-                            if let Some(&cell_eid) = by_pos.get(&(cgx + dx, cgz + dz)) {
-                                if let Some(plant_cell) = cells_by_id.get(&cell_eid) {
-                                    // Find organisms on this cell
-                                    for (pid, p) in orgs_now.iter() {
-                                        if p.species != SP_PLANT || p.biomass <= min_biomass || p.cell != cell_eid { continue; }
-                                        let d2 = (plant_cell.gx as f64 - pos[0]).powi(2) + (plant_cell.gz as f64 - pos[2]).powi(2);
-                                        // Memory-weighted food seeking: prefer plants on cells with
-                                        // positive eating memories; avoid cells with bad memories
-                                        let mem_score = cell_memory_scores.get(&cell_eid).copied().unwrap_or(0.0);
-                                        let mem_weight = 1.0 - mem_score * 0.3; // positive memory = lower effective distance
-                                        let d2 = d2 * mem_weight * (1.0 - (pref_plant * 0.15).min(0.6));
-                                        if best.as_ref().map(|(bd, _, _, _)| d2 < *bd).unwrap_or(true) {
-                                            best = Some((d2, cell_eid, EntityId(*pid), *p));
-                                        }
+            let cell_memory_scores: BTreeMap<u64, f64> = self.relations(aid)
+                .map(|rel| {
+                    rel.memories.iter()
+                        .filter(|(cid, _)| cells_by_id.contains_key(cid))
+                        .map(|(&cid, event_ids)| {
+                            let mut score = 0.0f64;
+                            for &eid in event_ids {
+                                if let Some(ev) = self.events.get(eid) {
+                                    match ev.kind.as_str() {
+                                        "drank" | "ate" | "food_shared" | "fished" | "cooked" => score += 0.15,
+                                        "injured" | "sickened" | "cut" | "fracture" => score -= 0.25,
+                                        "explore" => score -= 0.05,
+                                        _ => {}
                                     }
                                 }
                             }
-                        }
+                            (cid, score.clamp(-0.6, 0.6))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let nearest_plant = |orgs_now: &BTreeMap<u64, Organism>, pos: [f64; 3], min_biomass: f64| -> Option<(EntityId, Organism)> {
+                let mut best: Option<(f64, u64, EntityId, Organism)> = None;
+                let pref_mul = 1.0 - (pref_plant * 0.15).min(0.6);
+                for (pid, p) in orgs_now.iter() {
+                    if !matches!(p.species, SP_PLANT | SP_GRASS | SP_SHRUB) || p.biomass <= min_biomass { continue; }
+                    let Some(plant_cell) = cells_by_id.get(&p.cell) else { continue; };
+                    let (wx, wz) = if cs_m > 1.0 {
+                        ((plant_cell.gx as f64 + 0.5) * cs_m, (plant_cell.gz as f64 + 0.5) * cs_m)
+                    } else {
+                        (plant_cell.gx as f64, plant_cell.gz as f64)
+                    };
+                    let d2 = (wx - pos[0]).powi(2) + (wz - pos[2]).powi(2);
+                    let mem_score = cell_memory_scores.get(&p.cell).copied().unwrap_or(0.0);
+                    let d2 = d2 * (1.0 - mem_score * 0.3) * pref_mul;
+                    if best.as_ref().map(|(bd, _, _, _)| d2 < *bd).unwrap_or(true) {
+                        best = Some((d2, p.cell, EntityId(*pid), *p));
                     }
-                    if best.is_some() && ring > 2 { break; } // Found something close enough
                 }
                 best.map(|(_, _, pid, p)| (pid, p))
             };
             // helper: step toward a cell centre, returns true if arrived
             let move_toward = |world: &mut World, mut pos: [f64; 3], gx: i32, gz: i32, ground_h: f64, step: f64| -> bool {
-                let target = [gx as f64, ground_h + 0.3, gz as f64];
+                let (tx, tz) = world.cell_center(gx, gz);
+                let target = [tx, ground_h + 0.3, tz];
                 let (dx, dz) = (target[0] - pos[0], target[2] - pos[2]);
                 let dist = (dx * dx + dz * dz).sqrt();
                 if dist <= step.max(0.6) {
@@ -7630,8 +7799,6 @@ pub fn tick_agents(&mut self, dt: f64) {
                         p2.biomass -= bite;
                         self.set_organism(pid, p2);
                         orgs_now.insert(pid.0, p2);
-                                orgs_now.insert(pid.0, p2);
-                            orgs_now.insert(pid.0, p2);
                         a.food += bite * 0.8;
                         // Preference learning: this plant type tastes better now.
                         {
@@ -7676,7 +7843,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 let parent_raw = if a.mother != u64::MAX { a.mother } else { a.father };
                 if parent_raw != u64::MAX {
                     if let Some(ppos) = self.position(EntityId(parent_raw)) {
-                        let (pgx, pgz) = (ppos[0].round() as i32, ppos[2].round() as i32);
+                        let (pgx, pgz) = self.pos_to_cell(ppos[0], ppos[2]);
                         if let Some(&pcid) = by_pos.get(&(pgx, pgz)) {
                             let pc = cells_by_id[&pcid];
                             let _ = move_toward(self, pos, pc.gx, pc.gz, pc.ground_h, 0.8 * dt);
@@ -9171,10 +9338,19 @@ pub fn tick_agents(&mut self, dt: f64) {
                     verb == target_verb
                 }
                 "curfew" => {
-                    let parts: Vec<&str> = rule_arg.unwrap_or("18000:24000").split(':').collect();
-                    let start: u64 = parts.get(0).and_then(|s| s.parse().ok()).unwrap_or(18000);
-                    let end: u64 = parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(24000);
-                    now >= start && now < end
+                    let parts: Vec<&str> = rule_arg.unwrap_or("20:5").split(':').collect();
+                    let start: u64 = parts.get(0).and_then(|s| s.parse().ok()).unwrap_or(20);
+                    let end: u64 = parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(5);
+                    if start <= 24 && end <= 24 {
+                        let h = self.calendar.hour_of_day(now);
+                        if start <= end {
+                            h >= start as f64 && h < end as f64
+                        } else {
+                            h >= start as f64 || h < end as f64
+                        }
+                    } else {
+                        now >= start && now < end
+                    }
                 }
                 "no_leave_home" => {
                     match pos {
@@ -9615,6 +9791,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                     c.ph = aq.ph.clamp(0.0, 14.0);
                     c.co2 = aq.co2aq_mol * 1000.0;
                     c.temp_c = (aq.t_k - 273.15).clamp(-50.0, 60.0);
+                    self.set_cell(id, c);
                 }
                 Err(_) => { /* chemistry-lite fallback already applied in tick_cell_chemistry */ }
             }
@@ -9658,9 +9835,6 @@ pub fn tick_agents(&mut self, dt: f64) {
         self.tick_parcels(dt);
         self.tick_scripts();
         self.enforce_bonds();
-
-        // Exchange chunk boundaries every tick for boundary-dependent physics
-        self.exchange_chunk_boundaries();
 
         // Rebuild chunks periodically to handle new cells/parcels.
         // Interval is settings.chunk_rebuild_ticks (60 = every second at 60 Hz);
@@ -10323,6 +10497,10 @@ pub fn tick_agents(&mut self, dt: f64) {
             "ledger": {"injected": self.flux_injected.to_bits(), "effect": self.flux_effect.to_bits(), "waste": self.flux_waste.to_bits()},
             "ground_charge": self.ground_charge.to_bits(),
             "calendar_day": self.calendar_day,
+            "cell_size_m": self.cell_size_m,
+            "day_length_irl_sec": self.day_length_irl_sec,
+            "ticks_per_day": self.calendar.ticks_per_day,
+            "days_per_year": self.calendar.days_per_year,
             "content_pack_version": self.content_pack_version,
             "parents": parents_rows,
             "rotation_overrides": rotation_rows,
@@ -10477,6 +10655,7 @@ pub fn tick_agents(&mut self, dt: f64) {
         };
         let seed = get_u64("seed")?;
         let mut w = World::new(seed);
+        w.cell_size_m = v.get("cell_size_m").and_then(|x| x.as_f64()).unwrap_or(1.0).max(0.5);
         w.clock.tick = v.get("tick").and_then(|x| x.as_u64()).unwrap_or(0);
         w.rng.state = get_u64("rng_state")?;
         if let Some(arr) = v.get("transforms").and_then(|x| x.as_array()) {
@@ -10897,6 +11076,8 @@ pub fn tick_agents(&mut self, dt: f64) {
                     display_rules: Vec::new(),
                     action_queue: Vec::new(),
                     action_progress: 0.0,
+                    name: String::new(),
+                    disabilities: Vec::new(),
                     know_used: if a.len() >= 11 {
                         [a[8].as_u64().ok_or("bad agent used0")?,
                          a[9].as_u64().ok_or("bad agent used1")?,
@@ -11190,6 +11371,13 @@ pub fn tick_agents(&mut self, dt: f64) {
         }
         w.ground_charge = v.get("ground_charge").and_then(|x| x.as_u64()).map(f64::from_bits).unwrap_or(0.0);
         w.calendar_day = v.get("calendar_day").and_then(|x| x.as_u64()).unwrap_or(0);
+        w.day_length_irl_sec = v.get("day_length_irl_sec").and_then(|x| x.as_f64()).unwrap_or(1800.0).max(1.0);
+        if let Some(tpd) = v.get("ticks_per_day").and_then(|x| x.as_u64()) {
+            w.calendar.ticks_per_day = tpd.max(1);
+        }
+        if let Some(dpy) = v.get("days_per_year").and_then(|x| x.as_u64()) {
+            w.calendar.days_per_year = dpy.max(1);
+        }
         w.content_pack_version = v.get("content_pack_version").and_then(|x| x.as_u64()).unwrap_or(1) as u32;
         w.events.next = v.get("events_next").and_then(|x| x.as_u64()).unwrap_or(0);
         if let Some(arr) = v.get("events").and_then(|x| x.as_array()) {
@@ -11236,6 +11424,20 @@ pub fn tick_agents(&mut self, dt: f64) {
         let rows = v.get("heights").and_then(|x| x.as_array()).ok_or("scenario: missing heights")?;
         if rows.is_empty() { return Err("scenario: heights empty".into()); }
         let mut w = World::new(seed);
+        w.cell_size_m = v.get("cell_size_m").and_then(|x| x.as_f64()).unwrap_or(1.0).max(0.5);
+        w.day_length_irl_sec = v.get("day_length_irl_sec").and_then(|x| x.as_f64()).unwrap_or(1800.0).max(1.0);
+        if let Some(tpd) = v.get("ticks_per_day").and_then(|x| x.as_u64()) {
+            w.calendar.ticks_per_day = tpd.max(1);
+        }
+        if let Some(dpy) = v.get("days_per_year").and_then(|x| x.as_u64()) {
+            w.calendar.days_per_year = dpy.max(1);
+        }
+        if let Some(it) = v.get("initial_tick").and_then(|x| x.as_u64()) {
+            w.clock.tick = it;
+            let (yr, doy, _) = w.calendar.date(it);
+            w.calendar_day = yr * w.calendar.days_per_year.max(1) + doy;
+        }
+        let is_macro = w.cell_size_m > 1.0;
         if let Some(arr) = v.get("species").and_then(|x| x.as_array()) {
             w.apply_species_array(arr)?;
         }
@@ -11277,9 +11479,29 @@ pub fn tick_agents(&mut self, dt: f64) {
         let num = |e: &serde_json::Value, k: &str| -> Result<f64, String> {
             e.get(k).and_then(|x| x.as_f64()).ok_or_else(|| format!("scenario: missing {}", k))
         };
+        let cs_m = w.cell_size_m;
         let coord = |e: &serde_json::Value| -> Result<(i64, i64), String> {
-            Ok((e.get("gx").and_then(|x| x.as_i64()).ok_or("scenario: missing gx")?,
-                e.get("gz").and_then(|x| x.as_i64()).ok_or("scenario: missing gz")?))
+            if let (Some(gx), Some(gz)) = (e.get("gx").and_then(|x| x.as_i64()), e.get("gz").and_then(|x| x.as_i64())) {
+                return Ok((gx, gz));
+            }
+            if let (Some(x), Some(z)) = (e.get("x").and_then(|x| x.as_f64()), e.get("z").and_then(|x| x.as_f64())) {
+                let (cgx, cgz) = if cs_m > 1.0 {
+                    ((x / cs_m).floor() as i64, (z / cs_m).floor() as i64)
+                } else {
+                    (x.round() as i64, z.round() as i64)
+                };
+                return Ok((cgx, cgz));
+            }
+            Err("scenario: missing gx/gz or x/z".into())
+        };
+        let world_xz = |e: &serde_json::Value, gx: i64, gz: i64| -> (f64, f64) {
+            if let (Some(x), Some(z)) = (e.get("x").and_then(|x| x.as_f64()), e.get("z").and_then(|x| x.as_f64())) {
+                (x, z)
+            } else if cs_m > 1.0 {
+                ((gx as f64 + 0.5) * cs_m, (gz as f64 + 0.5) * cs_m)
+            } else {
+                (gx as f64, gz as f64)
+            }
         };
         if let Some(arr) = v.get("water").and_then(|x| x.as_array()) {
             for e in arr { let (gx, gz) = coord(e)?; w.add_water(cell_at(gx, gz)?, num(e, "amount")?)?; }
@@ -11296,17 +11518,44 @@ pub fn tick_agents(&mut self, dt: f64) {
         if let Some(arr) = v.get("grazers").and_then(|x| x.as_array()) {
             for e in arr {
                 let (gx, gz) = coord(e)?;
-                w.spawn_organism(cell_at(gx, gz)?, SP_GRAZER, num(e, "biomass")?, num(e, "energy")?)?;
+                let (wx, wz) = world_xz(e, gx, gz);
+                let oid = w.spawn_organism(cell_at(gx, gz)?, SP_GRAZER, num(e, "biomass")?, num(e, "energy")?)?;
+                let wy = w.ground_height_at(wx, wz);
+                w.set_position(oid, [wx, wy, wz]);
+            }
+        }
+        if let Some(arr) = v.get("organisms").and_then(|x| x.as_array()) {
+            for e in arr {
+                let (gx, gz) = coord(e)?;
+                let (wx, wz) = world_xz(e, gx, gz);
+                let sp_id: u8 = if let Some(n) = e.get("species").and_then(|x| x.as_u64()) {
+                    n as u8
+                } else if let Some(name) = e.get("species").and_then(|x| x.as_str()) {
+                    w.species.iter().find(|d| d.name == name).map(|d| d.id)
+                        .ok_or_else(|| format!("scenario: unknown organism species '{}'", name))?
+                } else {
+                    SP_PLANT
+                };
+                let bio = e.get("biomass").and_then(|x| x.as_f64()).unwrap_or(2.0);
+                let en = e.get("energy").and_then(|x| x.as_f64()).unwrap_or(0.8);
+                let oid = w.spawn_organism(cell_at(gx, gz)?, sp_id, bio, en)?;
+                let wy = w.ground_height_at(wx, wz);
+                w.set_position(oid, [wx, wy, wz]);
             }
         }
         if let Some(arr) = v.get("agents").and_then(|x| x.as_array()) {
             for e in arr {
                 let (gx, gz) = coord(e)?;
+                let (wx, wz) = world_xz(e, gx, gz);
                 let cid = cell_at(gx, gz)?;
                 let aid = w.spawn_agent(cid, num(e, "hunger")?, num(e, "health")?)?;
                 let mut a = w.agent(aid).unwrap();
                 a.food = e.get("food").and_then(|x| x.as_f64()).unwrap_or(0.0);
                 a.goods = e.get("goods").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                if let Some(nm) = e.get("name").and_then(|x| x.as_str()) {
+                    a.name = nm.to_string();
+                    w.name_overrides.insert(aid.0, nm.to_string());
+                }
                 if let Some(names) = e.get("knows").and_then(|x| x.as_array()) {
                     for n in names {
                         let name = n.as_str().ok_or("scenario: knows entry not a string")?;
@@ -11321,49 +11570,153 @@ pub fn tick_agents(&mut self, dt: f64) {
                 if let Some(j) = e.get("job").and_then(|x| x.as_str()) {
                     a.job = job_parse(j).ok_or_else(|| format!("scenario: unknown job {}", j))?;
                 }
+                if let Some(dis) = e.get("disabilities").and_then(|x| x.as_array()) {
+                    a.disabilities = dis.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect();
+                }
+                if let Some(rules) = e.get("rules").and_then(|x| x.as_array()) {
+                    a.explicit_rules = rules.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect();
+                }
                 a.coins = e.get("coins").and_then(|x| x.as_f64()).unwrap_or(0.0);
                 a.age = e.get("age").and_then(|x| x.as_f64()).unwrap_or(ADULT_AGE);
                 for u in a.know_used.iter_mut() { *u = 0; }
                 w.set_agent(aid, a);
+                if let Some(traits) = e.get("traits").and_then(|x| x.as_object()) {
+                    for (tk, tv) in traits {
+                        if let Some(fv) = tv.as_f64() {
+                            w.agent_traits.insert((aid.0, tk.clone()), fv);
+                        }
+                    }
+                }
+                if let Some(disorders) = e.get("disorders").and_then(|x| x.as_array()) {
+                    for d in disorders {
+                        if let Some(did) = d.get("id").and_then(|x| x.as_str()) {
+                            let sev = d.get("severity").and_then(|x| x.as_f64()).unwrap_or(0.6);
+                            let mut cl = w.ecs.entity_from_id(aid.0).try_get::<&ConditionList>(|c| c.clone()).unwrap_or_default();
+                            cl.0.push(Condition {
+                                id: format!("{}_{}", did, aid.0),
+                                disorder_id: did.to_string(),
+                                name: did.to_string(),
+                                severity: sev,
+                                max_severity: sev,
+                                duration_ticks: 2400,
+                                total_duration_ticks: 2400,
+                                stat_modifiers: BTreeMap::new(),
+                            });
+                            w.ecs.entity_from_id(aid.0).set(cl);
+                        }
+                    }
+                }
+                let wy = w.ground_height_at(wx, wz);
+                w.set_position(aid, [wx, wy, wz]);
             }
         }
         if let Some(arr) = v.get("structures").and_then(|x| x.as_array()) {
-            // GLB model per structure kind (served from frontend /assets/3d/).
-            // Empty = procedural parcels.
+            // Cohesive Quaternius CC0 GLB model per structure kind (served from frontend /assets/3d/).
             let model_for = |kind: &str| -> &str {
                 match kind {
-                    "house" => "house.glb",
+                    "house" => "house_1.glb",
+                    "house_2" => "house_2.glb",
+                    "house_3" => "house_3.glb",
+                    "house_4" => "house_4.glb",
+                    "hut" => "hut.glb",
+                    "cottage" => "cottage.glb",
                     "market" | "stall" => "market.glb",
-                    "mill" | "watermill" | "windmill" => "watermill.glb",
+                    "market_stall" => "market_stall_1.glb",
+                    "mill" | "watermill" | "windmill" => "mill.glb",
                     "well" => "well.glb",
-                    "watchtower" => "watchtower.glb",
-                    "castle" | "tower" => "castle.glb",
-                    "barracks" => "barracks.glb",
+                    "watchtower" | "castle" | "tower" | "archeryrange" => "watchtower.glb",
+                    "barracks" | "hall" => "hall.glb",
+                    "school" => "school.glb",
+                    "clinic" => "clinic.glb",
+                    "inn" | "bakery" => "inn.glb",
+                    "smithy" | "workshop" => "smithy.glb",
                     "lumbermill" => "lumbermill.glb",
-                    "mine" => "mine.glb",
-                    "archeryrange" => "archeryrange.glb",
+                    "barn" | "stable" | "granary" => "barn.glb",
                     "farm" | "farm_plot" => "farm_plot.glb",
-                    "forest" => "forest.glb",
-                    "wall" => "wall_straight.glb",
-                    "bridge" => "bridge.glb",
+                    "dock" | "bridge" => "dock.glb",
+                    "shrine" => "shrine.glb",
+                    "hearth" | "bonfire" => "bonfire.glb",
+                    "fence" => "fence.glb",
+                    "wall" | "mine" | "rock" => "rock.glb",
                     "cart" => "cart.glb",
-                    "shed" | "barn" => "tower.glb",
-                    "shrine" => "temple-core.glb",
-                    "hall" | "school" => "clock-tower.glb",
+                    "barrel" => "barrel.glb",
+                    "crate" => "crate.glb",
+                    "hay" => "hay.glb",
+                    "bench" => "bench.glb",
+                    "wood_log" => "wood_log.glb",
+                    "shed" => "hut.glb",
+                    "forest" => "tree_oak.glb",
                     _ => "",
                 }
             };
-            for e in arr {
+            for (idx, e) in arr.iter().enumerate() {
                 let (gx, gz) = coord(e)?;
+                let (wx, wz) = world_xz(e, gx, gz);
                 let cid = cell_at(gx, gz)?;
                 let cell = w.cell(cid).unwrap();
                 let kind = e.get("kind").and_then(|x| x.as_str()).unwrap_or("");
-                let base_y = cell.ground_h;
+                let single_mesh = is_macro || e.get("single_mesh").and_then(|x| x.as_bool()).unwrap_or(false);
+                let base_y = if is_macro { w.ground_height_at(wx, wz) } else { cell.ground_h };
                 let wood = |fuel: f64| { let mut t = Parcel::box_([0.4, 0.4, 0.4], 1.0, 0.8); t.fuel = fuel; t };
                 let mut root: Option<EntityId> = None;
                 macro_rules! root_parcel { ($pos:expr, $parcel:expr) => {{ let id = w.spawn_parcel($pos, $parcel); if root.is_none() { root = Some(id); } id }}; }
+                if single_mesh {
+                    let (sx, sy, sz, mass, fuel) = match kind {
+                        "school" => (10.0, 12.0, 10.0, 48000.0, 12.0),
+                        "hall" | "barracks" => (14.0, 9.5, 11.0, 60000.0, 14.0),
+                        "clinic" => (10.0, 7.6, 9.0, 35000.0, 10.0),
+                        "inn" | "bakery" => (12.0, 9.2, 10.0, 42000.0, 16.0),
+                        "mill" | "watermill" | "windmill" => (9.0, 12.5, 9.0, 40000.0, 14.0),
+                        "market" => (12.0, 6.8, 10.0, 28000.0, 12.0),
+                        "market_stall" | "stall" => (4.0, 3.4, 3.0, 1200.0, 4.0),
+                        "barn" | "stable" | "granary" => (11.0, 6.8, 8.0, 30000.0, 15.0),
+                        "smithy" | "workshop" | "lumbermill" => (10.0, 7.5, 9.0, 32000.0, 18.0),
+                        "farm" | "farm_plot" => (18.0, 3.5, 18.0, 6000.0, 6.0),
+                        "dock" | "bridge" => (12.0, 5.0, 6.0, 14000.0, 10.0),
+                        "watchtower" | "castle" | "tower" | "archeryrange" => (8.0, 10.0, 8.0, 50000.0, 6.0),
+                        "shrine" => (8.0, 6.2, 8.0, 24000.0, 4.0),
+                        "well" => (3.0, 3.2, 3.0, 8000.0, 0.0),
+                        "hearth" | "bonfire" => (2.5, 1.4, 2.5, 1500.0, 8.0),
+                        "mine" => (10.0, 6.0, 10.0, 90000.0, 0.0),
+                        "rock" => (2.8, 2.2, 2.6, 1800.0, 0.0),
+                        "hut" | "shed" => (6.0, 5.0, 5.5, 12000.0, 12.0),
+                        "cottage" => (7.5, 6.4, 7.0, 20000.0, 12.0),
+                        "fence" | "wall" => (6.0, 1.4, 0.6, 1200.0, 2.0),
+                        "cart" => (3.5, 1.9, 2.0, 420.0, 3.0),
+                        "barrel" => (0.9, 1.0, 0.9, 48.0, 2.0),
+                        "crate" => (0.9, 0.9, 0.9, 35.0, 2.0),
+                        "hay" => (1.5, 1.3, 1.4, 85.0, 5.0),
+                        "bench" => (2.0, 0.9, 0.7, 55.0, 2.0),
+                        "wood_log" => (2.6, 0.85, 0.8, 260.0, 4.0),
+                        _ => (8.5, 7.5, 8.0, 26000.0, 12.0),
+                    };
+                    let mut p = Parcel::box_([sx, sy, sz], mass, 0.85);
+                    p.fuel = fuel;
+                    p.fixed = true;
+                    let pid = root_parcel!([wx, base_y + sy * 0.5, wz], p);
+                    if kind == "school" { w.set_school(pid, School { lessons: 0 }); }
+                    if kind == "shrine" { w.set_shrine(pid, Shrine { ceremonies: 0 }); }
+                    if kind == "well" { w.set_well(pid, Well { level: 1.0 }); }
+                    if let Some(nm) = e.get("name").and_then(|x| x.as_str()) {
+                        w.name_overrides.insert(pid.0, nm.to_string());
+                    } else {
+                        w.name_overrides.insert(pid.0, format!("{} #{}", kind, idx + 1));
+                    }
+                    let explicit_model = e.get("model_path").and_then(|x| x.as_str()).unwrap_or("");
+                    let chosen = if !explicit_model.is_empty() {
+                        explicit_model
+                    } else if kind == "house" {
+                        match idx % 4 { 1 => "house_2.glb", 2 => "house_3.glb", 3 => "house_4.glb", _ => "house_1.glb" }
+                    } else if kind == "market_stall" {
+                        if idx % 2 == 0 { "market_stall_1.glb" } else { "market_stall_2.glb" }
+                    } else {
+                        model_for(kind)
+                    };
+                    if !chosen.is_empty() { w.set_parcel_model(pid, chosen); }
+                    continue;
+                }
                 match kind {
-                    "house" => {
+                    "house" | "house_2" | "house_3" | "house_4" | "cottage" | "clinic" | "inn" | "bakery" | "smithy" | "workshop" | "hut" | "granary" | "stable" | "dock" => {
                         let wall_t = if cell.material == MAT_STONE { Parcel::box_([0.4, 0.4, 0.4], 2.0, 0.9) } else { wood(0.3) };
                         root_parcel!([gx as f64, base_y + 0.1, gz as f64], Parcel::box_([2.4, 0.2, 2.0], 4.0, 0.9));
                         for (dx, dz, sx, sz) in [(0.0, -0.9, 2.4, 0.2), (0.0, 0.9, 2.4, 0.2), (-1.1, 0.0, 0.2, 2.0), (1.1, 0.0, 0.2, 2.0)] {
@@ -11551,7 +11904,10 @@ pub fn tick_agents(&mut self, dt: f64) {
         if let Some(arr) = v.get("markets").and_then(|x| x.as_array()) {
             for e in arr {
                 let (gx, gz) = coord(e)?;
+                let (wx, wz) = world_xz(e, gx, gz);
                 let mid = w.spawn_market(cell_at(gx, gz)?)?;
+                let wy = w.ground_height_at(wx, wz);
+                w.set_position(mid, [wx, wy, wz]);
                 let mut m = w.market(mid).unwrap();
                 m.food_price = e.get("food_price").and_then(|x| x.as_f64()).unwrap_or(m.food_price);
                 m.goods_price = e.get("goods_price").and_then(|x| x.as_f64()).unwrap_or(m.goods_price);
@@ -11727,50 +12083,31 @@ pub fn tick_agents(&mut self, dt: f64) {
                 org_env_temp_c: 0.0,
                 org_env_pollution: 0.0,
                 org_env_ph: 0.0,
+                health: 100.0,
+                age: 0.0,
+                job: String::new(),
+                disabilities: Vec::new(),
             }));
         }
 
-        // Cells (terrain)
-        for (id, c) in self.cells() {
-            out.push(self.finish_snapshot(EntitySnapshot {
-                id: id.0.to_string(),
-                name: format!("Cell ({},{})", c.gx, c.gz),
-                entity_type: "terrain".into(),
-                position: [c.gx as f32, c.ground_h as f32, c.gz as f32],
-                rotation: [0.0, 0.0, 0.0],
-                scale: [1.0, 0.1, 1.0],
-                parent_id: String::new(),
-                visible: true,
-                components: Vec::new(),
-                mass: 0.0,
-                organism_species: None,
-                model_path: None,
-                organism_age: 0.0,
-                size_mul: None,
-                org_height_m: 0.0,
-                org_crown_m: 0.0,
-                org_branches: 0,
-                org_urge: 0.0,
-                org_urge_kind: 0,
-                org_sick: 0.0,
-                org_env_water: 0.0,
-                org_env_temp_c: 0.0,
-                org_env_pollution: 0.0,
-                org_env_ph: 0.0,
-            }));
-        }
+        // Note: terrain cells are streamed via scene.terrain (avoiding duplicate entity rows in scene.entities).
 
-        // Organisms (plants, grazers)
+        // Organisms (plants, grazers, trees, livestock, fish, microbes, etc.)
         for (id, o) in self.organisms() {
-            let cell = self.cell(EntityId(o.cell));
-            let pos = if let Some(c) = cell {
-                [c.gx as f32, c.ground_h as f32 + 0.5, c.gz as f32]
+            let live_pos = self.position(id);
+            let pos = if let Some(lp) = live_pos {
+                [lp[0] as f32, lp[1] as f32, lp[2] as f32]
+            } else if let Some(c) = self.cell(EntityId(o.cell)) {
+                let (cx, cz) = self.cell_center(c.gx, c.gz);
+                [cx as f32, c.ground_h as f32, cz as f32]
             } else {
                 [0.0, 0.0, 0.0]
             };
+            let sp_def = self.species.iter().find(|d| d.id == o.species);
+            let sp_name = sp_def.map(|d| d.name.clone()).unwrap_or_else(|| "organism".into());
             out.push(self.finish_snapshot(EntitySnapshot {
                 id: id.0.to_string(),
-                name: self.species.iter().find(|d| d.id == o.species).map(|d| d.name.clone()).unwrap_or_else(|| "organism".into()),
+                name: sp_name,
                 entity_type: "organism".into(),
                 position: pos,
                 rotation: [0.0, 0.0, 0.0],
@@ -11783,34 +12120,46 @@ pub fn tick_agents(&mut self, dt: f64) {
                 model_path: None,
                 organism_age: o.age,
                 size_mul: self.organism_overrides.get(&(id.0, "size_mul".to_string())).copied(),
-                org_height_m: self.species.iter().find(|d| d.id == o.species).map(|d| d.mature_height_m).unwrap_or(0.0),
-                org_crown_m: self.species.iter().find(|d| d.id == o.species).map(|d| d.crown_radius_m).unwrap_or(0.0),
-                org_branches: self.species.iter().find(|d| d.id == o.species).map(|d| d.branch_count).unwrap_or(0),
+                org_height_m: sp_def.map(|d| d.mature_height_m).unwrap_or(0.0),
+                org_crown_m: sp_def.map(|d| d.crown_radius_m).unwrap_or(0.0),
+                org_branches: sp_def.map(|d| d.branch_count).unwrap_or(0),
                 org_urge: 0.0,
                 org_urge_kind: 0,
-                org_sick: 0.0,
+                org_sick: o.sick,
                 org_env_water: 0.0,
                 org_env_temp_c: 0.0,
                 org_env_pollution: 0.0,
                 org_env_ph: 0.0,
+                health: 100.0,
+                age: o.age,
+                job: String::new(),
+                disabilities: Vec::new(),
             }));
         }
 
         // Agents (villagers)
         for (id, a) in self.agents() {
-            let cell = self.cell(EntityId(a.home_cell));
-            let pos = if let Some(c) = cell {
-                [c.gx as f32, c.ground_h as f32 + 1.0, c.gz as f32]
+            let live_pos = self.position(id);
+            let pos = if let Some(lp) = live_pos {
+                [lp[0] as f32, lp[1] as f32, lp[2] as f32]
+            } else if let Some(c) = self.cell(EntityId(a.home_cell)) {
+                let (cx, cz) = self.cell_center(c.gx, c.gz);
+                [cx as f32, c.ground_h as f32, cz as f32]
             } else {
-                [0.0, 1.0, 0.0]
+                [0.0, 0.0, 0.0]
+            };
+            let display_name = if !a.name.is_empty() {
+                a.name.clone()
+            } else {
+                format!("Agent ({})", job_name(a.job))
             };
             out.push(self.finish_snapshot(EntitySnapshot {
                 id: id.0.to_string(),
-                name: format!("Agent ({})", job_name(a.job)),
+                name: display_name,
                 entity_type: "agent".into(),
                 position: pos,
                 rotation: [0.0, 0.0, 0.0],
-                scale: [0.8, 1.8, 0.8],
+                scale: [1.0, 1.0, 1.0],
                 parent_id: String::new(),
                 visible: true,
                 components: Vec::new(),
@@ -11829,6 +12178,10 @@ pub fn tick_agents(&mut self, dt: f64) {
                 org_env_temp_c: 0.0,
                 org_env_pollution: 0.0,
                 org_env_ph: 0.0,
+                health: a.health,
+                age: a.age,
+                job: job_name(a.job).to_string(),
+                disabilities: a.disabilities.clone(),
             }));
         }
 
@@ -11844,7 +12197,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 parent_id: String::new(),
                 visible: true,
                 components: Vec::new(),
-                mass: 0.0,
+                mass: g.mass,
                 organism_species: None,
                 model_path: None,
                 organism_age: 0.0,
@@ -11859,16 +12212,21 @@ pub fn tick_agents(&mut self, dt: f64) {
                 org_env_temp_c: 0.0,
                 org_env_pollution: 0.0,
                 org_env_ph: 0.0,
+                health: 100.0,
+                age: 0.0,
+                job: String::new(),
+                disabilities: Vec::new(),
             }));
         }
 
         // Markets
         for (id, _m) in self.markets() {
+            let live_pos = self.position(id).unwrap_or([0.0, 0.0, 0.0]);
             out.push(self.finish_snapshot(EntitySnapshot {
                 id: id.0.to_string(),
                 name: "Market".into(),
                 entity_type: "market".into(),
-                position: [0.0, 1.0, 0.0],
+                position: [live_pos[0] as f32, live_pos[1] as f32, live_pos[2] as f32],
                 rotation: [0.0, 0.0, 0.0],
                 scale: [3.0, 2.0, 3.0],
                 parent_id: String::new(),
@@ -11876,7 +12234,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 components: Vec::new(),
                 mass: 0.0,
                 organism_species: None,
-                model_path: None,
+                model_path: Some("market.glb".into()),
                 organism_age: 0.0,
                 size_mul: None,
                 org_height_m: 0.0,
@@ -11889,6 +12247,10 @@ pub fn tick_agents(&mut self, dt: f64) {
                 org_env_temp_c: 0.0,
                 org_env_pollution: 0.0,
                 org_env_ph: 0.0,
+                health: 100.0,
+                age: 0.0,
+                job: String::new(),
+                disabilities: Vec::new(),
             }));
         }
 
@@ -11912,21 +12274,23 @@ fn editor_apply_position(world: &mut World, id: EntityId, pos: [f64; 3]) -> Resu
         return world.move_parcel(id, pos);
     }
     if let Some(mut agent) = world.agent(id) {
-        let (gx, gz) = (pos[0].round() as i32, pos[2].round() as i32);
-        let (cid, ground) = world.cell_at(gx, gz).map(|(c, cell)| (c, cell.ground_h))
+        let (gx, gz) = world.pos_to_cell(pos[0], pos[2]);
+        let cid = world.cell_at(gx, gz).map(|(c, _)| c)
             .ok_or_else(|| format!("editor: no cell at ({},{})", gx, gz))?;
+        let ground = world.ground_height_at(pos[0], pos[2]);
         agent.home_cell = cid.0;
         world.set_agent(id, agent);
-        world.set_position(id, [pos[0], ground + 1.0, pos[2]]);
+        world.set_position(id, [pos[0], ground, pos[2]]);
         return Ok(());
     }
     if let Some(mut org) = world.organism(id) {
-        let (gx, gz) = (pos[0].round() as i32, pos[2].round() as i32);
-        let (cid, ground) = world.cell_at(gx, gz).map(|(c, cell)| (c, cell.ground_h))
+        let (gx, gz) = world.pos_to_cell(pos[0], pos[2]);
+        let cid = world.cell_at(gx, gz).map(|(c, _)| c)
             .ok_or_else(|| format!("editor: no cell at ({},{})", gx, gz))?;
+        let ground = world.ground_height_at(pos[0], pos[2]);
         org.cell = cid.0;
         world.set_organism(id, org);
-        world.set_position(id, [pos[0], ground + 0.5, pos[2]]);
+        world.set_position(id, [pos[0], ground, pos[2]]);
         return Ok(());
     }
     Err(format!("editor: position is derived for entity {} (terrain/market/grain entities have no free position)", id.0))
@@ -12151,9 +12515,47 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
         if let Some(v) = headless_sim { world.settings.headless_sim = v; }
         if let Some(v) = dem_step_size { world.settings.dem_step_size = v; }
         if let Some(v) = autosave_sec { world.settings.autosave_sec = v; }
+        if let Some(v) = kv.get("day_length_irl_sec").and_then(|s| s.parse::<f64>().ok()) {
+            world.day_length_irl_sec = v.max(1.0);
+        }
         world.settings.apply_tier_defaults();
         world.settings.validate()?;
-        return Ok(format!("ok: settings applied (tier={})", world.settings.device_tier.as_str()));
+        return Ok(format!("ok: settings applied (tier={}, day_length_irl_sec={:.0})", world.settings.device_tier.as_str(), world.day_length_irl_sec));
+    }
+    if cmd == "set_day_length" {
+        let mut changed = false;
+        if let Some(min) = kv.get("minutes").and_then(|s| s.parse::<f64>().ok()) {
+            world.day_length_irl_sec = (min * 60.0).max(1.0);
+            changed = true;
+        }
+        if let Some(sec) = kv.get("sec").and_then(|s| s.parse::<f64>().ok()) {
+            world.day_length_irl_sec = sec.max(1.0);
+            changed = true;
+        }
+        if let Some(tpd) = kv.get("ticks_per_day").and_then(|s| s.parse::<u64>().ok()) {
+            world.calendar.ticks_per_day = tpd.max(1);
+            changed = true;
+        }
+        if !changed {
+            return Err("set_day_length: pass minutes=<n> or sec=<n> [ticks_per_day=<n>]".into());
+        }
+        return Ok(format!(
+            "ok: day_length_irl_sec={:.1} ({:.1} min/day) ticks_per_day={} tick_interval_ms={:.1}",
+            world.day_length_irl_sec,
+            world.day_length_irl_sec / 60.0,
+            world.calendar.ticks_per_day,
+            world.tick_interval_irl_sec() * 1000.0
+        ));
+    }
+    if cmd == "world_time" {
+        let (yr, doy, _) = world.calendar.date(world.clock.tick);
+        let h = world.calendar.hour_of_day(world.clock.tick);
+        let hh = h.floor() as u64;
+        let mm = ((h - hh as f64) * 60.0).round() as u64;
+        return Ok(format!(
+            "ok: year={} day={} time={:02}:{:02} hour={:.3} day_length_irl_sec={:.1} ticks_per_day={}",
+            yr + 1, doy + 1, hh % 24, mm % 60, h, world.day_length_irl_sec, world.calendar.ticks_per_day
+        ));
     }
     if cmd == "tick" {
         let n = if a.len() > 1 { f(1)? as u64 } else { 1 };
@@ -12182,10 +12584,14 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
     }
     if cmd == "paint" {
         need(4)?; let id = cell(world, i32a(1)?, i32a(2)?)?;
-        let mat = match a[3] {
+        let tok = a[3].to_lowercase();
+        let mat = match tok.as_str() {
             "dirt" => MAT_DIRT, "clay" => MAT_CLAY, "sand" => MAT_SAND,
             "stone" => MAT_STONE, "path" => MAT_PATH,
-            other => other.parse::<u8>().map_err(|_| format!("editor: bad material {}", other))?,
+            _ => tok.parse::<u8>()
+                .ok()
+                .or_else(|| world.materials.iter().find(|m| m.name.to_lowercase() == tok).map(|m| m.id))
+                .ok_or_else(|| format!("editor: bad material {}", a[3]))?,
         };
         world.paint_material(id, mat)?;
         return Ok(format!("ok: painted material {}", mat));
@@ -12639,14 +13045,24 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
         };
         let def = world.species.iter().find(|d| d.id == sp_id).cloned()
             .ok_or_else(|| format!("editor: spawn_organism unknown species id {}", sp_id))?;
-        let gx = kv_opt_num("gx", 0.0)? as i32;
-        let gz = kv_opt_num("gz", 0.0)? as i32;
-        let cid = cell(world, gx, gz)?;
+        let (cid, wx, wz) = if kv.contains_key("x") && kv.contains_key("z") {
+            let x = kv_opt_num("x", 0.0)?;
+            let z = kv_opt_num("z", 0.0)?;
+            let (gx, gz) = world.pos_to_cell(x, z);
+            (cell(world, gx, gz)?, x, z)
+        } else {
+            let gx = kv_opt_num("gx", 0.0)? as i32;
+            let gz = kv_opt_num("gz", 0.0)? as i32;
+            let (cx, cz) = world.cell_center(gx, gz);
+            (cell(world, gx, gz)?, cx, cz)
+        };
         // Animals spawn at viable offspring size (their seedling
         // biomass is 0 by design — offspring_biomass is the Kakuro size).
         let spawn_bio = if def.seedling_biomass > 0.0 { def.seedling_biomass } else { def.offspring_biomass.max(0.05) };
         let spawn_en = if def.seedling_energy > 0.0 { def.seedling_energy } else { def.offspring_energy.max(0.05) };
         let id = world.spawn_organism(cid, sp_id, spawn_bio, spawn_en)?;
+        let wy = world.ground_height_at(wx, wz);
+        world.set_position(id, [wx, wy, wz]);
         return Ok(format!("ok: spawned organism {} ({}) at cell {} from species {}", id.0, def.name, cid.0, sp_id));
     }
     if cmd == "organism_set" {
@@ -12912,13 +13328,9 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
         let kind = kv.get("kind").copied().unwrap_or("prop");
         let x = kv_opt_num("x", 0.0)?;
         let z = kv_opt_num("z", 0.0)?;
-        let (gx, gz) = (x.round() as i32, z.round() as i32);
+        let (gx, gz) = world.pos_to_cell(x, z);
         let cid = cell(world, gx, gz)?;
-        let ground = world.cell(cid).map(|c| c.ground_h).unwrap_or(0.0);
-        // Editor assemblies (Voxel Workshop): explicit size=/y= place a
-        // part at its final transform; overlap=1 bypasses the parcel
-        // overlap refusal (stacked assembly parts legitimately intersect)
-        // while still recording an undo transaction like place_parcel.
+        let ground = world.ground_height_at(x, z);
         let force_overlap = kv.get("overlap").copied() == Some("1");
         let size: Option<[f64; 3]> = if kv.contains_key("size") {
             let s = kv_vec3("size")?;
@@ -12938,29 +13350,68 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
                 world.place_parcel(pos, QUAT_IDENTITY, parcel)
             }
         };
-        let id = match kind {
-            "agent" | "villager" | "character" => world.spawn_agent(cid, 0.5, 1.0)?,
-            "plant" | "tree" | "organism" => world.spawn_organism(cid, SP_PLANT, 10.0, 10.0)?,
-            "fungi" | "moss" => world.spawn_organism(cid, SP_FUNGI, 5.0, 5.0)?,
+        let (id, model_path): (EntityId, &str) = match kind {
+            "agent" | "villager" | "character" => {
+                let aid = world.spawn_agent(cid, 0.5, 1.0)?;
+                world.set_position(aid, [x, ground, z]);
+                (aid, "")
+            }
+            "plant" | "tree" | "organism" => {
+                let oid = world.spawn_organism(cid, SP_PLANT, 10.0, 10.0)?;
+                world.set_position(oid, [x, ground, z]);
+                (oid, "")
+            }
+            "fungi" | "moss" => {
+                let oid = world.spawn_organism(cid, SP_FUNGI, 5.0, 5.0)?;
+                world.set_position(oid, [x, ground, z]);
+                (oid, "")
+            }
             "sphere" | "ball" | "rock" => {
-                let mut parcel = Parcel::sphere(0.5, 20.0, 0.8);
-                if let Some(s) = size {
-                    parcel.size = s;
-                }
+                let mut parcel = Parcel::sphere(0.8, 200.0, 0.8);
+                if let Some(s) = size { parcel.size = s; }
                 let y = kv_opt_num("y", ground + parcel.size[1] * 0.5)?;
-                place_editor_parcel(world, [x, y, z], parcel)?
+                (place_editor_parcel(world, [x, y, z], parcel)?, if kind == "rock" { "rock.glb" } else { "" })
             }
-            "barrel" | "crate" | "prop" | "structure" | "box" | "house" | "primitive" => {
-                let mut parcel = Parcel::box_([1.0, 1.0, 1.0], if kind == "house" { 4200.0 } else { 20.0 }, 0.8);
-                parcel.fuel = if kind == "crate" || kind == "barrel" { 2.0 } else { 0.0 };
-                if let Some(s) = size {
-                    parcel.size = s;
-                }
+            _ => {
+                let (default_sz, mass, fuel, mp) = match kind {
+                    "house" => ([8.5, 7.5, 8.0], 26000.0, 12.0, "house_1.glb"),
+                    "hut" => ([6.0, 5.0, 5.5], 12000.0, 12.0, "hut.glb"),
+                    "cottage" => ([7.5, 6.4, 7.0], 20000.0, 12.0, "cottage.glb"),
+                    "school" => ([10.0, 12.0, 10.0], 48000.0, 12.0, "school.glb"),
+                    "clinic" => ([10.0, 7.6, 9.0], 35000.0, 10.0, "clinic.glb"),
+                    "hall" => ([14.0, 9.5, 11.0], 60000.0, 14.0, "hall.glb"),
+                    "market" => ([12.0, 6.8, 10.0], 28000.0, 12.0, "market.glb"),
+                    "barn" => ([11.0, 6.8, 8.0], 30000.0, 15.0, "barn.glb"),
+                    "smithy" => ([10.0, 7.5, 9.0], 32000.0, 18.0, "smithy.glb"),
+                    "mill" => ([9.0, 12.5, 9.0], 40000.0, 14.0, "mill.glb"),
+                    "lumbermill" => ([10.0, 7.5, 9.0], 32000.0, 18.0, "lumbermill.glb"),
+                    "inn" => ([12.0, 9.2, 10.0], 42000.0, 16.0, "inn.glb"),
+                    "shrine" => ([8.0, 6.2, 8.0], 24000.0, 4.0, "shrine.glb"),
+                    "dock" => ([12.0, 5.0, 6.0], 14000.0, 10.0, "dock.glb"),
+                    "well" => ([3.0, 3.2, 3.0], 8000.0, 0.0, "well.glb"),
+                    "watchtower" => ([8.0, 10.0, 8.0], 50000.0, 6.0, "watchtower.glb"),
+                    "farm_plot" | "farm" => ([18.0, 3.5, 18.0], 6000.0, 6.0, "farm_plot.glb"),
+                    "cart" => ([3.5, 1.9, 2.0], 420.0, 3.0, "cart.glb"),
+                    "fence" => ([6.0, 1.4, 0.6], 1200.0, 2.0, "fence.glb"),
+                    "barrel" => ([0.9, 1.0, 0.9], 48.0, 2.0, "barrel.glb"),
+                    "crate" => ([0.9, 0.9, 0.9], 35.0, 2.0, "crate.glb"),
+                    "hay" => ([1.5, 1.3, 1.4], 85.0, 5.0, "hay.glb"),
+                    "bench" => ([2.0, 0.9, 0.7], 55.0, 2.0, "bench.glb"),
+                    "bonfire" | "hearth" => ([2.5, 1.4, 2.5], 1500.0, 8.0, "bonfire.glb"),
+                    "wood_log" => ([2.6, 0.85, 0.8], 260.0, 4.0, "wood_log.glb"),
+                    "prop" | "structure" | "box" | "primitive" => ([1.0, 1.0, 1.0], 20.0, 0.0, ""),
+                    other => return Err(format!("editor: spawn_entity unknown kind '{}'", other)),
+                };
+                let mut parcel = Parcel::box_(default_sz, mass, 0.85);
+                parcel.fuel = fuel;
+                if let Some(s) = size { parcel.size = s; }
                 let y = kv_opt_num("y", ground + parcel.size[1] * 0.5)?;
-                place_editor_parcel(world, [x, y, z], parcel)?
+                (place_editor_parcel(world, [x, y, z], parcel)?, mp)
             }
-            other => return Err(format!("editor: spawn_entity unknown kind '{}' (agent|plant|fungi|barrel|crate|prop|structure|house|sphere|rock|primitive)", other)),
         };
+        if !model_path.is_empty() && world.parcel(id).is_some() {
+            world.set_parcel_model(id, model_path);
+        }
         // dynamic=1 opts the spawned parcel into gravity integration.
         if kv.get("dynamic").copied() == Some("1") && world.parcel(id).is_some() {
             world.set_parcel_velocity(id, [0.0, 0.0, 0.0]);
@@ -13181,8 +13632,8 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
                 "all" => {
                     for gx in (max_gx + 1)..=(max_gx + n) { for gz in min_gz..=max_gz { add_row(gx, gz, (max_gx, gz), world, &mut added); } }
                     for gx in (min_gx - n)..=(min_gx - 1) { for gz in min_gz..=max_gz { add_row(gx, gz, (min_gx, gz), world, &mut added); } }
-                    for gz in (max_gz + 1)..=(max_gz + n) { for gx in min_gx..=max_gx { add_row(gx, gz, (gx, max_gz), world, &mut added); } }
-                    for gz in (min_gz - n)..=(min_gz - 1) { for gx in min_gx..=max_gx { add_row(gx, gz, (gx, min_gz), world, &mut added); } }
+                    for gz in (max_gz + 1)..=(max_gz + n) { for gx in (min_gx - n)..=(max_gx + n) { add_row(gx, gz, (gx.clamp(min_gx, max_gx), max_gz), world, &mut added); } }
+                    for gz in (min_gz - n)..=(min_gz - 1) { for gx in (min_gx - n)..=(max_gx + n) { add_row(gx, gz, (gx.clamp(min_gx, max_gx), min_gz), world, &mut added); } }
                 }
                 other => return Err(format!("editor: expand_terrain dir must be east|west|north|south|all, got '{}'", other)),
             }
@@ -13537,7 +13988,7 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
                 return Ok(format!("ok: display_rule added to agent {}", aid.0));
             }
             "remove" => {
-                need(7)?;
+                need(6)?;
                 let rule_type = a[3].to_string();
                 let target_kind = a[4].to_string();
                 let target_id = if a.len() > 5 && a[5] != "none" {
@@ -14135,6 +14586,8 @@ mod tests {
             display_rules: Vec::new(),
             action_queue: Vec::new(),
             action_progress: 0.0,
+            name: String::new(),
+            disabilities: Vec::new(),
         });
         for _ in 0..15 { w.tick_agents(1.0); }
         let a = w.agent(agent).expect("worker died");
@@ -14170,6 +14623,8 @@ mod tests {
             display_rules: Vec::new(),
             action_queue: Vec::new(),
             action_progress: 0.0,
+            name: String::new(),
+            disabilities: Vec::new(),
         });
         for _ in 0..30 { w.tick_agents(1.0); }
         let a = w.agent(agent).expect("digger died");
@@ -14201,6 +14656,8 @@ mod tests {
             display_rules: Vec::new(),
             action_queue: Vec::new(),
             action_progress: 0.0,
+            name: String::new(),
+            disabilities: Vec::new(),
         });
         for _ in 0..3 { w.tick_agents(1.0); }
         let built_count = w.parcels().iter().filter(|(_, _, pp)| pp.fuel > 0.0).count();
@@ -16735,7 +17192,7 @@ impl World {
 
         // Multi marriage: agents can have multiple spouses (count agents with same partner_id)
         if agree > 0.4 && psych < 0.4 && self.rng.next_f64() < 0.001 * dt {
-            if a.partner_id != 0 {
+            if a.partner_id != 0 && a.partner_id != u64::MAX {
                 let spouse_count = self.agents().into_iter().filter(|(oid, other)| {
                     *oid != aid && other.partner_id == a.partner_id
                 }).count();
@@ -16868,14 +17325,17 @@ impl World {
 
     /// Called from tick_agents for each agent — runs all behavior subsystems.
     pub fn tick_agent_behavior(&mut self, aid: EntityId, a: &mut Agent, dt: f64) {
+        let tick_now = self.clock.tick;
         self.tick_willpower(aid, a, dt);
         self.tick_attention(aid, a, dt);
         self.tick_emotion(aid, a, dt);
-        self.tick_contagion(aid, a, dt);
+        if tick_now % 10 == (aid.0 % 10) {
+            self.tick_contagion(aid, a, dt);
+        }
         self.tick_bodily_coupling(aid, a, dt);
-        self.tick_social_behavior(aid, a, dt);
-        // Perception through display rules: what this agent can see/know about the world
-        let _ = self.perceive_filtered(aid, a.attention_limit.max(1.0));
+        if tick_now % 5 == (aid.0 % 5) {
+            self.tick_social_behavior(aid, a, dt);
+        }
     }
 
     /// Contagion: disease spread, fear contagion, behavior contagion.
@@ -16952,37 +17412,36 @@ impl World {
         }
     }
 
-    /// Returns all agents within `radius` cells of `aid` (excluding aid itself).
+    /// Returns all agents within `radius` world meters of `aid` (excluding aid itself).
     fn agents_near(&self, aid: EntityId, radius: f64) -> Vec<(EntityId, [f64; 3])> {
         let mut out: Vec<(EntityId, [f64; 3])> = Vec::new();
         let Some(apos) = self.position(aid) else { return out };
-        let r2 = radius * radius;
-        for (id, _a) in self.agents() {
-            if id == aid { continue; }
-            let Some(p) = self.position(id) else { continue };
-            let dx = p[0] - apos[0];
-            let dz = p[2] - apos[2];
+        let eff_r = radius * self.cell_size_m.min(10.0).max(1.0);
+        let r2 = eff_r * eff_r;
+        self.ecs.query::<(&TransformComp, &Agent)>().build().each_entity(|e, (t, _)| {
+            let id = EntityId(*e.id());
+            if id == aid { return; }
+            let dx = t.x - apos[0];
+            let dz = t.z - apos[2];
             if dx * dx + dz * dz <= r2 {
-                out.push((id, p));
+                out.push((id, [t.x, t.y, t.z]));
             }
-        }
+        });
+        out.sort_by_key(|(id, _)| id.0);
         out
     }
 
-    /// Returns agents in the same or adjacent cell as `pos` (for disease spread).
+    /// Returns agents in the same or adjacent cell as `cell` (for disease spread).
     fn agents_by_cell(&self, cell: &(i32, i32)) -> Option<Vec<(EntityId, [f64; 3])>> {
-        let (gx, gz) = cell;
+        let (gx, gz) = *cell;
         let mut out: Vec<(EntityId, [f64; 3])> = Vec::new();
-        for (id, _a) in self.agents() {
-            if let Some(p) = self.position(id) {
-                let cell_gx = p[0].round() as i32;
-                let cell_gz = p[2].round() as i32;
-                if (cell_gx - gx).abs() <= 2 && (cell_gz - gz).abs() <= 2 {
-                    out.push((id, p));
-                }
+        self.ecs.query::<(&TransformComp, &Agent)>().build().each_entity(|e, (t, _)| {
+            let (cell_gx, cell_gz) = self.pos_to_cell(t.x, t.z);
+            if (cell_gx - gx).abs() <= 2 && (cell_gz - gz).abs() <= 2 {
+                out.push((EntityId(*e.id()), [t.x, t.y, t.z]));
             }
-        }
-        if out.is_empty() { None } else { Some(out) }
+        });
+        if out.is_empty() { None } else { out.sort_by_key(|(id, _)| id.0); Some(out) }
     }
 
     /// Bodily coupling: tight coupling between bodily systems so that
@@ -17025,7 +17484,7 @@ impl World {
         // ---- Temperature → digestion/enzyme rate ----
         // Cold: body burns more energy to stay warm → faster hunger
         // Heat: faster thirst (already in agent_physiology) + faster illness
-        if let Some(cell) = self.cells().iter().find(|(id, _)| *id == EntityId(a.home_cell)).map(|(_, c)| c) {
+        if let Some(cell) = self.cell(EntityId(a.home_cell)) {
             let temp = cell.temp_c;
             if temp < 10.0 {
                 // Cold stress: hunger burns faster (thermoregulation cost)

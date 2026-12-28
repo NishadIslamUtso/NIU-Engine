@@ -1,0 +1,6 @@
+CC0 1.0 Universal — Quaternius 3D Assets
+
+All .glb models in this directory are authored by Quaternius (https://quaternius.com)
+and released under the CC0 1.0 Universal (Public Domain) license.
+Retrieved via https://github.com/trebeljahr/quaternius-showcase.
+No attribution is legally required; credit is retained here for provenance.

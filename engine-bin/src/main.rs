@@ -796,7 +796,7 @@ enum Response {
     #[serde(rename = "command")]
     Command { success: bool, result: Option<serde_json::Value>, error: Option<String> },
     #[serde(rename = "scene")]
-    Scene { version: u32, tick: u64, entities: Vec<waken_core::EntitySnapshot>, terrain: Vec<waken_core::TerrainCellSnapshot> },
+    Scene { version: u32, tick: u64, cell_size_m: f64, ticks_per_day: u64, day_length_irl_sec: f64, hour_of_day: f64, entities: Vec<waken_core::EntitySnapshot>, terrain: Vec<waken_core::TerrainCellSnapshot> },
     #[serde(rename = "save_scene")]
     SaveScene { success: bool, path: Option<String>, error: Option<String> },
     #[serde(rename = "load_scene")]
@@ -1344,6 +1344,7 @@ fn handle_command(world: &mut World, cmd: SimCommand, running: &mut bool, tick_c
         SimCommand::Tick { dt, steps, respond } => {
             let tick_start = Instant::now();
             for _ in 0..steps {
+                world.clock.advance(1);
                 world.tick_all(dt);
                 solvers.step(world, dt);
             }
@@ -1365,6 +1366,7 @@ fn handle_command(world: &mut World, cmd: SimCommand, running: &mut bool, tick_c
         SimCommand::Step { respond } => {
             let dt = 1.0 / 60.0;
             let tick_start = Instant::now();
+            world.clock.advance(1);
             world.tick_all(dt);
             solvers.step(world, dt);
             let break_hit = scan_breakpoints(world, break_seen);
@@ -1436,6 +1438,7 @@ fn handle_command(world: &mut World, cmd: SimCommand, running: &mut bool, tick_c
             }
             match waken_core::apply_editor_command(world, &command) {
                 Ok(result) => {
+                    *tick_count = world.clock.tick;
                     let _ = respond.send(Response::Command {
                         success: true,
                         result: Some(serde_json::to_value(result).unwrap_or(serde_json::json!({}))),
@@ -1457,6 +1460,10 @@ fn handle_command(world: &mut World, cmd: SimCommand, running: &mut bool, tick_c
             let _ = respond.send(Response::Scene {
                 version: SCENE_VERSION,
                 tick: *tick_count,
+                cell_size_m: world.cell_size_m,
+                ticks_per_day: world.calendar.ticks_per_day,
+                day_length_irl_sec: world.day_length_irl_sec,
+                hour_of_day: world.calendar.hour_of_day(world.clock.tick),
                 entities,
                 terrain,
             });
@@ -1682,6 +1689,26 @@ fn load_optional_data_packs(world: &mut World, scenario_path: Option<&std::path:
             }
         }
     }
+    let ext_mat = data_dir.join("materials_extended.json");
+    if ext_mat.exists() {
+        match fs::read_to_string(&ext_mat) {
+            Ok(text) => match world.load_materials_json(&text) {
+                Ok(()) => eprintln!("Loaded extended materials from {}", ext_mat.display()),
+                Err(e) => eprintln!("Warning: failed to load {}: {}", ext_mat.display(), e),
+            },
+            Err(e) => eprintln!("Warning: failed to read {}: {}", ext_mat.display(), e),
+        }
+    }
+    let sp_path = data_dir.join("species.json");
+    if sp_path.exists() {
+        match fs::read_to_string(&sp_path) {
+            Ok(text) => match world.load_species_json(&text) {
+                Ok(()) => eprintln!("Loaded species registry from {}", sp_path.display()),
+                Err(e) => eprintln!("Warning: failed to load {}: {}", sp_path.display(), e),
+            },
+            Err(e) => eprintln!("Warning: failed to read {}: {}", sp_path.display(), e),
+        }
+    }
 }
 
 fn main() {
@@ -1750,8 +1777,9 @@ fn main() {
         let net_host_for_udp = net_host_for_thread;
         let mut world = world;
         let mut running = false;
-        let mut tick_count: u64 = 0;
+        let mut tick_count: u64 = world.clock.tick;
         let mut last_tick_time = Duration::ZERO;
+        let mut next_tick_at = Instant::now();
         let mut solvers = SolverState::default();
         if net_host_for_udp.is_some() {
             match udp_transport::UdpTransport::new(udp_transport::UdpConfig::default()) {
@@ -1783,25 +1811,34 @@ fn main() {
             }
             
             if running {
-                let result = catch_unwind(AssertUnwindSafe(|| {
-                    let dt = 1.0 / 60.0;
-                    let tick_start = Instant::now();
-                    world.tick_all(dt);
-                    solvers.step(&mut world, dt);
-                    if let Some(kind) = scan_breakpoints(&world, &mut break_seen) {
-                        eprintln!("breakpoint hit: {} — auto-paused", kind);
-                        running = false;
+                let now = Instant::now();
+                if now >= next_tick_at {
+                    let interval_sec = world.tick_interval_irl_sec();
+                    let interval = Duration::from_secs_f64(interval_sec);
+                    let result = catch_unwind(AssertUnwindSafe(|| {
+                        let dt = interval_sec.min(0.25);
+                        let tick_start = Instant::now();
+                        world.clock.advance(1);
+                        world.tick_all(dt);
+                        solvers.step(&mut world, dt);
+                        if let Some(kind) = scan_breakpoints(&world, &mut break_seen) {
+                            eprintln!("breakpoint hit: {} — auto-paused", kind);
+                            running = false;
+                        }
+                        let elapsed = tick_start.elapsed();
+                        last_tick_time = elapsed;
+                        tick_count = world.clock.tick;
+                    }));
+                    if result.is_err() {
+                        eprintln!("Simulation thread panic in auto-tick, continuing...");
                     }
-                    let elapsed = tick_start.elapsed();
-                    last_tick_time = elapsed;
-                    tick_count += 1;
-                }));
-                if result.is_err() {
-                    eprintln!("Simulation thread panic in auto-tick, continuing...");
+                    next_tick_at = Instant::now() + interval;
                 }
+            } else {
+                next_tick_at = Instant::now();
             }
-            
-            thread::sleep(Duration::from_millis(1));
+
+            thread::sleep(Duration::from_millis(5));
         }
     });
 
@@ -2082,8 +2119,6 @@ fn main() {
                             let _ = sim_tx.send(SimCommand::Pause { respond: pause_tx });
                             plugins = load_plugins(&plugins_root());
                             let enabled_count: usize = plugins.iter().filter(|p| p.enabled).map(|p| p.commands.len()).sum();
-                            let (play_tx, _play_rx) = oneshot::channel();
-                            let _ = sim_tx.send(SimCommand::Play { respond: play_tx });
                             eprintln!("plugins reloaded: {} plugin(s), {} enabled command(s)", plugins.len(), enabled_count);
                             let resp = Response::Command {
                                 success: true,

@@ -172,7 +172,7 @@ export const LeftDock: React.FC = () => {
                 </span>
                 <span className="truncate font-body text-body-sm">{ent.name}</span>
                 {ent.isPlaceholder && (
-                  <span className="rounded-xs border border-tertiary/50 px-1 font-mono text-[9px] text-tertiary">
+                  <span className="rounded-xs border border-tertiary/50 px-1 font-mono text-mono-xs text-tertiary">
                     TRIG
                   </span>
                 )}
@@ -526,7 +526,7 @@ export const LeftDock: React.FC = () => {
           })}
           {isElectron && (
             <>
-              <div className="px-gutter-xs pt-1 text-[10px] uppercase tracking-wider text-on-surface-variant">
+              <div className="px-gutter-xs pt-1 text-mono-xs uppercase tracking-wider text-on-surface-variant">
                 Project Assets (on disk)
               </div>
               {diskAssets.length === 0 ? (
@@ -539,7 +539,7 @@ export const LeftDock: React.FC = () => {
                     className="flex items-center justify-between gap-gutter-xs px-gutter-xs py-gutter-2xs text-on-surface hover:bg-surface-container-high"
                   >
                     <span className="truncate">{a.name}</span>
-                    <span className="shrink-0 text-[10px] text-on-surface-variant">
+                    <span className="shrink-0 text-mono-xs text-on-surface-variant">
                       {(a.size / 1024).toFixed(1)} KB
                     </span>
                   </div>
@@ -558,7 +558,7 @@ export const LeftDock: React.FC = () => {
       {/* 3. NIU PALETTE (Crisp Flat Technical List) */}
       <section
         className="flex min-h-0 flex-col"
-        style={paletteOpen ? { height: treeOpen || fsOpen ? paletteHeight : undefined, flex: fsOpen && !treeOpen ? 1 : !treeOpen && !fsOpen ? 1 : undefined, flexShrink: treeOpen || fsOpen ? 0 : 1 } : { flexShrink: 0 }}
+        style={paletteOpen ? { flex: 1, minHeight: 110 } : { flexShrink: 0 }}
       >
         <div className="flex items-center justify-between gap-1 border-b border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs">
           <button

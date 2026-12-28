@@ -293,6 +293,8 @@
 .material-symbols-outlined.text-\[18px\] { font-size: 18px; }
 .material-symbols-outlined.text-\[20px\] { font-size: 20px; }
 .material-symbols-outlined.text-\[24px\] { font-size: 24px; }
+.material-symbols-outlined.text-\[32px\] { font-size: 32px; }
+.material-symbols-outlined.text-\[48px\] { font-size: 48px; }
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;

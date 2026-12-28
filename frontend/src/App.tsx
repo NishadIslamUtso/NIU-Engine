@@ -26,6 +26,7 @@ import { VoxelWorkshopWorkspace } from './components/workspaces/VoxelWorkshopWor
 import { AudioWorkspace } from './components/workspaces/AudioWorkspace';
 import { VisualScriptingWorkspace } from './components/workspaces/VisualScriptingWorkspace';
 import { NiuEngineProvider, useNiuEngine } from './state/useNiuEngine';
+import { PanelResizeRail } from './components/ui/PanelResizeRail';
 import { WorkspaceId } from './types/niu';
 
 const MODE_TABS: Array<{ id: WorkspaceId; label: string; title?: string; icon: string }> = [
@@ -65,6 +66,7 @@ const WorkbenchShell: React.FC = () => {
     redo,
     simState,
     simTick,
+    worldTime,
     deterministicHash,
     startSim,
     pauseSim,
@@ -114,6 +116,7 @@ const WorkbenchShell: React.FC = () => {
   const [rightCollapsed, setRightCollapsed] = useState(() => boolOr(savedLayout.rightCollapsed, false));
   const [bottomHeight, setBottomHeight] = useState(() => numOr(savedLayout.bottomHeight, 124));
   const [bottomCollapsed, setBottomCollapsed] = useState(() => boolOr(savedLayout.bottomCollapsed, false));
+  const [splitLeftWidth, setSplitLeftWidth] = useState(460);
   const [showLayoutEditor, setShowLayoutEditor] = useState(false);
   const [netInfo, setNetInfo] = useState<{ host: string | null; client: string | null } | null>(null);
   useEffect(() => {
@@ -543,13 +546,6 @@ const WorkbenchShell: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setActiveWorkspace('settings')}
-              className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-label text-label-sm text-on-surface hover:border-primary"
-            >
-              Editor
-            </button>
-            <button
-              type="button"
               onClick={() => setShowLayoutEditor(true)}
               title="Layout Editor — panel sizes, visibility and presets (saved automatically)"
               className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-label text-label-sm text-on-surface hover:border-primary"
@@ -711,37 +707,28 @@ const WorkbenchShell: React.FC = () => {
       {/* MAIN WORKBENCH BODY */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {activeWorkspace === '3d' ? (
-          <div
-            className="grid min-h-0 min-w-0 w-full flex-1 overflow-hidden"
-            style={{
-              gridTemplateColumns: `${leftCollapsed ? '16px' : `${leftWidth}px`} 16px minmax(0, 1fr) 16px ${
-                rightCollapsed ? '16px' : `${rightWidth}px`
-              }`,
-            }}
-          >
-            <div className="min-h-0 min-w-0 overflow-hidden">
-              {!leftCollapsed && <LeftDock />}
-            </div>
+          <div className="flex min-h-0 min-w-0 w-full flex-1 overflow-hidden">
+            {!leftCollapsed && (
+              <>
+                <div style={{ width: leftWidth }} className="shrink-0 min-h-0 min-w-0 overflow-hidden">
+                  <LeftDock />
+                </div>
+                <PanelResizeRail
+                  orientation="vertical"
+                  width={leftWidth}
+                  minWidth={160}
+                  maxWidth={560}
+                  defaultSize={260}
+                  onWidthChange={setLeftWidth}
+                />
+              </>
+            )}
 
-            <div
-              onPointerDown={startDragLeft}
-              title="Drag to resize Left Dock"
-              className="relative flex cursor-col-resize justify-center bg-surface-container-lowest transition-colors hover:bg-primary/30"
-            >
-              <button
-                type="button"
-                aria-label={leftCollapsed ? 'Expand left panel' : 'Collapse left panel'}
-                title={leftCollapsed ? 'Expand left panel' : 'Collapse left panel'}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => setLeftCollapsed((v) => !v)}
-                className="absolute top-1/2 flex h-8 w-4 -translate-y-1/2 items-center justify-center rounded-xs border border-outline-variant bg-surface-container-high text-on-surface-variant hover:border-primary hover:text-on-surface"
+            <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+              <div
+                className={displayFlags.splitView ? 'min-w-0 shrink-0' : 'min-w-0 flex-1'}
+                style={displayFlags.splitView ? { width: splitLeftWidth } : undefined}
               >
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">{leftCollapsed ? 'chevron_right' : 'chevron_left'}</span>
-              </button>
-            </div>
-
-            <div className="flex min-h-0 min-w-0 overflow-hidden">
-              <div className="min-w-0 flex-1">
                 <ErrorBoundary>
                   <SceneViewport3D
                     onToggleLeftDock={() => setLeftCollapsed((v) => !v)}
@@ -750,53 +737,59 @@ const WorkbenchShell: React.FC = () => {
                 </ErrorBoundary>
               </div>
               {displayFlags.splitView && (
-                <div className="min-w-0 flex-1 border-l border-outline-variant">
-                <ErrorBoundary>
-                  <SceneViewport3D
-                    key={`pane2-${displayFlags.secondView ?? '2dTop'}`}
-                    panePreset={
-                      displayFlags.secondView === 'front'
-                        ? 'Front'
-                        : displayFlags.secondView === 'side'
-                          ? 'Side'
-                          : 'Top'
-                    }
-                    paneLabel={
-                      displayFlags.secondView === '2dTop'
-                        ? '2D TOP · orthographic'
-                        : displayFlags.secondView === 'front'
-                          ? 'FRONT'
-                          : displayFlags.secondView === 'side'
-                            ? 'SIDE'
-                            : 'TOP'
-                    }
-                    lockRotate={displayFlags.secondView === '2dTop'}
+                <>
+                  <PanelResizeRail
+                    orientation="vertical"
+                    width={splitLeftWidth}
+                    minWidth={220}
+                    maxWidth={960}
+                    defaultSize={460}
+                    onWidthChange={setSplitLeftWidth}
                   />
-                </ErrorBoundary>
-                </div>
+                  <div className="min-w-0 flex-1">
+                    <ErrorBoundary>
+                      <SceneViewport3D
+                        key={`pane2-${displayFlags.secondView ?? '2dTop'}`}
+                        panePreset={
+                          displayFlags.secondView === 'front'
+                            ? 'Front'
+                            : displayFlags.secondView === 'side'
+                              ? 'Side'
+                              : 'Top'
+                        }
+                        paneLabel={
+                          displayFlags.secondView === '2dTop'
+                            ? '2D TOP · orthographic'
+                            : displayFlags.secondView === 'front'
+                              ? 'FRONT'
+                              : displayFlags.secondView === 'side'
+                                ? 'SIDE'
+                                : 'TOP'
+                        }
+                        lockRotate={displayFlags.secondView === '2dTop'}
+                      />
+                    </ErrorBoundary>
+                  </div>
+                </>
               )}
             </div>
 
-            <div
-              onPointerDown={startDragRight}
-              title="Drag to resize Right Dock"
-              className="relative flex cursor-col-resize justify-center bg-surface-container-lowest transition-colors hover:bg-primary/30"
-            >
-              <button
-                type="button"
-                aria-label={rightCollapsed ? 'Expand right panel' : 'Collapse right panel'}
-                title={rightCollapsed ? 'Expand right panel' : 'Collapse right panel'}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => setRightCollapsed((v) => !v)}
-                className="absolute top-1/2 flex h-8 w-4 -translate-y-1/2 items-center justify-center rounded-xs border border-outline-variant bg-surface-container-high text-on-surface-variant hover:border-primary hover:text-on-surface"
-              >
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">{rightCollapsed ? 'chevron_left' : 'chevron_right'}</span>
-              </button>
-            </div>
-
-            <div className="min-h-0 min-w-0 overflow-hidden">
-              {!rightCollapsed && <RightDock />}
-            </div>
+            {!rightCollapsed && (
+              <>
+                <PanelResizeRail
+                  orientation="vertical"
+                  invert
+                  width={rightWidth}
+                  minWidth={220}
+                  maxWidth={640}
+                  defaultSize={308}
+                  onWidthChange={setRightWidth}
+                />
+                <div style={{ width: rightWidth }} className="shrink-0 min-h-0 min-w-0 overflow-hidden">
+                  <RightDock />
+                </div>
+              </>
+            )}
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -842,10 +835,14 @@ const WorkbenchShell: React.FC = () => {
 
         {/* Resizable Bottom Dock spanning full width */}
         {!bottomCollapsed && (
-          <div
-            onPointerDown={startDragBottom}
-            title="Resize Bottom Panel"
-            className="h-1 shrink-0 cursor-row-resize bg-surface-container-lowest hover:bg-primary/50"
+          <PanelResizeRail
+            orientation="horizontal"
+            invert
+            value={bottomHeight}
+            min={64}
+            max={480}
+            defaultSize={124}
+            onChange={setBottomHeight}
           />
         )}
         <div
@@ -1003,6 +1000,9 @@ const WorkbenchShell: React.FC = () => {
           </span>
           <span className="tabular-nums">Tier: {settings.deviceTier === 'standard' ? 'Standard' : settings.deviceTier}</span>
           <span className="tabular-nums">Tick: {simTick}</span>
+          <span className="tabular-nums">
+            Day {worldTime.day} · {String(Math.floor(((worldTime.hourOfDay % 24) + 24) % 24)).padStart(2, '0')}:{String(Math.floor((((worldTime.hourOfDay % 24) + 24) % 24 % 1) * 60)).padStart(2, '0')} · {Math.round(worldTime.dayLengthIrlSec / 60)}m/day
+          </span>
           <span className="tabular-nums">Entities: {world.entities.length}</span>
         </div>
         <div className="flex items-center gap-gutter-md">

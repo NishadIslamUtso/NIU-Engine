@@ -307,7 +307,7 @@ export const DebuggerWorkspace: React.FC = () => {
                   </tr>
                   <tr>
                     <td className="px-gutter-md py-gutter-xs text-on-surface">
-                      waken-chem (Exposure)
+                      waken-chem (Optional feature = "chem")
                     </td>
                     <td className="px-gutter-md py-gutter-xs text-success">Verified</td>
                     <td className="px-gutter-md py-gutter-xs text-primary">Serialized Mutex</td>
@@ -402,7 +402,7 @@ export const DebuggerWorkspace: React.FC = () => {
                     <span className="text-on-surface-variant">{d.cause}</span>
                   </div>
                   {d.promoted ? (
-                    <span className="shrink-0 text-success">âœ“ In patterns.json</span>
+                    <span className="shrink-0 text-success">✓ In patterns.json</span>
                   ) : (
                     <button
                       type="button"
@@ -493,10 +493,10 @@ export const DebuggerWorkspace: React.FC = () => {
               Selected: {selectedEntity ? `${selectedEntity.name} (${selectedEntity.id})` : 'None'}
             </span>
             <span className="text-on-surface">
-              Condition: {selectedEntity ? `${selectedEntity.condition}%` : 'â€”'} (Measured)
+              Condition: {selectedEntity ? `${selectedEntity.condition}%` : '—'} (Measured)
             </span>
             <span className="text-success">
-              Material: {selectedEntity ? selectedEntity.material : 'â€”'}
+              Material: {selectedEntity ? selectedEntity.material : '—'}
             </span>
           </div>
           <div className="bg-surface-container border border-outline-variant rounded-xs p-gutter-sm flex flex-col gap-gutter-2xs">

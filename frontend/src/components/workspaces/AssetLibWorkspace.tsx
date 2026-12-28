@@ -26,6 +26,22 @@ export const AssetLibWorkspace: React.FC = () => {
   const [filterMode, setFilterMode] = useState<'all' | 'needed' | 'placeholders'>('all');
   const [search, setSearch] = useState('');
   const [selectedAssetId, setSelectedAssetId] = useState<string>(assets[0]?.assetId ?? '');
+  const [cc0Assets, setCc0Assets] = useState<Array<{ file: string; label: string; category: string; targetHeightM: number; bytes: number }>>([]);
+  const [cc0Cat, setCc0Cat] = useState<string>('all');
+  const [showCc0Tab, setShowCc0Tab] = useState(true);
+  useEffect(() => {
+    fetch('./assets/3d/manifest.json')
+      .then((r) => r.json())
+      .then((d) => { if (Array.isArray(d?.assets)) setCc0Assets(d.assets); })
+      .catch(() => {});
+  }, []);
+  const filteredCc0 = useMemo(() => {
+    return cc0Assets.filter((a) => {
+      if (cc0Cat !== 'all' && a.category !== cc0Cat) return false;
+      if (search.trim() && !a.label.toLowerCase().includes(search.toLowerCase()) && !a.file.toLowerCase().includes(search.toLowerCase())) return false;
+      return true;
+    });
+  }, [cc0Assets, cc0Cat, search]);
   const [replacePath, setReplacePath] = useState('res://models/basalt_scanned_lod0.glb');
   const [leftWidth, setLeftWidth] = useState(248);
   const [rightWidth, setRightWidth] = useState(320);
@@ -210,7 +226,7 @@ export const AssetLibWorkspace: React.FC = () => {
           <span className="font-title text-title-sm text-on-surface">
             Snap-In Modules &amp; Mods
           </span>
-          <div className="flex flex-col gap-1 font-mono text-[11px]">
+          <div className="flex flex-col gap-1 font-mono text-mono-sm">
             {(
               [
                 ['terrain', 'Terrain & Water'],
@@ -256,14 +272,44 @@ export const AssetLibWorkspace: React.FC = () => {
 
       {/* Center: Search + Import Toolbar & 2-Col Asset Cards */}
       <main className="flex flex-col min-w-0 min-h-0 bg-surface-container-lowest flex-1">
-        <div className="bg-surface-container border-b border-outline-variant px-gutter-md py-gutter-xs flex items-center justify-between gap-gutter-md shrink-0">
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search asset_id, glTF models, packs, or plugins..."
-            className="flex-1 max-w-md bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
-          />
+        <div className="bg-surface-container border-b border-outline-variant px-gutter-md py-gutter-xs flex flex-wrap items-center justify-between gap-gutter-sm shrink-0">
+          <div className="flex items-center gap-gutter-xs flex-1 min-w-[200px]">
+            <button
+              type="button"
+              onClick={() => setShowCc0Tab(true)}
+              className={`rounded-xs border px-gutter-xs py-1 font-label text-label-sm ${showCc0Tab ? 'border-primary bg-secondary-container text-on-secondary-container' : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant'}`}
+            >
+              CC0 3D Pack ({cc0Assets.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCc0Tab(false)}
+              className={`rounded-xs border px-gutter-xs py-1 font-label text-label-sm ${!showCc0Tab ? 'border-primary bg-secondary-container text-on-secondary-container' : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant'}`}
+            >
+              Scene Catalog ({assets.length})
+            </button>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search models, buildings, humans, animals, flora..."
+              className="flex-1 max-w-md bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+            />
+          </div>
+          {showCc0Tab && (
+            <div className="flex items-center gap-1 flex-wrap">
+              {['all', 'building', 'human', 'animal', 'fish', 'flora', 'prop'].map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCc0Cat(cat)}
+                  className={`rounded-xs border px-1.5 py-0.5 font-mono text-mono-xs capitalize ${cc0Cat === cat ? 'border-primary bg-primary-container text-on-primary-container' : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-primary'}`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          )}
           <div>
             <input
               ref={fileInputRef}
@@ -287,8 +333,50 @@ export const AssetLibWorkspace: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-gutter-md grid grid-cols-1 lg:grid-cols-2 gap-gutter-sm content-start">
-          {filteredAssets.map((a) => {
+        <div className="flex-1 overflow-y-auto p-gutter-md grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-gutter-sm content-start">
+          {showCc0Tab ? (
+            filteredCc0.map((a) => (
+              <article
+                key={a.file}
+                className="bg-surface-container border border-outline-variant hover:border-primary/70 rounded-xs p-gutter-sm flex flex-col gap-gutter-xs"
+              >
+                <div className="flex items-center justify-between gap-gutter-xs">
+                  <span className="font-title text-title-sm text-on-surface truncate">{a.label}</span>
+                  <span className="font-mono text-mono-xs px-1.5 py-0.5 rounded-xs bg-surface-container-high text-primary capitalize shrink-0">
+                    {a.category}
+                  </span>
+                </div>
+                <span className="font-mono text-mono-xs text-on-surface-variant truncate">
+                  assets/3d/{a.file}
+                </span>
+                <div className="flex items-center justify-between pt-gutter-2xs border-t border-outline-variant/60 font-mono text-mono-xs text-on-surface-variant">
+                  <span>{a.targetHeightM} m · {Math.round(a.bytes / 1024)} KB</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const kind =
+                        a.category === 'human'
+                          ? 'agent'
+                          : a.category === 'building'
+                            ? 'structure'
+                            : a.category === 'flora'
+                              ? 'plant'
+                              : 'prop';
+                      spawnEntity(kind, a.file.replace(/\.glb$/i, ''), undefined, {
+                        sourcePath: `assets/3d/${a.file}`,
+                        assetId: `cc0:${a.file}`,
+                      });
+                      notify(`Spawned ${a.label} in 3D Scene`, 'success');
+                      setActiveWorkspace('3d');
+                    }}
+                    className="rounded-xs bg-primary-container px-gutter-xs py-0.5 font-label text-label-sm text-on-primary-container hover:brightness-110"
+                  >
+                    Spawn in 3D
+                  </button>
+                </div>
+              </article>
+            ))
+          ) : filteredAssets.map((a) => {
             const isSelected = activeAsset?.assetId === a.assetId;
             return (
               <article
@@ -318,7 +406,7 @@ export const AssetLibWorkspace: React.FC = () => {
                   {a.sourcePath}
                 </span>
                 <p className="font-body text-body-sm text-on-surface-variant">{a.description}</p>
-                <div className="flex items-center justify-between pt-gutter-2xs border-t border-outline-variant/60 font-mono text-[10.5px] text-on-surface-variant">
+                <div className="flex items-center justify-between pt-gutter-2xs border-t border-outline-variant/60 font-mono text-mono-xs text-on-surface-variant">
                   <span>{a.bounds}</span>
                   <span className={worldAssetIds.has(a.assetId) ? 'text-success' : ''}>
                     {worldAssetIds.has(a.assetId) ? 'In Active World' : a.links}
@@ -606,7 +694,7 @@ export const AssetLibWorkspace: React.FC = () => {
                 <span className="font-title text-title-sm text-on-surface">
                   Replacement Audit Log
                 </span>
-                <div className="bg-surface-container border border-outline-variant rounded-xs p-gutter-sm flex flex-col gap-1 text-[11px] text-success">
+                <div className="bg-surface-container border border-outline-variant rounded-xs p-gutter-sm flex flex-col gap-1 text-mono-sm text-success">
                   {activeAsset.replacementHistory.map((h, i) => (
                     <span key={i}>{h}</span>
                   ))}
@@ -618,7 +706,7 @@ export const AssetLibWorkspace: React.FC = () => {
               <span className="font-title text-title-sm text-on-surface">
                 Needed by Current World
               </span>
-              <div className="bg-surface-container border border-outline-variant rounded-xs p-gutter-sm flex flex-col gap-1 text-[11px] text-on-surface-variant">
+              <div className="bg-surface-container border border-outline-variant rounded-xs p-gutter-sm flex flex-col gap-1 text-mono-sm text-on-surface-variant">
                 <span className="text-success">· WoodPlanks (structure_01, prop_02)</span>
                 <span className="text-success">· Sand (Terrain Layer)</span>
                 <span className="text-primary">· PineBark / Needles (pine trees)</span>

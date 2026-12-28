@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { sampleTerrainHeight } from '../../data/initialWorld';
 import { useNiuEngine } from '../../state/useNiuEngine';
 import { AssemblyPart } from '../../types/niu';
 
@@ -157,11 +158,24 @@ export const ModelWorkshopModal: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    spawnEntity('primitive', name, undefined, {
+                  onClick={async () => {
+                    const t = world.terrain;
+                    const csM = Math.max(1, t.cellSizeM || 1);
+                    const focusPts = world.entities.filter((e) => e.partKind === 'structure' || e.partKind === 'agent');
+                    const cx = focusPts.length
+                      ? focusPts.reduce((s, e) => s + e.position[0], 0) / focusPts.length
+                      : (t.originX + t.width * 0.5) * csM;
+                    const cz = focusPts.length
+                      ? focusPts.reduce((s, e) => s + e.position[2], 0) / focusPts.length
+                      : (t.originZ + t.depth * 0.5) * csM;
+                    const groundY = sampleTerrainHeight(t, cx, cz);
+                    spawnEntity('primitive', name, [cx, cz], {
                       material,
                       massKg,
-                      assemblyParts: parts,
+                      assemblyParts: parts.map((p) => ({
+                        ...p,
+                        position: [p.position[0], groundY + p.position[1], p.position[2]] as [number, number, number],
+                      })),
                       components: ['RigidBody', 'ProceduralAssembly'],
                     });
                     setShowWorkshopModal(false);

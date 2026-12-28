@@ -65,13 +65,13 @@ export const NewProjectModal: React.FC = () => {
             <span className="font-label text-label-sm text-on-surface">Preview: {template.name}</span>
             <p className="font-body text-body-xs text-on-surface-variant">{template.description}</p>
             <div className="flex flex-wrap gap-1">
-              <span className="px-2 py-0.5 rounded text-[10px] bg-surface-container-highest text-on-surface-variant">
+              <span className="px-2 py-0.5 rounded text-mono-xs bg-surface-container-highest text-on-surface-variant">
                 Entities: {template.buildSnapshot().entities.length}
               </span>
-              <span className="px-2 py-0.5 rounded text-[10px] bg-surface-container-highest text-on-surface-variant">
+              <span className="px-2 py-0.5 rounded text-mono-xs bg-surface-container-highest text-on-surface-variant">
                 Terrain: {template.buildSnapshot().terrain.hasTerrain ? 'Yes' : 'No'}
               </span>
-              <span className="px-2 py-0.5 rounded text-[10px] bg-surface-container-highest text-on-surface-variant">
+              <span className="px-2 py-0.5 rounded text-mono-xs bg-surface-container-highest text-on-surface-variant">
                 Water: {template.buildSnapshot().terrain.hasWater ? 'Yes' : 'No'}
               </span>
             </div>

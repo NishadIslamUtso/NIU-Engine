@@ -7,8 +7,6 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { WebGPURenderer } from 'three/webgpu';
-import { StorageArrayTexture, StorageTexture, RedFormat, RedIntegerFormat, FloatType, UnsignedIntType } from 'three/webgpu';
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import { CHUNK_SIZE_M, sampleTerrainHeight } from '../data/initialWorld';
 import { useNiuEngine } from '../state/useNiuEngine';
@@ -19,7 +17,7 @@ import {
   disposeObject3D,
   getMaterialColorHex,
 } from '../utils/meshFactory';
-import { parseAndCacheMeshAsset } from '../utils/assetGeometryCache';
+import { parseAndCacheMeshAsset, onBundledGlbLoaded } from '../utils/assetGeometryCache';
 import { OrientationCompass } from './OrientationCompass';
 
 const OBJECT_TOOLS: Array<{ id: ObjectTool; label: string; keyHint: string }> = [
@@ -169,13 +167,36 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     toggleDisplayFlag,
     simState,
     simTick,
+    worldTime,
     fpsEstimate,
     setShowWorkshopModal,
     shaderGraph,
     particleSync,
     rigState,
     assets,
+    runBridgeCommands,
   } = useNiuEngine();
+
+  const [autoSun, setAutoSun] = useState(true);
+  const formatClock = (hod: number) => {
+    const h = Math.floor(((hod % 24) + 24) % 24);
+    const m = Math.floor((((hod % 24) + 24) % 24 - h) * 60);
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  };
+  const findTownCenter = () => {
+    const t = world.terrain;
+    const csM = Math.max(1, t.cellSizeM || 1);
+    const anchor = world.entities.find((e) => /Grand Town Hall|Central Market Plaza/i.test(e.name));
+    if (anchor) return { x: anchor.position[0], z: anchor.position[2] };
+    const structs = world.entities.filter((e) => e.partKind === 'structure');
+    if (structs.length > 0) {
+      const xs = structs.map((e) => e.position[0]).sort((a, b) => a - b);
+      const zs = structs.map((e) => e.position[2]).sort((a, b) => a - b);
+      const mid = Math.floor(xs.length / 2);
+      return { x: xs[mid], z: zs[mid] };
+    }
+    return { x: (t.originX + t.width / 2) * csM, z: (t.originZ + t.depth / 2) * csM };
+  };
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [showViewMenu, setShowViewMenu] = useState(false);
@@ -272,9 +293,10 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
   // refreshed on an interval (camera moves constantly while orbiting).
   const [scaleBar, setScaleBar] = useState<{ label: string; px: number }>({ label: '1 m', px: 80 });
 
-  // WebGPU & Path Tracing state (Step 8)
-  const [useWebGPU, setUseWebGPU] = useState(false);
-  const [webgpuAvailable, setWebgpuAvailable] = useState(false);
+  // WebGL post-processing bloom pass ref (always attached, toggled live)
+  const bloomPassRef = useRef<UnrealBloomPass | null>(null);
+  const [glbVersion, setGlbVersion] = useState(0);
+  useEffect(() => onBundledGlbLoaded(() => setGlbVersion((v) => v + 1)), []);
   useEffect(() => {
     const tick = () => {
       const ctx = threeRef.current;
@@ -288,12 +310,15 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         : 2 * ctx.perspCam.position.distanceTo(ctx.controls.target) * Math.tan(THREE.MathUtils.degToRad(ctx.perspCam.fov / 2));
       if (!(visibleH > 0)) return;
       const pxPerM = h / visibleH;
-      const choices = [0.25, 0.5, 1, 2, 5, 10, 20, 50, 100];
+      const choices = [0.25, 0.5, 1, 2, 5, 10, 20, 50, 100, 250, 500, 1000, 2000, 5000];
       let best = 1;
       for (const c of choices) {
         if (Math.abs(c * pxPerM - 90) < Math.abs(best * pxPerM - 90)) best = c;
       }
-      setScaleBar({ label: best < 1 ? `${best * 100} cm` : `${best} m`, px: Math.round(best * pxPerM) });
+      setScaleBar({
+        label: best < 1 ? `${best * 100} cm` : best >= 1000 ? `${best / 1000} km` : `${best} m`,
+        px: Math.round(best * pxPerM),
+      });
     };
     tick();
     const iv = setInterval(tick, 600);
@@ -453,24 +478,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     const width = container.clientWidth || 800;
     const height = container.clientHeight || 500;
 
-    // Check WebGPU availability
-    const checkWebGPU = async () => {
-      if ('gpu' in navigator) {
-        try {
-          const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-          if (adapter) {
-            setWebgpuAvailable(true);
-          }
-        } catch {
-          setWebgpuAvailable(false);
-        }
-      } else {
-        setWebgpuAvailable(false);
-      }
-    };
-    checkWebGPU();
-
-    // Create WebGL renderer as default (WebGPU will be created on demand)
+    // Create WebGL renderer
     let renderer: THREE.WebGLRenderer | null = null;
     let gl: WebGLRenderingContext | null = null;
     let isSoftwareGl = false;
@@ -678,12 +686,13 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
     const entityMap = new Map<string, THREE.Group>();
 
-    // Optional post-processing (bloom) — Perspective panes only, controlled by settings.bloomEnabled (tier-driven)
+    // Always attach Bloom pass so toggling postBloom works live without rebuilding composer
     const composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, perspCam));
-    if (settings.bloomEnabled) {
-      composer.addPass(new UnrealBloomPass(new THREE.Vector2(width, height), 0.55, 0.6, 0.85));
-    }
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.45, 0.55, 0.85);
+    bloomPass.enabled = Boolean(displayFlags.postBloom);
+    bloomPassRef.current = bloomPass;
+    composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
 
     threeRef.current = {
@@ -1004,13 +1013,19 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           if (armR) armR.scale.y = armScale;
         }
         if (stLoop.rigState.playing) {
-          const phase = stLoop.rigState.time * 4.5;
-          grp.rotation.z = Math.sin(phase) * 0.04;
-          if (legL) legL.rotation.x = Math.sin(phase) * 0.55;
-          if (legR) legR.rotation.x = Math.sin(phase + Math.PI) * 0.55;
-          if (armL) armL.rotation.x = Math.sin(phase + Math.PI) * 0.45;
-          if (armR) armR.rotation.x = Math.sin(phase) * 0.45;
-          if (torso) torso.position.y = 1.05 + Math.abs(Math.sin(phase)) * 0.03;
+          // Use wall-clock animation phase so villagers/creatures animate live even outside AnimateWorkspace
+          const phase = timeMs * 0.0045;
+          if (grp.userData?.isGlb) {
+            grp.position.y += Math.abs(Math.sin(phase)) * 0.04;
+            grp.rotation.z = Math.sin(phase) * 0.025;
+          } else {
+            grp.rotation.z = Math.sin(phase) * 0.04;
+            if (legL) legL.rotation.x = Math.sin(phase) * 0.55;
+            if (legR) legR.rotation.x = Math.sin(phase + Math.PI) * 0.55;
+            if (armL) armL.rotation.x = Math.sin(phase + Math.PI) * 0.45;
+            if (armR) armR.rotation.x = Math.sin(phase) * 0.45;
+            if (torso) torso.position.y = 1.05 + Math.abs(Math.sin(phase)) * 0.03;
+          }
         } else {
           grp.rotation.z = 0;
           if (legL) legL.rotation.x = 0;
@@ -1113,6 +1128,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       }
 
       ctx.entityMap.forEach((grp, id) => {
+        // Never overwrite an entity while the user is actively dragging its gizmo!
+        if (ctx.isDraggingGizmo && id === stLoop.world.selectedId) return;
         const prev = prevEntityStateRef.current.get(id);
         const curr = currEntityStateRef.current.get(id);
         if (prev && curr) {
@@ -1132,14 +1149,21 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             THREE.MathUtils.degToRad(rz)
           );
 
-          // Interpolate scale
-          const sx = prev.scale[0] + (curr.scale[0] - prev.scale[0]) * alpha;
-          const sy = prev.scale[1] + (curr.scale[1] - prev.scale[1]) * alpha;
-          const sz = prev.scale[2] + (curr.scale[2] - prev.scale[2]) * alpha;
-          grp.scale.set(sx, sy, sz);
+          // Interpolate scale (keep 1:1 SI meter scale for pre-normalized GLBs)
+          if (grp.userData?.isGlb) {
+            grp.scale.set(1, 1, 1);
+          } else {
+            const sx = prev.scale[0] + (curr.scale[0] - prev.scale[0]) * alpha;
+            const sy = prev.scale[1] + (curr.scale[1] - prev.scale[1]) * alpha;
+            const sz = prev.scale[2] + (curr.scale[2] - prev.scale[2]) * alpha;
+            grp.scale.set(sx, sy, sz);
+          }
         }
       });
 
+      if (bloomPassRef.current) {
+        bloomPassRef.current.enabled = Boolean(postBloomRef.current);
+      }
       if (postBloomRef.current && ctx.activeCam === ctx.perspCam) {
         ctx.composer.render();
       } else {
@@ -1188,41 +1212,75 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
     ctx.terrainMesh.visible = t.hasTerrain;
     ctx.waterMesh.visible = t.hasWater && displayFlags.water;
-    // Keep the terrain in frame as its surface moves (agents dig,
-    // weather erodes): follow average height beyond a 0.75 m drift,
-    // and fit the camera whenever the terrain extent changes.
+    // Scale terrain geometry and camera frustum by cellSizeM (supports 15,000 m × 15,000 m = 225 km² worlds)
+    const csM = Math.max(1, t.cellSizeM || 1);
+    const worldW = Math.max(1, t.width * csM);
+    const worldD = Math.max(1, t.depth * csM);
+    const centerX = t.originX * csM + worldW / 2;
+    const centerZ = t.originZ * csM + worldD / 2;
+    const camFar = Math.max(600, Math.max(worldW, worldD) * 3.0);
+    const camNear = csM > 1 ? 1.0 : 0.1;
+    if (ctx.perspCam.far < camFar || ctx.perspCam.near !== camNear) {
+      ctx.perspCam.near = camNear;
+      ctx.perspCam.far = camFar;
+      ctx.perspCam.updateProjectionMatrix();
+    }
+    if (ctx.orthoCam.far < camFar) {
+      ctx.orthoCam.far = camFar;
+      ctx.orthoCam.updateProjectionMatrix();
+    }
+
+    // Keep the terrain in frame; on large multi-km worlds, frame Town Center instead of 17 km out!
     if (t.hasTerrain && t.heights.length > 0) {
       const avgH = t.heights.reduce((a, b) => a + b, 0) / t.heights.length;
-      const sig = `${t.originX},${t.originZ},${t.width},${t.depth}`;
+      const sig = `${t.originX},${t.originZ},${t.width},${t.depth},${csM}`;
       if (framedTerrainSigRef.current !== sig) {
         framedTerrainSigRef.current = sig;
         framedTerrainYRef.current = avgH;
-        const cx = t.originX + t.width / 2;
-        const cz = t.originZ + t.depth / 2;
-        const dist = Math.max(12, Math.max(t.width, t.depth) * 1.15);
-        ctx.controls.target.set(cx, avgH + 0.5, cz);
-        ctx.activeCam.position.set(cx + dist * 0.72, avgH + dist * 0.62, cz + dist * 0.78);
+        if (csM > 1) {
+          const tc = findTownCenter();
+          const fx = tc.x;
+          const fz = tc.z;
+          const fy = sampleTerrainHeight(t, fx, fz);
+          ctx.controls.target.set(fx, fy + 3.0, fz);
+          ctx.activeCam.position.set(fx + 78, fy + 48, fz + 94);
+          ctx.dirLight.position.set(fx + 140, fy + 220, fz + 110);
+          ctx.dirLight.target.position.set(fx, fy, fz);
+          ctx.scene.add(ctx.dirLight.target);
+          ctx.dirLight.shadow.camera.near = 10;
+          ctx.dirLight.shadow.camera.far = 700;
+          const sd = 180;
+          ctx.dirLight.shadow.camera.left = -sd;
+          ctx.dirLight.shadow.camera.right = sd;
+          ctx.dirLight.shadow.camera.top = sd;
+          ctx.dirLight.shadow.camera.bottom = -sd;
+          ctx.dirLight.shadow.camera.updateProjectionMatrix();
+        } else {
+          const dist = Math.max(12, Math.max(worldW, worldD) * 1.15);
+          ctx.controls.target.set(centerX, avgH + 0.5, centerZ);
+          ctx.activeCam.position.set(centerX + dist * 0.72, avgH + dist * 0.62, centerZ + dist * 0.78);
+        }
         ctx.controls.update();
       } else {
         const framed = framedTerrainYRef.current;
         if (framed === null || Math.abs(avgH - framed) > 0.75) {
           framedTerrainYRef.current = avgH;
-          ctx.controls.target.y = avgH;
+          if (csM <= 1) ctx.controls.target.y = avgH;
         }
       }
     }
 
     // Position & resize water plane to span full terrain + margin
-    const wSpan = t.width + 24;
-    const dSpan = t.depth + 24;
+    const wSpan = worldW + 24 * csM;
+    const dSpan = worldD + 24 * csM;
     ctx.waterMesh.geometry.dispose();
     ctx.waterMesh.geometry = new THREE.PlaneGeometry(wSpan, dSpan);
-    ctx.waterMesh.position.set(t.originX + t.width / 2, t.waterLevel, t.originZ + t.depth / 2);
+    ctx.waterMesh.position.set(centerX, t.waterLevel, centerZ);
 
     if (t.hasTerrain && t.width > 1 && t.depth > 1) {
       const segW = t.width - 1;
       const segD = t.depth - 1;
-      const geo = new THREE.PlaneGeometry(segW, segD, segW, segD);
+      const geo = new THREE.PlaneGeometry(worldW, worldD, segW, segD);
       geo.rotateX(-Math.PI / 2);
 
       const posAttr = geo.attributes.position as THREE.BufferAttribute;
@@ -1262,7 +1320,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
       ctx.terrainMesh.geometry.dispose();
       ctx.terrainMesh.geometry = geo;
-      ctx.terrainMesh.position.set(t.originX + t.width / 2, 0, t.originZ + t.depth / 2);
+      ctx.terrainMesh.position.set(centerX, 0, centerZ);
       const tMat = ctx.terrainMesh.material as THREE.MeshStandardMaterial;
       tMat.wireframe = viewMode === 'wireframe';
       tMat.roughness = shaderGraph.liveSyncToScene
@@ -1416,17 +1474,21 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       const ecz = Math.floor(ent.position[2] / CHUNK_SIZE_M);
       const isOutOfActiveChunk = ecx !== acx || ecz !== acz;
       const isSelectedNode = selectedIds.includes(ent.id) || ent.id === world.selectedId;
-      const useProxy = displayFlags.proxies && isOutOfActiveChunk && !isSelectedNode;
+      const isLargeWorld = (world.terrain.cellSizeM || 1) > 1;
+      const useProxy = !isLargeWorld && displayFlags.proxies && isOutOfActiveChunk && !isSelectedNode;
 
       const group = useProxy
         ? buildProxyMeshGroup(ent, materialSpecs, isWire)
         : buildEntityMeshGroup(ent, materialSpecs, isWire, rigState.bones);
-      // Ground plants and agents onto the sculpted surface so trunks/boots
-      // never float in mid-air above terrain cells.
+      // Ground every GLB structure/prop/rock/plant/agent flush onto the terrain surface (1:1 SI meters)
       let posY = ent.position[1];
-      if (world.terrain.hasTerrain && (ent.partKind === 'plant' || ent.partKind === 'agent')) {
+      if (world.terrain.hasTerrain && ent.placement !== 'Free') {
         const gY = sampleTerrainHeight(world.terrain, ent.position[0], ent.position[2]);
-        if (Math.abs(posY - gY) <= 1.5) posY = gY;
+        if (group.userData?.isGlb && (ent.partKind === 'structure' || ent.partKind === 'prop' || ent.partKind === 'rock' || ent.partKind === 'plant' || ent.partKind === 'agent')) {
+          posY = gY;
+        } else if ((ent.partKind === 'plant' || ent.partKind === 'agent') && Math.abs(posY - gY) <= 1.5) {
+          posY = gY;
+        }
       }
       group.position.set(ent.position[0], posY, ent.position[2]);
       group.rotation.set(
@@ -1434,7 +1496,17 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         THREE.MathUtils.degToRad(ent.rotation[1]),
         THREE.MathUtils.degToRad(ent.rotation[2])
       );
-      group.scale.set(ent.scale[0], ent.scale[1], ent.scale[2]);
+      // Pre-normalized CC0 GLB assets are already sized to exact 1:1 SI meters;
+      // never multiply them by the Rust physics bounding-box parcel size!
+      const effectiveScale: [number, number, number] = group.userData?.isGlb
+        ? [1, 1, 1]
+        : [ent.scale[0], ent.scale[1], ent.scale[2]];
+      group.scale.set(effectiveScale[0], effectiveScale[1], effectiveScale[2]);
+      currEntityStateRef.current.set(ent.id, {
+        pos: [ent.position[0], posY, ent.position[2]],
+        rot: ent.rotation,
+        scale: effectiveScale,
+      });
       group.visible = ent.visible;
       // Compiled per-entity shader-graph material (real ShaderMaterial).
       const shaderAssign = shaderGraph.entityMaterials?.[ent.id];
@@ -1501,65 +1573,72 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     simTick,
     shaderGraph.entityMaterials,
     assetVersion,
+    glbVersion,
   ]);
 
-  // Pre-load GLB models referenced by world entities so buildEntityMeshGroup
-  // can swap procedural placeholders for real 3D assets (scene v7 model_path).
-  // sourcePath is a bare filename (e.g. house.glb); fetch from /assets/3d/ but
-  // cache under the sourcePath so buildEntityMeshGroup's lookup hits.
-  useEffect(() => {
-    const byKey = new Map<string, string>();
-    for (const ent of world.entities) {
-      const sp = ent.sourcePath;
-      if (sp && /\.(glb|gltf|obj|fbx)$/i.test(sp) && !byKey.has(sp)) {
-        byKey.set(sp, sp.startsWith('/') ? sp : `/assets/3d/${sp}`);
-      }
-    }
-    if (byKey.size === 0) return;
-    let cancelled = false;
-    Promise.all(
-      Array.from(byKey.entries()).map(async ([key, url]) => {
-        try {
-          const file = new File([await (await fetch(url)).blob()], key.split('/').pop() ?? 'model.glb');
-          await parseAndCacheMeshAsset(key, file);
-        } catch (e) {
-          console.warn('[mesh] preload failed', key, e);
-        }
-      })
-    ).then(() => { if (!cancelled) setAssetVersion((v) => v + 1); });
-    return () => { cancelled = true; };
-  }, [world.entities, assetVersion]);
+  // Bundled Quaternius CC0 GLBs load lazily via getBundledGlbClone() in meshFactory.ts
+  // (shared geometries/materials, relative ./assets/3d/ URLs, zero loop).
 
   // Sync Sun, Shadows, Fog, Realistic Sky, Snap
   useEffect(() => {
     const ctx = threeRef.current;
     if (!ctx) return;
 
-    const az = THREE.MathUtils.degToRad(settings.sunAzimuthDeg);
-    const el = THREE.MathUtils.degToRad(settings.sunElevationDeg);
-    const dist = 34;
+    // Realistic 30-min IRL day/night solar cycle driven by core worldTime when autoSun is enabled
+    const hod = worldTime.hourOfDay;
+    const isDay = hod >= 6 && hod <= 18;
+    const dayFrac = (hod - 6) / 12; // 0 = sunrise, 0.5 = noon, 1 = sunset
+    const sunElDeg = autoSun
+      ? (isDay ? Math.max(8, Math.sin(dayFrac * Math.PI) * 65) : 14)
+      : settings.sunElevationDeg;
+    const sunAzDeg = autoSun
+      ? (isDay ? 90 + dayFrac * 180 : 270 + ((hod < 6 ? hod + 6 : hod - 18) / 12) * 180)
+      : settings.sunAzimuthDeg;
+    const az = THREE.MathUtils.degToRad(sunAzDeg);
+    const el = THREE.MathUtils.degToRad(sunElDeg);
+    const isLargeWorld = (world.terrain.cellSizeM || 1) > 1;
+    const dist = isLargeWorld ? 280 : 34;
+    const tgt = ctx.controls.target;
     ctx.dirLight.position.set(
-      Math.cos(el) * Math.cos(az) * dist,
-      Math.max(4, Math.sin(el) * dist),
-      Math.cos(el) * Math.sin(az) * dist
+      tgt.x + Math.cos(el) * Math.cos(az) * dist,
+      tgt.y + Math.max(isLargeWorld ? 90 : 4, Math.sin(el) * dist),
+      tgt.z + Math.cos(el) * Math.sin(az) * dist
     );
+    ctx.dirLight.target.position.copy(tgt);
     ctx.dirLight.visible = displayFlags.sun;
     ctx.dirLight.castShadow = displayFlags.shadows && displayFlags.sun;
     ctx.renderer.shadowMap.enabled = displayFlags.shadows;
 
     const realistic = viewMode === 'realistic' || displayFlags.realisticPbr;
-    ctx.scene.background = new THREE.Color(realistic ? '#5f87b0' : '#131922');
+    const isTwilight = autoSun && ((hod >= 5.2 && hod < 7.2) || (hod > 16.8 && hod <= 18.8));
+    const isNight = autoSun && (hod < 5.2 || hod > 18.8);
+    const skyColor = !realistic
+      ? '#131922'
+      : isNight
+        ? '#162235'
+        : isTwilight
+          ? '#6f7e9c'
+          : '#6b95be';
+    const fogColor = !realistic
+      ? '#131922'
+      : isNight
+        ? '#162235'
+        : isTwilight
+          ? '#c49d80'
+          : '#8db3d6';
+    ctx.scene.background = new THREE.Color(skyColor);
     ctx.scene.fog = displayFlags.fog
-      ? new THREE.FogExp2(realistic ? '#7aa1c4' : '#131922', realistic ? 0.008 : 0.012)
+      ? new THREE.FogExp2(fogColor, isLargeWorld ? 0.000045 : (realistic ? 0.008 : 0.012))
       : null;
-    ctx.hemiLight.intensity = realistic ? 0.95 : 0.55;
-    ctx.dirLight.intensity = realistic ? 2.6 : 2.0;
+    ctx.dirLight.color.set(isNight ? '#9db8e0' : isTwilight ? '#e8b082' : '#fff1d9');
+    ctx.hemiLight.intensity = isNight ? 0.35 : realistic ? 0.95 : 0.55;
+    ctx.dirLight.intensity = isNight ? 0.55 : isTwilight ? 1.8 : realistic ? 2.6 : 2.0;
 
     ctx.transform.setTranslationSnap(settings.snapEnabled ? settings.snapStepM : null);
     ctx.transform.setRotationSnap(
       settings.snapEnabled ? THREE.MathUtils.degToRad(settings.angleSnapDeg) : null
     );
-  }, [settings, displayFlags, viewMode]);
+  }, [settings, displayFlags, viewMode, world.terrain.cellSizeM, worldTime.hourOfDay, autoSun]);
 
   // Camera Preset Switching (Perspective vs Real Orthographic Top / Front)
   useEffect(() => {
@@ -1809,7 +1888,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               >
                 Pick Chunk
               </button>
-              <span className="whitespace-nowrap font-mono text-[11px] text-on-surface-variant">
+              <span className="whitespace-nowrap font-mono text-mono-sm text-on-surface-variant">
                 Click any {CHUNK_SIZE_M}m chunk ({world.activeChunk[0]}, {world.activeChunk[1]})
               </span>
             </div>
@@ -1857,7 +1936,10 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               }}
               className="whitespace-nowrap rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-mono text-mono-sm text-on-surface hover:border-primary"
             >
-              Terrain: {world.terrain.width}×{world.terrain.depth}m
+              Terrain:{' '}
+              {(world.terrain.cellSizeM || 1) > 1
+                ? `${((world.terrain.width * (world.terrain.cellSizeM || 1)) / 1000).toFixed(1)}×${((world.terrain.depth * (world.terrain.cellSizeM || 1)) / 1000).toFixed(1)} km (${(((world.terrain.width * world.terrain.depth * (world.terrain.cellSizeM || 1) * (world.terrain.cellSizeM || 1)) / 1_000_000)).toFixed(0)} km²)`
+                : `${world.terrain.width}×${world.terrain.depth}m`}
             </button>
             {showExpandMenu && (
               <div className="absolute right-0 top-full z-40 mt-9 flex w-64 flex-col gap-1.5 rounded-xs border border-primary/60 bg-surface-container-high p-gutter-sm font-mono text-mono-sm">
@@ -1948,7 +2030,11 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
           <button
             type="button"
-            onClick={() => updateSettings({ snapEnabled: !settings.snapEnabled })}
+            onClick={() => {
+              const next = !settings.snapEnabled;
+              updateSettings({ snapEnabled: next });
+              void runBridgeCommands([`apply_editor_command snap ${next ? 'on' : 'off'}`]);
+            }}
             className={`whitespace-nowrap rounded-xs border px-gutter-xs py-gutter-2xs font-mono text-mono-sm ${
               settings.snapEnabled
                 ? 'border-primary/60 bg-secondary-container text-on-secondary-container'
@@ -2055,12 +2141,12 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               onClick={() => setShowSunPopover((v) => !v)}
               className="shrink-0 whitespace-nowrap rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-gutter-2xs font-mono text-mono-sm text-on-surface-variant hover:border-primary hover:text-on-surface"
             >
-              Az {settings.sunAzimuthDeg}° · El {settings.sunElevationDeg}°
+              Day {worldTime.day} · {formatClock(worldTime.hourOfDay)} ({Math.round(worldTime.dayLengthIrlSec / 60)}m)
             </button>
             {showSunPopover && (
-              <div className="absolute right-0 top-full z-30 mt-1 flex w-56 flex-col gap-gutter-xs rounded-xs border border-primary/60 bg-surface-container-high p-gutter-sm font-mono text-mono-sm">
+              <div className="absolute right-0 top-full z-30 mt-1 flex w-60 flex-col gap-gutter-xs rounded-xs border border-primary/60 bg-surface-container-high p-gutter-sm font-mono text-mono-sm">
                 <div className="flex items-center justify-between font-label text-label-sm text-primary">
-                  <span>Sun &amp; Light Direction</span>
+                  <span>Sun &amp; Day/Night Cycle</span>
                   <button
                     type="button"
                     onClick={() => setShowSunPopover(false)}
@@ -2069,25 +2155,40 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                     ×
                   </button>
                 </div>
+                <label className="flex items-center gap-2 text-on-surface cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoSun}
+                    onChange={(e) => setAutoSun(e.target.checked)}
+                    className="accent-primary"
+                  />
+                  Auto Sun ({Math.round(worldTime.dayLengthIrlSec / 60)} min IRL day)
+                </label>
                 <label className="flex flex-col gap-1 text-on-surface-variant">
-                  Azimuth ({settings.sunAzimuthDeg}°)
+                  Manual Azimuth ({settings.sunAzimuthDeg}°)
                   <input
                     type="range"
                     min={0}
                     max={360}
                     value={settings.sunAzimuthDeg}
-                    onChange={(e) => updateSettings({ sunAzimuthDeg: Number(e.target.value) })}
+                    onChange={(e) => {
+                      setAutoSun(false);
+                      updateSettings({ sunAzimuthDeg: Number(e.target.value) });
+                    }}
                     className="accent-primary"
                   />
                 </label>
                 <label className="flex flex-col gap-1 text-on-surface-variant">
-                  Elevation ({settings.sunElevationDeg}°)
+                  Manual Elevation ({settings.sunElevationDeg}°)
                   <input
                     type="range"
                     min={10}
                     max={85}
                     value={settings.sunElevationDeg}
-                    onChange={(e) => updateSettings({ sunElevationDeg: Number(e.target.value) })}
+                    onChange={(e) => {
+                      setAutoSun(false);
+                      updateSettings({ sunElevationDeg: Number(e.target.value) });
+                    }}
                     className="accent-primary"
                   />
                 </label>
@@ -2095,21 +2196,54 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             )}
           </div>
 
-          {/* WebGPU Toggle */}
-          {webgpuAvailable && (
+          {/* Town Center / Full Map camera quick-focus buttons */}
+          <div className="flex shrink-0 items-center gap-gutter-2xs">
             <button
               type="button"
-              onClick={() => setUseWebGPU((v) => !v)}
-              title={useWebGPU ? 'Switch to WebGL' : 'Switch to WebGPU'}
-              className={`shrink-0 whitespace-nowrap rounded-xs border px-gutter-xs py-gutter-2xs font-label text-label-sm ${
-                useWebGPU
-                  ? 'bg-primary-container text-on-primary-container border-primary/50'
-                  : 'bg-surface-container-lowest border-outline-variant text-on-surface-variant hover:border-primary'
-              }`}
+              onClick={() => {
+                const ctx = threeRef.current;
+                if (!ctx) return;
+                const t = world.terrain;
+                const csM = Math.max(1, t.cellSizeM || 1);
+                const tc = findTownCenter();
+                const fx = tc.x;
+                const fz = tc.z;
+                const fy = sampleTerrainHeight(t, fx, fz);
+                ctx.activeCam = ctx.perspCam;
+                ctx.controls.object = ctx.perspCam;
+                ctx.controls.target.set(fx, fy + 3, fz);
+                ctx.perspCam.position.set(fx + 78, fy + 48, fz + 94);
+                ctx.controls.update();
+                setEffectivePreset('Perspective');
+              }}
+              className="shrink-0 whitespace-nowrap rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-label text-label-sm text-on-surface hover:border-primary"
             >
-              {useWebGPU ? 'WebGPU' : 'WebGL'}
+              Town Center
             </button>
-          )}
+            <button
+              type="button"
+              onClick={() => {
+                const ctx = threeRef.current;
+                if (!ctx) return;
+                const t = world.terrain;
+                const csM = Math.max(1, t.cellSizeM || 1);
+                const worldW = t.width * csM;
+                const worldD = t.depth * csM;
+                const cx = t.originX * csM + worldW / 2;
+                const cz = t.originZ * csM + worldD / 2;
+                const span = Math.max(worldW, worldD);
+                ctx.activeCam = ctx.perspCam;
+                ctx.controls.object = ctx.perspCam;
+                ctx.controls.target.set(cx, 0, cz);
+                ctx.perspCam.position.set(cx, span * 0.95, cz + span * 0.65);
+                ctx.controls.update();
+                setEffectivePreset('Perspective');
+              }}
+              className="shrink-0 whitespace-nowrap rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-label text-label-sm text-on-surface hover:border-primary"
+            >
+              Full {(world.terrain.cellSizeM || 1) > 1 ? `${((world.terrain.width * (world.terrain.cellSizeM || 1)) / 1000).toFixed(0)} km` : 'Map'}
+            </button>
+          </div>
 
           <div className="flex shrink-0 items-center rounded-xs border border-outline-variant bg-surface-container-lowest">
             {(['Perspective', 'Top', 'Front', 'Side'] as CameraPreset[]).map((preset) => (
@@ -2193,7 +2327,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               <button
                 type="button"
                 onClick={() => setArmedPaletteId(null)}
-                className="rounded-xs border border-primary/50 px-1 text-[10px] hover:bg-primary/20"
+                className="rounded-xs border border-primary/50 px-1 text-mono-xs hover:bg-primary/20"
               >
                 Esc
               </button>

@@ -34,9 +34,10 @@ sophisticated level. It is production-ready for simulation-style games
 - `solvers\chrono|dem|fsi|chem\` — solver bridges
   **(Chrono rigid/DEM, SPH fluids, Cantera/Reaktoro chemistry). Note: `waken-chem` is an optional Cargo feature (`chem = ["dep:waken-chem"]` in `core/Cargo.toml` and `chem = ["waken-core/chem"]` in `engine-bin/Cargo.toml`) — inactive in default builds because Cantera/Reaktoro headers (`tools/conda-envs/reaktoro-build`) are not bundled.**
 - `shell\` — Electron shell (**Electron 32**): supervises niu-core over stdio (FIFO-matched
-  calls, native save/open dialogs, 2-minute autosave to userData, default `--scenario=data/village.json` boot paused at Tick 0), exposes
+  calls, native save/open dialogs, 2-minute autosave to userData, default `--scenario=data/grand_village_150km2.json` boot paused at Day 1 · 08:00 AM, tick 2400), exposes
   `window.niu` (`call`, `saveScene`, `loadScenePath`, `loadScenario`, `recoverAutosave`, window controls, asset/plugin IPC) via preload.
-- `frontend\` — the React editor (renderer only; all simulation in Rust). Design system: `docs\DESIGN.md` (Stitch UI v2, v3 polish).
+- `frontend\` — the React editor (renderer only; all simulation in Rust). Design system: `docs\DESIGN.md` (Stitch UI v2 + v4 overhaul). Ships **65 cohesive Quaternius CC0 `.glb` 3D assets** (`frontend/public/assets/3d/manifest.json`, `LICENSE_CC0.txt`) downloaded via `tools/download_cc0_assets.mjs`.
+- `data\grand_village_150km2.json` — default **15,000 m × 15,000 m (`225.00 km²`, `1:1` SI meters)** Grand Village scenario (`125×125` cells × `120 m`, `15,625` terrain cells, `238` structures & physical props, `200` diverse humans of all ages/disabilities/disorders/jobs/traits/rules, `553` living organisms across all `28` species, `2` markets, `2` grain piles, **30-minute IRL day/night cycle** = `1,800 s` = `7,200 ticks/day` @ `250 ms/tick`). Regenerate via `node tools/generate_grand_village.mjs`.
 - `plugins\` — plugins (`<name>\plugin.json`): data-macro, WASM (sandboxed),
   and native (full-trust) command packs. Ships `example-terrace-pack`
   (macros), `example-wasm`, and `example-native`. See `plugins\README.md`.
@@ -92,6 +93,9 @@ on a named low-end target machine; never quote them as measurements.
 ## Tests
 
 ```powershell
+npx --prefix frontend tsc --noEmit -p frontend\tsconfig.json                          # TypeScript check (0 errors)
+npx --prefix frontend vitest run                                                      # Frontend tests (jsdom + RTL, 6/6 passing)
+cargo test --manifest-path core\Cargo.toml --target x86_64-pc-windows-gnu -- calendar_advances_and_seasons
 cargo test --manifest-path engine-bin\Cargo.toml --target x86_64-pc-windows-msvc     # protocol + plugins + multiplayer host/client (5 tests)
 cargo test --manifest-path core\Cargo.toml --target x86_64-pc-windows-msvc           # core suite (116 tests)
 ```

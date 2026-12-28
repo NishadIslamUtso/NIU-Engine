@@ -24,7 +24,7 @@ export const SubLabNav: React.FC = () => {
 
   return (
     <div className="h-7 shrink-0 bg-surface-container-lowest border-b border-outline-variant px-gutter-sm flex items-center gap-gutter-2xs overflow-x-auto no-scrollbar select-none">
-      <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-variant shrink-0 mr-1.5">
+      <span className="font-mono text-mono-xs uppercase tracking-wider text-on-surface-variant shrink-0 mr-1.5">
         NIU Sub-Lab
       </span>
       {SUB_LABS.map((lab) => {
@@ -34,7 +34,7 @@ export const SubLabNav: React.FC = () => {
             key={lab.id}
             type="button"
             onClick={() => setActiveWorkspace(lab.id)}
-            className={`shrink-0 whitespace-nowrap px-gutter-xs py-0.5 rounded-xs font-label text-[11px] leading-tight transition-colors ${
+            className={`shrink-0 whitespace-nowrap px-gutter-xs py-0.5 rounded-xs font-label text-label-sm leading-tight transition-colors ${
               active
                 ? 'bg-secondary-container text-on-secondary-container'
                 : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'

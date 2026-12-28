@@ -1,4 +1,5 @@
 import { playPop, playThud, playChime, playBuzz } from '../utils/sfx';
+import { detectSkeletonType } from '../utils/skeletonPresets';
 import React, {
   createContext,
   useCallback,
@@ -53,6 +54,7 @@ import {
   ViewMode,
   VirtualFile,
   WorkspaceId,
+  WorldTimeState,
   WorldSnapshot,
 } from '../types/niu';
 import {
@@ -151,14 +153,18 @@ function protocolEntitiesToNodes(entities: CoreEntitySnapshot[]): EntityNode[] {
     name: e.name,
     assetId: e.entity_type,
     nodeType: e.entity_type,
-    sourcePath: '',
+    sourcePath: e.model_path || '',
     parentId: e.parent_id && e.parent_id !== '0' ? e.parent_id : 'root_main',
     position: [e.position[0], e.position[1], e.position[2]],
     rotation: [e.rotation[0], e.rotation[1], e.rotation[2]],
     scale: [e.scale[0], e.scale[1], e.scale[2]],
     visible: e.visible ?? true,
     material: '',
-    condition: 100,
+    condition: e.health !== undefined ? Math.round(e.health) : 100,
+    health: e.health,
+    age: e.age,
+    job: e.job,
+    disabilities: e.disabilities ? [...e.disabilities] : undefined,
     years: 0,
     sunUv: 0,
     hydration: 0,
@@ -350,6 +356,7 @@ interface NiuEngineContextValue {
   simState: SimState;
   simTick: number;
   simTimeSec: number;
+  worldTime: WorldTimeState;
   fpsEstimate: number;
   startSim: () => void;
   pauseSim: () => void;
@@ -408,6 +415,8 @@ interface NiuEngineContextValue {
   updateRigBone: (boneId: string, patch: Partial<RigBone>) => void;
   addRigClip: (customName?: string) => void;
   removeRigClip: (clipId: string) => void;
+  resetRigToHumanoid: () => void;
+  resetCoreViaBridge: () => Promise<boolean>;
   particleSync: ParticleSyncState;
   setParticleSync: React.Dispatch<React.SetStateAction<ParticleSyncState>>;
   audioWeather: SpatialAudioWeatherState;
@@ -501,6 +510,12 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
   const [simState, setSimState] = useState<SimState>('stopped');
   const [simTick, setSimTick] = useState(0);
   const [simTimeSec, setSimTimeSec] = useState(0);
+  const [worldTime, setWorldTime] = useState<WorldTimeState>({
+    day: 1,
+    hourOfDay: 8.0,
+    ticksPerDay: 7200,
+    dayLengthIrlSec: 1800,
+  });
 
   const [virtualFiles, setVirtualFiles] = useState<VirtualFile[]>([]);
   const [selectedFileId, setSelectedFileId] = useState<string>('vf_materials');
@@ -607,6 +622,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
   });
 
   const [rigState, setRigState] = useState<RigState>({
+    skeletonType: 'humanoid',
     selectedBone: 'bone_07',
     activeClip: 'walk',
     time: 1.2,
@@ -621,6 +637,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     onionSkin: false,
     impulseForce: 45,
     keyframes: [0.0, 0.45, 0.9, 1.2, 1.75, 2.4, 3.1, 3.7],
+    boneKeyframes: {},
     impulseKick: 0,
     tracks: [],
     animTransitions: [],
@@ -1114,6 +1131,23 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     reposeAngle: 32,
   });
 
+  // Snapshot of the initial default humanoid rig so the Animate workspace can always switch back or reset cleanly.
+  const defaultHumanoidRigRef = useRef<RigState | null>(null);
+  if (!defaultHumanoidRigRef.current) {
+    defaultHumanoidRigRef.current = JSON.parse(JSON.stringify(rigState)) as RigState;
+  }
+
+  const resetRigToHumanoid = useCallback(() => {
+    const base = defaultHumanoidRigRef.current;
+    if (!base) return;
+    setRigState({
+      ...(JSON.parse(JSON.stringify(base)) as RigState),
+      skeletonType: 'humanoid',
+      boneKeyframes: {},
+      playing: true,
+    });
+  }, []);
+
   // Rig persistence: authored rig/clips survive reloads (localStorage).
   const rigLoadedRef = useRef(false);
   useEffect(() => {
@@ -1124,7 +1158,14 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<RigState>;
         if (parsed && Array.isArray(parsed.bones) && parsed.bones.length) {
-          setRigState((prev) => ({ ...prev, ...parsed, playing: false }));
+          const skel = parsed.skeletonType ?? detectSkeletonType(parsed.bones);
+          setRigState((prev) => ({
+            ...prev,
+            ...parsed,
+            skeletonType: skel,
+            boneKeyframes: parsed.boneKeyframes ?? {},
+            playing: false,
+          }));
         }
       }
     } catch {
@@ -1321,8 +1362,8 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     (label: string, cliCommand: string, mutator: (draft: WorldSnapshot) => void) => {
       appendLog('Command', cliCommand, 'info');
       if (isElectronBridge) {
-        // Rust core is authoritative: send the validated command, then re-pull the scene.
-        // The local mutator is deliberately NOT applied — the renderer never edits truth.
+        // Rust core is authoritative: send the validated command, record history, then re-pull the scene.
+        const before = cloneSnapshot(worldRef.current);
         void (async () => {
           const res = await bridgeRef.current.call({ type: 'command', command: cliCommand, params: {} });
           setBridgeStatus((prev) => ({ ...prev, commandsSent: prev.commandsSent + 1 }));
@@ -1331,6 +1372,16 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
             notify(`Rust core refused edit: ${label}`, 'error');
             return;
           }
+          const tx: TransactionRecord = {
+            id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            label,
+            cliCommand,
+            timestamp: nowTime(),
+            before,
+            after: before,
+          };
+          setUndoStack((prev) => [...prev.slice(-(settings.undoCap - 1)), tx]);
+          setRedoStack([]);
           await pullBridgeSnapshotRef.current();
         })();
         return;
@@ -1583,14 +1634,25 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
       const snap = worldRef.current;
       const idx = snap.entities.length + 1;
       const t = snap.terrain;
-      const minX = t.originX + (t.width > 2 ? 1 : 0);
-      const maxX = t.originX + Math.max(0, t.width - (t.width > 2 ? 2 : 1));
-      const minZ = t.originZ + (t.depth > 2 ? 1 : 0);
-      const maxZ = t.originZ + Math.max(0, t.depth - (t.depth > 2 ? 2 : 1));
-      const cx = (minX + maxX) / 2;
-      const cz = (minZ + maxZ) / 2;
-      const spreadX = Math.max(0, Math.min(4, (maxX - minX) * 0.6));
-      const spreadZ = Math.max(0, Math.min(4, (maxZ - minZ) * 0.6));
+      const csM = Math.max(1, t.cellSizeM || 1);
+      const minX = t.originX * csM + (t.width > 2 ? csM : 0);
+      const maxX = (t.originX + Math.max(0, t.width - (t.width > 2 ? 2 : 1))) * csM;
+      const minZ = t.originZ * csM + (t.depth > 2 ? csM : 0);
+      const maxZ = (t.originZ + Math.max(0, t.depth - (t.depth > 2 ? 2 : 1))) * csM;
+      let cx = (minX + maxX) / 2;
+      let cz = (minZ + maxZ) / 2;
+      if (csM > 1) {
+        const focusPts = snap.entities.filter((e) => e.partKind === 'structure' || e.partKind === 'agent');
+        if (focusPts.length) {
+          cx = focusPts.reduce((s, e) => s + e.position[0], 0) / focusPts.length;
+          cz = focusPts.reduce((s, e) => s + e.position[2], 0) / focusPts.length;
+        } else {
+          cx = (t.originX + t.width * 0.45) * csM;
+          cz = (t.originZ + t.depth * 0.49) * csM;
+        }
+      }
+      const spreadX = csM > 1 ? 24 : Math.max(0, Math.min(4, (maxX - minX) * 0.6));
+      const spreadZ = csM > 1 ? 24 : Math.max(0, Math.min(4, (maxZ - minZ) * 0.6));
       const rawX = coords ? coords[0] : cx + (Math.random() - 0.5) * spreadX;
       const rawZ = coords ? coords[1] : cz + (Math.random() - 0.5) * spreadZ;
       const x = Number(Math.max(minX, Math.min(maxX, rawX)).toFixed(2));
@@ -1653,10 +1715,14 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
       const assetTag = options?.assetId ?? '';
       if (assetTag.startsWith('sp:')) {
         const sp = assetTag.slice(3);
-        coreCmd = `apply_editor_command spawn_organism species=${sp} gx=${Math.round(x)} gz=${Math.round(z)}`;
+        coreCmd = csM > 1
+          ? `apply_editor_command spawn_organism species=${sp} x=${x.toFixed(2)} z=${z.toFixed(2)}`
+          : `apply_editor_command spawn_organism species=${sp} gx=${Math.round(x)} gz=${Math.round(z)}`;
       } else if (assetTag.startsWith('cmd:')) {
         const sub = assetTag.slice(4);
-        coreCmd = `apply_editor_command ${sub} ${Math.round(x)} ${Math.round(z)}`;
+        const cgx = csM > 1 ? Math.floor(x / csM) : Math.round(x);
+        const cgz = csM > 1 ? Math.floor(z / csM) : Math.round(z);
+        coreCmd = `apply_editor_command ${sub} ${cgx} ${cgz}`;
       } else if (assetTag.startsWith('kind:')) {
         const k = assetTag.slice(5);
         coreCmd = `apply_editor_command spawn_entity kind=${k} x=${x.toFixed(2)} z=${z.toFixed(2)}${customName ? ` name=${customName.replace(/\s+/g, '_')}` : ''}`;
@@ -1708,7 +1774,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
           draft.selectedId = copyId;
         }
       );
-      notify(`Duplicated ${src.name} â†’ ${copyName}`, 'success');
+      notify(`Duplicated ${src.name} → ${copyName}`, 'success');
     },
     [commitWorldEdit, notify]
   );
@@ -1776,7 +1842,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
       }
 
       commitWorldEdit(
-        `Reparent ${ent.name} â†’ ${parent.name}`,
+        `Reparent ${ent.name} → ${parent.name}`,
         `apply_editor_command reparent_entity id=${id} parent=${newParentId}`,
         (draft) => {
           const item = draft.entities.find((e) => e.id === id);
@@ -2117,6 +2183,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
               }
               const dm = at.moisture[idx] - bt.moisture[idx];
               if (dm > 0.01) cmds.push(`pour ${wx} ${wz} ${Number(dm.toFixed(2))}`);
+              else if (dm < -0.01) cmds.push(`water ${wx} ${wz} ${Number(Math.max(0, at.moisture[idx]).toFixed(2))}`);
             }
           }
         }
@@ -2380,6 +2447,24 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
       }
     })();
   }, [appendLog]);
+
+  const resetCoreViaBridge = useCallback(async (): Promise<boolean> => {
+    const res = await bridgeRef.current.call({ type: 'reset', seed: settings.splitMixSeed });
+    setBridgeStatus((prev) => ({ ...prev, commandsSent: prev.commandsSent + 1 }));
+    if (res.type === 'reset' && res.success) {
+      setSimState('stopped');
+      setSimTick(0);
+      setSimTimeSec(0);
+      setUndoStack([]);
+      setRedoStack([]);
+      appendLog('Sim', 'Rust core reset via { type: "reset" }', 'warn');
+      notify('Rust core reset cleanly', 'success');
+      await pullBridgeSnapshotRef.current();
+      return true;
+    }
+    notify('Core refused reset', 'warn');
+    return false;
+  }, [appendLog, notify, settings.splitMixSeed]);
 
   const stopSim = useCallback(() => {
     void (async () => {
@@ -3692,6 +3777,20 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         appendLog('NIUBridge', `Unexpected scene response: ${res.type}`, 'error');
         return;
       }
+      setSimTick(res.tick);
+      {
+        const tpd = Math.max(1, Number(res.ticks_per_day ?? 24));
+        const dl = Math.max(1, Number(res.day_length_irl_sec ?? 1800));
+        const hod = Number.isFinite(res.hour_of_day)
+          ? Number(res.hour_of_day)
+          : ((res.tick % tpd) * 24) / tpd;
+        setWorldTime({
+          day: Math.floor(res.tick / tpd) + 1,
+          hourOfDay: hod,
+          ticksPerDay: tpd,
+          dayLengthIrlSec: dl,
+        });
+      }
       const nodes = protocolEntitiesToNodes(res.entities);
       const cur = cloneSnapshot(worldRef.current);
       // Authoritative terrain grid from Rust (scene v2). Sparse cells (islands
@@ -3749,7 +3848,8 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
           : Number.isFinite(minHeight)
             ? minHeight - 0.5
             : -0.5;
-        cur.terrain = { width, depth, originX: minGx, originZ: minGz, hasTerrain: true, hasWater, waterLevel, heights, materials, moisture, heat, pollution };
+        const cellSizeM = Math.max(1, Number(res.cell_size_m ?? 1));
+        cur.terrain = { width, depth, cellSizeM, originX: minGx, originZ: minGz, hasTerrain: true, hasWater, waterLevel, heights, materials, moisture, heat, pollution };
       }
       const keep = cur.entities.filter((e) => e.partKind === 'root' || e.partKind === 'env');
       cur.entities = [...keep, ...nodes];
@@ -3943,6 +4043,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     simState,
     simTick,
     simTimeSec,
+    worldTime,
     fpsEstimate: Math.round(1000 / Math.max(1, frameMsSample)),
     startSim,
     pauseSim,
@@ -3993,6 +4094,8 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     updateRigBone,
     addRigClip,
     removeRigClip,
+    resetRigToHumanoid,
+    resetCoreViaBridge,
     particleSync,
     setParticleSync,
     audioWeather,

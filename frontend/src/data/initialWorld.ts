@@ -240,8 +240,9 @@ export function sampleTerrainHeight(terrain: TerrainState, wx: number, wz: numbe
   if (!terrain.hasTerrain || terrain.heights.length === 0) {
     return 0;
   }
-  const lx = Math.max(0, Math.min(terrain.width - 1.001, wx - terrain.originX - 0.5));
-  const lz = Math.max(0, Math.min(terrain.depth - 1.001, wz - terrain.originZ - 0.5));
+  const csM = Math.max(1, terrain.cellSizeM || 1);
+  const lx = Math.max(0, Math.min(terrain.width - 1.001, wx / csM - terrain.originX - 0.5));
+  const lz = Math.max(0, Math.min(terrain.depth - 1.001, wz / csM - terrain.originZ - 0.5));
   const x0 = Math.floor(lx);
   const z0 = Math.floor(lz);
   const x1 = Math.min(terrain.width - 1, x0 + 1);
@@ -459,35 +460,64 @@ export function buildPaletteFromSchemas(
     }
   }
 
-  // Real Rust core species (spawned via `spawn_organism species=<id>`)
+  // All 28 real Rust core species (spawned via `spawn_organism species=<id>`)
   const organismItems: PaletteItem[] = [
+    { id: 'org_plant', name: 'Plant', category: 'organisms', provenance: 'Core Species', color: '#3C7A3D', partKind: 'plant', assetId: 'sp:plant', massKg: 12, description: 'General flora producer (species plant).' },
     { id: 'org_tree_oak', name: 'Oak Tree', category: 'organisms', provenance: 'Core Species', color: '#2F5A33', partKind: 'plant', assetId: 'sp:tree_oak', massKg: 750, description: 'Broadleaf oak tree (species tree_oak).' },
     { id: 'org_tree_pine', name: 'Pine Tree', category: 'organisms', provenance: 'Core Species', color: '#24402A', partKind: 'plant', assetId: 'sp:tree_pine', massKg: 680, description: 'Conifer pine tree (species tree_pine).' },
-    { id: 'org_tree_palm', name: 'Palm Tree', category: 'organisms', provenance: 'Core Species', color: '#5D8F3E', partKind: 'plant', assetId: 'sp:tree_palm', massKg: 420, description: 'Coastal palm tree (species tree_palm).' },
-    { id: 'org_shrub', name: 'Shrub', category: 'organisms', provenance: 'Core Species', color: '#4E7D44', partKind: 'plant', assetId: 'sp:shrub', massKg: 35, description: 'Woody shrub / bush (species shrub).' },
-    { id: 'org_grass', name: 'Grass', category: 'organisms', provenance: 'Core Species', color: '#7FAE4C', partKind: 'plant', assetId: 'sp:grass', massKg: 2, description: 'Ground grass tuft (species grass).' },
-    { id: 'org_plant', name: 'Plant', category: 'organisms', provenance: 'Core Species', color: '#3C7A3D', partKind: 'plant', assetId: 'sp:plant', massKg: 12, description: 'General flora producer (species plant).' },
-    { id: 'org_fungi', name: 'Fungi', category: 'organisms', provenance: 'Core Species', color: '#A38C6D', partKind: 'plant', assetId: 'sp:fungi', massKg: 5, description: 'Decomposer fungi / moss (species fungi).' },
-    { id: 'org_grazer', name: 'Grazer', category: 'organisms', provenance: 'Core Species', color: '#A88F68', partKind: 'plant', assetId: 'sp:grazer', massKg: 120, description: 'Herbivore quadruped (species grazer).' },
-    { id: 'org_predator', name: 'Predator', category: 'organisms', provenance: 'Core Species', color: '#6E3B2E', partKind: 'plant', assetId: 'sp:predator', massKg: 95, description: 'Carnivore quadruped (species predator).' },
-    { id: 'org_bird', name: 'Bird', category: 'organisms', provenance: 'Core Species', color: '#8A6F4D', partKind: 'plant', assetId: 'sp:bird', massKg: 2, description: 'Avian species (species bird).' },
+    { id: 'org_tree_palm', name: 'Palm Tree', category: 'organisms', provenance: 'Core Species', color: '#5D8F3E', partKind: 'plant', assetId: 'sp:tree_palm', massKg: 420, description: 'Coastal/river palm tree (species tree_palm).' },
+    { id: 'org_shrub', name: 'Shrub / Bush', category: 'organisms', provenance: 'Core Species', color: '#4E7D44', partKind: 'plant', assetId: 'sp:shrub', massKg: 35, description: 'Woody shrub / berry bush (species shrub).' },
+    { id: 'org_grass', name: 'Grass / Wheat', category: 'organisms', provenance: 'Core Species', color: '#7FAE4C', partKind: 'plant', assetId: 'sp:grass', massKg: 2, description: 'Ground grass / grain (species grass).' },
+    { id: 'org_algae', name: 'Algae', category: 'organisms', provenance: 'Core Species', color: '#3A7D65', partKind: 'plant', assetId: 'sp:algae', massKg: 0.5, description: 'Aquatic algae producer (species algae).' },
+    { id: 'org_plankton', name: 'Plankton', category: 'organisms', provenance: 'Core Species', color: '#4A9E9A', partKind: 'plant', assetId: 'sp:plankton', massKg: 0.05, description: 'Microscopic aquatic plankton (species plankton).' },
+    { id: 'org_bacteria', name: 'Bacteria', category: 'organisms', provenance: 'Core Species', color: '#6E8B7A', partKind: 'plant', assetId: 'sp:bacteria', massKg: 0.01, description: 'Microbial decomposer (species bacteria).' },
+    { id: 'org_fungi', name: 'Fungi / Mushroom', category: 'organisms', provenance: 'Core Species', color: '#A38C6D', partKind: 'plant', assetId: 'sp:fungi', massKg: 5, description: 'Decomposer fungi / mushroom (species fungi).' },
+    { id: 'org_lichen', name: 'Lichen', category: 'organisms', provenance: 'Core Species', color: '#7A8C6A', partKind: 'plant', assetId: 'sp:lichen', massKg: 1, description: 'Stone-colonizing lichen (species lichen).' },
+    { id: 'org_moss', name: 'Moss', category: 'organisms', provenance: 'Core Species', color: '#4A7542', partKind: 'plant', assetId: 'sp:moss', massKg: 1, description: 'Damp-surface moss (species moss).' },
+    { id: 'org_cow', name: 'Cow', category: 'organisms', provenance: 'Core Species', color: '#C4B39D', partKind: 'plant', assetId: 'sp:cow', massKg: 580, description: 'Dairy/farm cattle (species cow).' },
+    { id: 'org_horse', name: 'Horse', category: 'organisms', provenance: 'Core Species', color: '#7A563B', partKind: 'plant', assetId: 'sp:horse', massKg: 490, description: 'Draft/riding horse (species horse).' },
+    { id: 'org_sheep', name: 'Sheep', category: 'organisms', provenance: 'Core Species', color: '#D4D0C8', partKind: 'plant', assetId: 'sp:sheep', massKg: 75, description: 'Wool sheep (species sheep).' },
+    { id: 'org_dog', name: 'Dog', category: 'organisms', provenance: 'Core Species', color: '#9E7852', partKind: 'plant', assetId: 'sp:dog', massKg: 26, description: 'Village dog (species dog).' },
+    { id: 'org_cat', name: 'Cat', category: 'organisms', provenance: 'Core Species', color: '#8A847D', partKind: 'plant', assetId: 'sp:cat', massKg: 4.5, description: 'Village cat (species cat).' },
+    { id: 'org_chicken', name: 'Chicken', category: 'organisms', provenance: 'Core Species', color: '#C9B8A3', partKind: 'plant', assetId: 'sp:chicken', massKg: 2.5, description: 'Farmyard chicken (species chicken).' },
+    { id: 'org_rat', name: 'Rat', category: 'organisms', provenance: 'Core Species', color: '#5A5550', partKind: 'plant', assetId: 'sp:rat', massKg: 0.4, description: 'Pest/vector rodent (species rat).' },
+    { id: 'org_fish', name: 'Fish', category: 'organisms', provenance: 'Core Species', color: '#5E8FA8', partKind: 'plant', assetId: 'sp:fish', massKg: 1.8, description: 'Freshwater river fish (species fish).' },
+    { id: 'org_frog', name: 'Frog', category: 'organisms', provenance: 'Core Species', color: '#5A8B4E', partKind: 'plant', assetId: 'sp:frog', massKg: 0.25, description: 'Pond/river amphibian (species frog).' },
+    { id: 'org_grazer', name: 'Deer / Grazer', category: 'organisms', provenance: 'Core Species', color: '#A88F68', partKind: 'plant', assetId: 'sp:grazer', massKg: 120, description: 'Wild herbivore quadruped (species grazer).' },
+    { id: 'org_predator', name: 'Wolf / Predator', category: 'organisms', provenance: 'Core Species', color: '#6E3B2E', partKind: 'plant', assetId: 'sp:predator', massKg: 95, description: 'Wild carnivore quadruped (species predator).' },
+    { id: 'org_bird', name: 'Bird', category: 'organisms', provenance: 'Core Species', color: '#8A6F4D', partKind: 'plant', assetId: 'sp:bird', massKg: 2, description: 'Avian wildlife (species bird).' },
     { id: 'org_snake', name: 'Snake', category: 'organisms', provenance: 'Core Species', color: '#6E5A38', partKind: 'plant', assetId: 'sp:snake', massKg: 3, description: 'Serpentine reptile (species snake).' },
+    { id: 'org_ant', name: 'Ant', category: 'organisms', provenance: 'Core Species', color: '#47362A', partKind: 'plant', assetId: 'sp:ant', massKg: 0.02, description: 'Social colony insect (species ant).' },
     { id: 'org_butterfly', name: 'Butterfly', category: 'organisms', provenance: 'Core Species', color: '#8BB8E8', partKind: 'plant', assetId: 'sp:butterfly', massKg: 0.1, description: 'Pollinating insect (species butterfly).' },
     { id: 'org_beetle', name: 'Beetle', category: 'organisms', provenance: 'Core Species', color: '#3A2E22', partKind: 'plant', assetId: 'sp:beetle', massKg: 0.2, description: 'Ground beetle (species beetle).' },
   ];
 
   // Real Rust core buildings, props, primitives, and villagers
   const basePlaceables: PaletteItem[] = [
-    { id: 'place_house', name: 'House', category: 'placeables', provenance: 'Core', color: '#9C734B', partKind: 'structure', assetId: 'kind:house', massKg: 4200, description: 'Timber & stone house structure.' },
-    { id: 'place_well', name: 'Well', category: 'placeables', provenance: 'Core', color: '#6E747E', partKind: 'structure', assetId: 'cmd:well', massKg: 1200, description: 'Village water well structure.' },
-    { id: 'place_shrine', name: 'Shrine', category: 'placeables', provenance: 'Core', color: '#9ECAFF', partKind: 'structure', assetId: 'cmd:shrine', massKg: 1800, description: 'Stone village shrine.' },
-    { id: 'place_school', name: 'School', category: 'placeables', provenance: 'Core', color: '#7E5A3A', partKind: 'structure', assetId: 'cmd:school', massKg: 3400, description: 'Village school building.' },
-    { id: 'place_market', name: 'Market', category: 'placeables', provenance: 'Core', color: '#B57B4C', partKind: 'structure', assetId: 'cmd:market', massKg: 900, description: 'Local trade market stall.' },
+    { id: 'place_house', name: 'House', category: 'placeables', provenance: 'Core', color: '#9C734B', partKind: 'structure', assetId: 'kind:house', massKg: 4200, description: 'Timber & stone village house.' },
+    { id: 'place_hut', name: 'Hut', category: 'placeables', provenance: 'Core', color: '#8A6A4A', partKind: 'structure', assetId: 'kind:hut', massKg: 1800, description: 'Small rural thatch hut.' },
+    { id: 'place_cottage', name: 'Cottage', category: 'placeables', provenance: 'Core', color: '#A3815C', partKind: 'structure', assetId: 'kind:cottage', massKg: 3100, description: 'Cozy village cottage.' },
+    { id: 'place_hall', name: 'Town Hall', category: 'placeables', provenance: 'Core', color: '#7D8792', partKind: 'structure', assetId: 'kind:hall', massKg: 8500, description: 'Civic town hall building.' },
+    { id: 'place_school', name: 'School', category: 'placeables', provenance: 'Core', color: '#7E5A3A', partKind: 'structure', assetId: 'kind:school', massKg: 5400, description: 'Village school / bell tower.' },
+    { id: 'place_clinic', name: 'Clinic', category: 'placeables', provenance: 'Core', color: '#9BB0BF', partKind: 'structure', assetId: 'kind:clinic', massKg: 4600, description: 'Village medical clinic.' },
+    { id: 'place_inn', name: 'Inn / Bakery', category: 'placeables', provenance: 'Core', color: '#8C6239', partKind: 'structure', assetId: 'kind:inn', massKg: 5200, description: 'Village inn and bakery.' },
+    { id: 'place_smithy', name: 'Smithy', category: 'placeables', provenance: 'Core', color: '#5A616A', partKind: 'structure', assetId: 'kind:smithy', massKg: 4800, description: 'Blacksmith workshop.' },
+    { id: 'place_mill', name: 'Windmill', category: 'placeables', provenance: 'Core', color: '#A88F68', partKind: 'structure', assetId: 'kind:mill', massKg: 6200, description: 'Grain mill / windmill.' },
+    { id: 'place_lumbermill', name: 'Lumbermill', category: 'placeables', provenance: 'Core', color: '#7C5A38', partKind: 'structure', assetId: 'kind:lumbermill', massKg: 4100, description: 'Sawmill / lumber workshop.' },
+    { id: 'place_barn', name: 'Barn / Stable', category: 'placeables', provenance: 'Core', color: '#8A5240', partKind: 'structure', assetId: 'kind:barn', massKg: 4400, description: 'Livestock barn and stable.' },
+    { id: 'place_shrine', name: 'Shrine', category: 'placeables', provenance: 'Core', color: '#9ECAFF', partKind: 'structure', assetId: 'kind:shrine', massKg: 1800, description: 'Stone village shrine.' },
+    { id: 'place_market', name: 'Market Hall', category: 'placeables', provenance: 'Core', color: '#B57B4C', partKind: 'structure', assetId: 'kind:market', massKg: 1900, description: 'Local trade market.' },
+    { id: 'place_stall', name: 'Market Stall', category: 'placeables', provenance: 'Core', color: '#C29864', partKind: 'prop', assetId: 'kind:market_stall', massKg: 350, description: 'Outdoor vendor stall.' },
+    { id: 'place_farm', name: 'Farm Plot', category: 'placeables', provenance: 'Core', color: '#6E7F46', partKind: 'structure', assetId: 'kind:farm_plot', massKg: 1000, description: 'Cultivated crop field plot.' },
+    { id: 'place_dock', name: 'River Dock', category: 'placeables', provenance: 'Core', color: '#6E5A42', partKind: 'structure', assetId: 'kind:dock', massKg: 2100, description: 'Wooden river fishing dock.' },
+    { id: 'place_watchtower', name: 'Watchtower', category: 'placeables', provenance: 'Core', color: '#6E747E', partKind: 'structure', assetId: 'kind:watchtower', massKg: 5800, description: 'Stone village watchtower.' },
+    { id: 'place_well', name: 'Well', category: 'placeables', provenance: 'Core', color: '#6E747E', partKind: 'structure', assetId: 'kind:well', massKg: 1200, description: 'Village water well.' },
     { id: 'place_barrel', name: 'Oak Barrel', category: 'placeables', provenance: 'Core', color: '#8C6239', partKind: 'prop', assetId: 'kind:barrel', massKg: 48, description: 'Wooden barrel prop.' },
     { id: 'place_crate', name: 'Wooden Crate', category: 'placeables', provenance: 'Core', color: '#A17A50', partKind: 'prop', assetId: 'kind:crate', massKg: 35, description: 'Flammable wooden crate.' },
+    { id: 'place_cart', name: 'Wooden Cart', category: 'placeables', provenance: 'Core', color: '#8A6743', partKind: 'prop', assetId: 'kind:cart', massKg: 180, description: 'Village cargo cart.' },
     { id: 'place_box', name: 'Box Block', category: 'placeables', provenance: 'Core', color: '#8D99A6', partKind: 'primitive', assetId: 'kind:box', massKg: 20, description: '1m primitive physics box.' },
     { id: 'place_sphere', name: 'Sphere', category: 'placeables', provenance: 'Core', color: '#7FB2E5', partKind: 'primitive', assetId: 'kind:sphere', massKg: 20, description: '1m primitive physics sphere.' },
-    { id: 'place_rock', name: 'Basalt Boulder', category: 'placeables', provenance: 'Core', color: '#6E747E', partKind: 'rock', assetId: 'kind:rock', massKg: 820, description: 'Static coastal stone boulder.' },
+    { id: 'place_rock', name: 'Boulder', category: 'placeables', provenance: 'Core', color: '#6E747E', partKind: 'rock', assetId: 'kind:rock', massKg: 820, description: 'Static stone boulder.' },
     { id: 'place_villager', name: 'Villager', category: 'placeables', provenance: 'Core', color: '#5B84B1', partKind: 'agent', assetId: 'kind:agent', massKg: 74, description: 'Autonomous NPC agent with needs, emotions & jobs.' },
   ];
 

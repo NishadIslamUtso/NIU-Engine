@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { sampleTerrainHeight } from '../../data/initialWorld';
 import { useNiuEngine } from '../../state/useNiuEngine';
 import { SubLabNav } from './SubLabNav';
 import { AssemblyPart } from '../../types/niu';
@@ -29,7 +30,7 @@ const TEMPLATES: Record<string, { name: string; parts: AssemblyPart[] }> = {
 };
 
 export const VoxelWorkshopWorkspace: React.FC = () => {
-  const { materialSpecs, spawnEntity, setActiveWorkspace, notify, runBridgeCommands, bridgeStatus } = useNiuEngine();
+  const { world, materialSpecs, spawnEntity, setActiveWorkspace, notify, runBridgeCommands, bridgeStatus } = useNiuEngine();
   const [templateKey, setTemplateKey] = useState<'lantern' | 'dock_bollard'>('lantern');
   const [entityName, setEntityName] = useState('harbor_lantern_01');
   const [parts, setParts] = useState<AssemblyPart[]>(TEMPLATES.lantern.parts);
@@ -38,6 +39,7 @@ export const VoxelWorkshopWorkspace: React.FC = () => {
   const [spawnZ, setSpawnZ] = useState(0.5);
   const [leftWidth, setLeftWidth] = useState(248);
   const [rightWidth, setRightWidth] = useState(296);
+  const [inspectorHeight, setInspectorHeight] = useState(240);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const groupRef = useRef<THREE.Group | null>(null);
@@ -143,10 +145,10 @@ export const VoxelWorkshopWorkspace: React.FC = () => {
       const name = `${clean(stampName)}_${clean(part.name)}`;
       const wx = spawnX + part.position[0];
       const wz = spawnZ + part.position[2];
-      // Spawn at the final transform: size/y from the part, overlap=1 so
-      // stacked parts (which intersect by design) are accepted by the core.
+      const groundY = sampleTerrainHeight(world.terrain, wx, wz);
+      // Ground stamped parts onto the terrain surface (overlap=1 allows stacked sub-parts).
       const res = await runBridgeCommands([
-        `apply_editor_command spawn_entity kind=${k} name=${name} x=${wx.toFixed(2)} y=${part.position[1].toFixed(2)} z=${wz.toFixed(2)} size=${part.scale.join(',')} overlap=1`,
+        `apply_editor_command spawn_entity kind=${k} name=${name} x=${wx.toFixed(2)} y=${(groundY + part.position[1]).toFixed(2)} z=${wz.toFixed(2)} size=${part.scale.join(',')} overlap=1`,
       ]);
       const out = res[0]?.output ?? '';
       const m = out.match(/(\d+)\s*$/);
@@ -318,7 +320,7 @@ export const VoxelWorkshopWorkspace: React.FC = () => {
                       </span>
                     </button>
                   )}
-                  <span className="text-[10px] opacity-80">{p.shape}</span>
+                  <span className="text-mono-xs opacity-80">{p.shape}</span>
                 </div>
               </div>
             ))}
@@ -482,8 +484,8 @@ export const VoxelWorkshopWorkspace: React.FC = () => {
       />
 
       {/* Right Dock: Procedural Inspector & JSON Recipe */}
-      <aside className="bg-surface-container-low border-l border-outline-variant flex flex-col min-h-0 overflow-y-auto" style={{ width: rightWidth, flexShrink: 0 }}>
-        <div className="p-gutter-sm border-b border-outline-variant bg-surface-container flex items-center justify-between gap-2">
+      <aside className="bg-surface-container-low border-l border-outline-variant flex flex-col min-h-0 overflow-hidden" style={{ width: rightWidth, flexShrink: 0 }}>
+        <div className="p-gutter-sm border-b border-outline-variant bg-surface-container flex items-center justify-between gap-2 shrink-0">
           <input
             value={entityName}
             onChange={(e) => setEntityName(e.target.value)}
@@ -493,11 +495,11 @@ export const VoxelWorkshopWorkspace: React.FC = () => {
         </div>
 
         {activePart && (
-          <>
+          <div className="flex flex-col min-h-0 overflow-y-auto shrink-0" style={{ height: inspectorHeight }}>
             <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface">
               Edit Sub-Part
             </div>
-            <div className="p-gutter-sm flex flex-col gap-gutter-xs border-b border-outline-variant font-mono text-mono-sm">
+            <div className="p-gutter-sm flex flex-col gap-gutter-xs font-mono text-mono-sm">
               <input
                 value={activePart.name}
                 onChange={(e) => updateActivePart({ name: e.target.value })}
@@ -531,7 +533,7 @@ export const VoxelWorkshopWorkspace: React.FC = () => {
               <div className="grid grid-cols-3 gap-1">
                 {(['Pos X', 'Pos Y', 'Pos Z'] as const).map((lbl, idx) => (
                   <label key={lbl} className="flex flex-col gap-0.5 text-on-surface-variant">
-                    <span className="text-[10px]">{lbl}</span>
+                    <span className="font-mono text-mono-xs">{lbl}</span>
                     <input
                       type="number"
                       step={0.1}
@@ -546,14 +548,53 @@ export const VoxelWorkshopWorkspace: React.FC = () => {
                   </label>
                 ))}
               </div>
+              <div className="grid grid-cols-3 gap-1">
+                {(['Rot X', 'Rot Y', 'Rot Z'] as const).map((lbl, idx) => (
+                  <label key={lbl} className="flex flex-col gap-0.5 text-on-surface-variant">
+                    <span className="font-mono text-mono-xs">{lbl}</span>
+                    <input
+                      type="number"
+                      step={5}
+                      value={activePart.rotation[idx]}
+                      onChange={(e) => {
+                        const rot = [...activePart.rotation] as [number, number, number];
+                        rot[idx] = Number(e.target.value);
+                        updateActivePart({ rotation: rot });
+                      }}
+                      className="w-full bg-surface-container-lowest border border-outline-variant rounded-xs px-1 py-0.5 text-on-surface tabular-nums"
+                    />
+                  </label>
+                ))}
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {(['Scale X', 'Scale Y', 'Scale Z'] as const).map((lbl, idx) => (
+                  <label key={lbl} className="flex flex-col gap-0.5 text-on-surface-variant">
+                    <span className="font-mono text-mono-xs">{lbl}</span>
+                    <input
+                      type="number"
+                      step={0.1}
+                      min={0.05}
+                      value={activePart.scale[idx]}
+                      onChange={(e) => {
+                        const scale = [...activePart.scale] as [number, number, number];
+                        scale[idx] = Math.max(0.05, Number(e.target.value));
+                        updateActivePart({ scale });
+                      }}
+                      className="w-full bg-surface-container-lowest border border-outline-variant rounded-xs px-1 py-0.5 text-on-surface tabular-nums"
+                    />
+                  </label>
+                ))}
+              </div>
             </div>
-          </>
+          </div>
         )}
 
-        <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface">
+        <PanelResizeRail orientation="horizontal" value={inspectorHeight} min={100} max={500} onChange={setInspectorHeight} />
+
+        <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface shrink-0">
           AI-Agent Recipe (JSON)
         </div>
-        <pre className="flex-1 p-gutter-sm text-[10.5px] font-mono text-primary overflow-auto bg-surface-container-lowest m-gutter-sm border border-outline-variant rounded-xs">
+        <pre className="flex-1 min-h-0 p-gutter-sm text-mono-xs font-mono text-primary overflow-auto bg-surface-container-lowest m-gutter-sm border border-outline-variant rounded-xs">
           {JSON.stringify({ name: entityName, parts }, null, 2)}
         </pre>
       </aside>

@@ -6,7 +6,7 @@ description: "Dense, dark desktop simulation-game engine workbench with cool sla
 # NIU Engine Studio — Design System (`DESIGN.md`)
 
 ## 1. Visual Theme and Atmosphere
-NIU Engine is a dense, dark desktop simulation-game engine workbench inspired by Godot 4's clarity and CAD tool precision. Root surfaces are deep cool slate (`#0F141A`) stepping cleanly up to elevated dock headers, containers, and popovers without drop shadows or glossy clutter. Warnings deliberately avoid orange/amber and use muted steel (`#A9BED4`) instead, keeping high-contrast color strictly for semantic status (success green, error coral, primary sky blue) and 3D axis gizmos (X red, Y green, Z blue).
+NIU Engine is a dense, dark desktop simulation-game engine workbench inspired by Godot 4's clarity and CAD tool precision. Root surfaces are deep cool slate (`#0F141A`) stepping cleanly up to elevated dock headers, containers, and popovers without drop shadows or glossy clutter. Warnings deliberately avoid orange/amber and use muted steel (`#A9BED4`) instead, keeping high-contrast color strictly for semantic status (success green, error coral, primary sky blue) and 3D axis gizmos (X red, Y green, Z blue). Every dock, sidebar, and inner split pane uses uniform 8px `<||>` `<PanelResizeRail>` resize handles.
 
 ## 2. Color Palette and Roles
 ### Primary Foundation (Cool Slate Neutrals)

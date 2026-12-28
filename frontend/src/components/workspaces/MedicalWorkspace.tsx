@@ -24,6 +24,7 @@ export const MedicalWorkspace: React.FC = () => {
   const [treatmentItemId, setTreatmentItemId] = useState('');
   const [disorderToContract, setDisorderToContract] = useState('');
   const [contractSeverity, setContractSeverity] = useState('1.0');
+  const [conditionsHeight, setConditionsHeight] = useState(260);
   const [leftWidth, setLeftWidth] = useState(260);
   const [midWidth, setMidWidth] = useState(280);
   const [filter, setFilter] = useState('');
@@ -37,7 +38,7 @@ export const MedicalWorkspace: React.FC = () => {
     const body = out.replace(/^ok:\s*known conditions:\s*/, '');
     const rows = body.split(' | ').filter(Boolean).map((line) => {
       const row: Record<string, string> = {};
-      const m = line.match(/^(\S+)\s+\((\S+)\)\s*-\s*(.*)$/);
+      const m = line.match(/^(\S+)\s+\(([^)]+)\)\s*-\s*(.*)$/);
       if (!m) return row;
       row.id = m[1];
       row.disorder = m[2];
@@ -54,7 +55,7 @@ export const MedicalWorkspace: React.FC = () => {
     const body = out.replace(/^ok:\s*disorders:\s*/, '');
     const rows = body.split(' | ').filter(Boolean).map((line) => {
       const row: Record<string, string> = {};
-      const m = line.match(/^(\S+)\s+\((\S+)\)\s+base_sev=([\d.]+)\s+inc=(\d+)\s+inf=(\d+)\s+trans=(\S+)\s+conds=(\d+)\s+treats=(\d+)\s+compl=(\d+)$/);
+      const m = line.match(/^(\S+)\s+\(([^)]+)\)\s+base_sev=([\d.]+)\s+inc=(\d+)\s+inf=(\d+)\s+trans=(\S+)\s+conds=(\d+)\s+treats=(\d+)\s+compl=(\d+)$/);
       if (!m) return row;
       row.id = m[1];
       row.name = m[2];
@@ -77,7 +78,7 @@ export const MedicalWorkspace: React.FC = () => {
     const body = out.replace(/^ok:\s*treatments:\s*/, '');
     const rows = body.split(' | ').filter(Boolean).map((line) => {
       const row: Record<string, string> = {};
-      const m = line.match(/^(\S+)\s+\((\S+)\)\s+type=(\S+)\s+eff=([\d.]+)$/);
+      const m = line.match(/^(\S+)\s+\(([^)]+)\)\s+type=(\S+)\s+eff=([\d.]+)$/);
       if (!m) return row;
       row.id = m[1];
       row.name = m[2];
@@ -97,7 +98,7 @@ export const MedicalWorkspace: React.FC = () => {
     const body = out.replace(/^ok:\s*conditions on \d+:\s*/, '');
     const rows = body.split(' | ').filter(Boolean).map((line) => {
       const row: Record<string, string> = {};
-      const m = line.match(/^(\S+)\s+\(disorder=(\S+)\)\s+severity=([\d.]+)\s+dur=(\d+)\s+mods=(.*)$/);
+      const m = line.match(/^(.+?)\s+\(disorder=([^)]+)\)\s+severity=([\d.]+)\s+dur=(\d+)\s+mods=(.*)$/);
       if (!m) return row;
       row.name = m[1];
       row.disorder = m[2];
@@ -245,7 +246,7 @@ export const MedicalWorkspace: React.FC = () => {
                         : 'hover:bg-surface-container-high'
                     }`}
                   >
-                    <div className="font-label-md text-on-surface">{c.name}</div>
+                    <div className="font-label text-label-md text-on-surface">{c.name}</div>
                     <div className="font-mono text-mono-xs text-on-surface-variant">
                       {c.id} <span className="text-primary">←</span> {c.disorder}
                     </div>
@@ -265,7 +266,7 @@ export const MedicalWorkspace: React.FC = () => {
                         : 'hover:bg-surface-container-high'
                     }`}
                   >
-                    <div className="font-label-md text-on-surface">{d.name} <span className="text-on-surface-variant">({d.id})</span></div>
+                    <div className="font-label text-label-md text-on-surface">{d.name} <span className="text-on-surface-variant">({d.id})</span></div>
                     <div className="font-mono text-mono-xs text-on-surface-variant">
                       sev={d.base_severity} inc={d.incubation} inf={d.infectious} trans={d.transmission}
                     </div>
@@ -288,7 +289,7 @@ export const MedicalWorkspace: React.FC = () => {
                         : 'hover:bg-surface-container-high'
                     }`}
                   >
-                    <div className="font-label-md text-on-surface">{t.name} <span className="text-on-surface-variant">({t.id})</span></div>
+                    <div className="font-label text-label-md text-on-surface">{t.name} <span className="text-on-surface-variant">({t.id})</span></div>
                     <div className="font-mono text-mono-xs text-on-surface-variant">
                       type: {t.type} · eff: {t.effectiveness}
                     </div>
@@ -301,7 +302,7 @@ export const MedicalWorkspace: React.FC = () => {
 
         <PanelResizeRail 
           min={180} 
-          max={400} 
+          max={420} 
           value={leftWidth} 
           onChange={setLeftWidth} 
           vertical 
@@ -314,8 +315,8 @@ export const MedicalWorkspace: React.FC = () => {
               Agent Conditions
             </span>
             <button
-              onClick={() => handleTabChange('agent')}
-              className={`px-gutter-xs py-gutter-xxs rounded text-label-sm font-mono text-mono-xs ${
+              onClick={() => handleTabChange(activeTab === 'agent' ? 'conditions' : 'agent')}
+              className={`px-gutter-xs py-gutter-xxs rounded-xs font-label text-label-sm ${
                 activeTab === 'agent'
                   ? 'bg-primary text-on-primary'
                   : 'bg-surface-container-high text-on-surface hover:bg-surface-container-highest'
@@ -327,39 +328,39 @@ export const MedicalWorkspace: React.FC = () => {
 
           {/* Agent Selector */}
           <div className="p-gutter-sm border-b border-outline-variant">
-            <label className="block text-label-sm text-on-surface-variant mb-gutter-xxs">
+            <label className="block font-label text-label-sm text-on-surface-variant mb-gutter-xxs">
               Select Agent
             </label>
             <select
               value={selectedAgentId ?? ''}
               onChange={(e) => setSelectedAgentId(e.target.value || null)}
-              className="w-full bg-surface-container-highest border border-outline-variant rounded px-gutter-sm py-gutter-xs text-on-surface"
+              className="w-full bg-surface-container-highest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-xs text-on-surface"
             >
               <option value="">-- Select Agent --</option>
               {agents.map((a) => (
                 <option key={a.id} value={String(a.id)}>
-                  Agent {a.id} · {a.name || 'unnamed'} · hp={Math.round((a.organism_health ?? a.mass ?? 100))}
+                  Agent {a.id} · {a.name || 'unnamed'} · hp={Math.round(a.health ?? a.organism_health ?? 100)}
                 </option>
               ))}
             </select>
           </div>
 
           {/* Agent Conditions List */}
-          <div className="flex-1 overflow-y-auto p-gutter-xs">
+          <div className="flex-1 min-h-0 overflow-y-auto p-gutter-xs" style={selectedAgentId ? { height: conditionsHeight, flex: 'none' } : undefined}>
             {selectedAgentId ? (
               <>
                 <div className="flex items-center justify-between mb-gutter-xs">
-                  <span className="font-label-md text-on-surface">Active Conditions</span>
+                  <span className="font-label text-label-md text-on-surface">Active Conditions</span>
                   <button
                     onClick={tickConditions}
                     disabled={!selectedAgentId}
-                    className="px-gutter-sm py-gutter-xs bg-surface-container-highest border border-outline-variant rounded text-label-sm text-on-surface hover:bg-surface-container-high disabled:opacity-50"
+                    className="px-gutter-sm py-gutter-xs bg-surface-container-highest border border-outline-variant rounded-xs font-label text-label-sm text-on-surface hover:bg-surface-container-high disabled:opacity-50"
                   >
                     Tick Conditions
                   </button>
                 </div>
                 {filteredAgentConditions.length === 0 ? (
-                  <div className="text-center text-on-surface-variant py-gutter-lg">
+                  <div className="text-center font-body text-body-sm text-on-surface-variant py-gutter-lg">
                     No conditions
                   </div>
                 ) : (
@@ -367,13 +368,13 @@ export const MedicalWorkspace: React.FC = () => {
                     {filteredAgentConditions.map((c, idx) => (
                       <div
                         key={`${c.name}-${idx}`}
-                        className={`p-gutter-xs rounded cursor-pointer transition-colors ${
+                        className={`p-gutter-xs rounded-xs cursor-pointer transition-colors ${
                           selectedCondition === c.name 
                             ? 'bg-primary-container text-on-primary-container' 
                             : 'hover:bg-surface-container-high'
                         }`}
                       >
-                        <div className="font-label-md text-on-surface">{c.name}</div>
+                        <div className="font-label text-label-md text-on-surface">{c.name}</div>
                         <div className="font-mono text-mono-xs text-on-surface-variant">
                           disorder: {c.disorder} · sev: {c.severity} · dur: {c.duration}
                         </div>
@@ -386,25 +387,35 @@ export const MedicalWorkspace: React.FC = () => {
                 )}
               </>
             ) : (
-              <div className="text-center text-on-surface-variant py-gutter-lg">
+              <div className="text-center font-body text-body-sm text-on-surface-variant py-gutter-lg">
                 Select an agent to view conditions
               </div>
             )}
           </div>
 
+          {selectedAgentId && (
+            <PanelResizeRail
+              orientation="horizontal"
+              size={conditionsHeight}
+              minSize={110}
+              maxSize={560}
+              onResize={setConditionsHeight}
+            />
+          )}
+
           {/* Action Panel: Apply Treatment / Contract Disorder */}
           {selectedAgentId && (
-            <div className="p-gutter-sm border-t border-outline-variant bg-surface-container-lowest space-y-gutter-sm">
-              <div className="font-label-md text-on-surface">Actions</div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-gutter-sm border-t border-outline-variant bg-surface-container-lowest space-y-gutter-sm">
+              <div className="font-label text-label-md text-on-surface">Actions</div>
               
               {/* Apply Treatment */}
-              <div className="bg-surface-container rounded p-gutter-sm space-y-gutter-xs">
-                <div className="font-label-sm text-on-surface">Apply Treatment</div>
+              <div className="bg-surface-container rounded-xs p-gutter-sm space-y-gutter-xs">
+                <div className="font-label text-label-sm text-on-surface">Apply Treatment</div>
                 <div className="flex gap-gutter-xs">
                   <select
                     value={treatmentItemId}
                     onChange={(e) => setTreatmentItemId(e.target.value)}
-                    className="flex-1 bg-surface-container-highest border border-outline-variant rounded px-gutter-sm py-gutter-xs text-on-surface"
+                    className="flex-1 bg-surface-container-highest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-xs text-on-surface"
                   >
                     <option value="">-- Select Treatment --</option>
                     {treatments.map(t => (
@@ -414,7 +425,7 @@ export const MedicalWorkspace: React.FC = () => {
                   <button
                     onClick={applyTreatment}
                     disabled={!treatmentItemId}
-                    className="px-gutter-sm py-gutter-xs bg-primary text-on-primary rounded text-label-sm font-mono disabled:opacity-50"
+                    className="px-gutter-sm py-gutter-xs bg-primary text-on-primary rounded-xs font-label text-label-sm disabled:opacity-50"
                   >
                     Apply
                   </button>
@@ -422,13 +433,13 @@ export const MedicalWorkspace: React.FC = () => {
               </div>
 
               {/* Contract Disorder */}
-              <div className="bg-surface-container rounded p-gutter-sm space-y-gutter-xs">
-                <div className="font-label-sm text-on-surface">Contract Disorder</div>
+              <div className="bg-surface-container rounded-xs p-gutter-sm space-y-gutter-xs">
+                <div className="font-label text-label-sm text-on-surface">Contract Disorder</div>
                 <div className="space-y-gutter-xs">
                   <select
                     value={disorderToContract}
                     onChange={(e) => setDisorderToContract(e.target.value)}
-                    className="w-full bg-surface-container-highest border border-outline-variant rounded px-gutter-sm py-gutter-xs text-on-surface"
+                    className="w-full bg-surface-container-highest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-xs text-on-surface"
                   >
                     <option value="">-- Select Disorder --</option>
                     {disorders.map(d => (
@@ -443,13 +454,13 @@ export const MedicalWorkspace: React.FC = () => {
                       max="1"
                       value={contractSeverity}
                       onChange={(e) => setContractSeverity(e.target.value)}
-                      className="flex-1 bg-surface-container-highest border border-outline-variant rounded px-gutter-sm py-gutter-xs text-on-surface"
+                      className="flex-1 bg-surface-container-highest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-xs text-on-surface"
                       placeholder="Severity (0-1)"
                     />
                     <button
                       onClick={contractDisorder}
                       disabled={!disorderToContract}
-                      className="px-gutter-sm py-gutter-xs bg-warning text-on-warning rounded text-label-sm font-mono disabled:opacity-50"
+                      className="px-gutter-sm py-gutter-xs bg-tertiary-container text-on-tertiary-container rounded-xs font-label text-label-sm disabled:opacity-50"
                     >
                       Contract
                     </button>
@@ -477,9 +488,31 @@ export const MedicalWorkspace: React.FC = () => {
           </div>
           
           <div className="flex-1 overflow-y-auto p-gutter-md space-y-gutter-md">
+            {/* Agent Overview when Agent View is active */}
+            {activeTab === 'agent' && selectedAgentId && (() => {
+              const ag = agents.find((a) => String(a.id) === String(selectedAgentId));
+              if (!ag) return null;
+              return (
+                <div className="bg-surface-container rounded-xs p-gutter-md border border-outline-variant">
+                  <div className="font-title text-title-md text-on-surface mb-gutter-sm">
+                    {ag.name || `Agent #${ag.id}`}
+                  </div>
+                  <div className="grid grid-cols-2 gap-gutter-xs font-mono text-mono-sm text-on-surface-variant">
+                    <div><strong>ID:</strong> {ag.id}</div>
+                    <div><strong>Health:</strong> {Math.round(ag.health ?? 100)} HP</div>
+                    <div><strong>Age:</strong> {ag.age ?? 0} ticks</div>
+                    <div><strong>Job:</strong> {ag.job || 'none'}</div>
+                    <div className="col-span-2">
+                      <strong>Disabilities:</strong> {ag.disabilities && ag.disabilities.length > 0 ? ag.disabilities.join(', ') : 'none'}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Selected Item Detail */}
             {(selectedCondition || selectedDisorder || selectedTreatment) && (
-              <div className="bg-surface-container rounded-lg p-gutter-md border border-outline-variant">
+              <div className="bg-surface-container rounded-xs p-gutter-md border border-outline-variant">
                 <div className="font-title text-title-md text-on-surface mb-gutter-sm">
                   {selectedCondition && conditions.find(c => c.id === selectedCondition)?.name}
                   {selectedDisorder && disorders.find(d => d.id === selectedDisorder)?.name}
@@ -538,7 +571,7 @@ export const MedicalWorkspace: React.FC = () => {
             )}
 
             {/* History Log */}
-            <div className="bg-surface-container rounded-lg p-gutter-md border border-outline-variant">
+            <div className="bg-surface-container rounded-xs p-gutter-md border border-outline-variant">
               <div className="flex items-center justify-between mb-gutter-sm">
                 <span className="font-title text-title-md text-on-surface">History</span>
                 <button

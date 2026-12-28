@@ -65,8 +65,8 @@ class EngineHost {
     if (NET_CLIENT) coreArgs.push(`--net-connect=${NET_CLIENT}`);
     else if (NET_HOST) coreArgs.push(`--net-host=${NET_HOST}`);
     if (!NET_CLIENT && !process.env.NIU_AUTOLOAD_SCENE && process.env.NIU_EMPTY_WORLD !== '1') {
-      const villageScenario = this.resolveScenarioPath('village');
-      if (villageScenario) coreArgs.push(`--scenario=${villageScenario}`);
+      const grandScenario = this.resolveScenarioPath('grand_village_150km2') ?? this.resolveScenarioPath('village');
+      if (grandScenario) coreArgs.push(`--scenario=${grandScenario}`);
     }
     this.proc = spawn(exe, coreArgs, { stdio: ['pipe', 'pipe', 'pipe'], cwd: path.dirname(exe) });
     console.log(`[niu] core: ${exe}`);
@@ -117,6 +117,7 @@ class EngineHost {
 
   private resolveScenarioPath(name: string): string | null {
     const map: Record<string, string> = {
+      grand_village_150km2: 'grand_village_150km2.json',
       village: 'village.json',
       big_village: 'big_village.json',
       minimal: 'minimal.json',

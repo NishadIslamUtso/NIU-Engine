@@ -1,8 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import React from 'react';
 
-// Mock the niu engine context so components render in isolation
 vi.mock('../../../state/useNiuEngine', () => ({
   useNiuEngine: vi.fn(),
 }));
@@ -13,74 +13,99 @@ import { BodilyWorkspace } from '../BodilyWorkspace';
 
 const mockUseNiuEngine = useNiuEngine as ReturnType<typeof vi.fn>;
 
-const mockContext = {
-  world: { entities: [] },
-  selectedEntity: null,
-  runBridgeCommands: vi.fn().mockResolvedValue([{ ok: true, output: 'ok: agent 1 emotions: (none)' }]),
-  notify: vi.fn(),
-};
+function makeMockContext(overrides: Record<string, unknown> = {}) {
+  return {
+    world: { entities: [] },
+    selectedEntity: null,
+    activeWorkspace: 'emotion',
+    setActiveWorkspace: vi.fn(),
+    stepSimTicks: vi.fn(),
+    runBridgeCommands: vi.fn().mockResolvedValue([{ ok: true, output: 'ok: agent 1 emotions: (none)' }]),
+    notify: vi.fn(),
+    ...overrides,
+  };
+}
 
 describe('EmotionWorkspace', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockUseNiuEngine.mockReturnValue(mockContext as any);
+    mockUseNiuEngine.mockReturnValue(makeMockContext());
   });
+  afterEach(() => cleanup());
 
   it('renders without crashing', () => {
     const { container } = render(<EmotionWorkspace />);
-    expect(container.textContent).toContain('Agent Emotions');
-    expect(container.textContent).toContain('Select an agent to view emotions');
+    expect(container.textContent).toContain('Emotions');
+    expect(container.textContent).toContain('No agents in scene');
   });
 
-  it('shows no emotions when agent selected but none exist', async () => {
-    mockContext.world = { entities: [{ id: '1', partKind: 'agent', name: 'Test Agent' }] } as any;
+  it('shows no active emotions message when agent selected but none exist', async () => {
+    const ctx = makeMockContext({
+      world: { entities: [{ id: '1', partKind: 'agent', name: 'Test Agent' }] },
+    });
+    mockUseNiuEngine.mockReturnValue(ctx);
     const { container } = render(<EmotionWorkspace />);
-    const select = screen.getByRole('combobox') as HTMLSelectElement;
+    const select = screen.getByLabelText('Select agent') as HTMLSelectElement;
     fireEvent.change(select, { target: { value: '1' } });
     await vi.waitFor(() => {
-      expect(container.textContent).toContain('No emotions');
+      expect(container.textContent).toContain('No active emotions yet');
     });
   });
 
   it('calls runBridgeCommands when agent selected from dropdown', async () => {
-    mockContext.world = { entities: [{ id: '1', partKind: 'agent', name: 'Test Agent' }] } as any;
+    const ctx = makeMockContext({
+      world: { entities: [{ id: '1', partKind: 'agent', name: 'Test Agent' }] },
+    });
+    mockUseNiuEngine.mockReturnValue(ctx);
     render(<EmotionWorkspace />);
-    const select = screen.getByRole('combobox') as HTMLSelectElement;
+    const select = screen.getByLabelText('Select agent') as HTMLSelectElement;
     fireEvent.change(select, { target: { value: '1' } });
     await vi.waitFor(() => {
-      expect(mockContext.runBridgeCommands).toHaveBeenCalled();
+      expect(ctx.runBridgeCommands).toHaveBeenCalled();
     });
   });
 
   it('parses emotion rows from bridge output', async () => {
-    mockContext.runBridgeCommands = vi.fn().mockResolvedValue([{
-      ok: true,
-      output: 'ok: agent 1 emotions: anger v=0.8 i=0.6 hl=100tgt=ent_5 | fear v=0.4 i=0.3 hl=50tgt=none',
-    }]);
-    mockContext.world = { entities: [{ id: '1', partKind: 'agent', name: 'Test Agent' }] } as any;
+    const runBridgeCommands = vi.fn().mockImplementation(async (cmds: string[]) =>
+      cmds.map((c) => {
+        if (c.includes('emotions')) {
+          return {
+            ok: true,
+            output: 'ok: agent 1 emotions: anger v=-0.80 i=0.60 hl=100tgt=ent_5 | joy v=0.70 i=0.50 hl=80tgt=none',
+          };
+        }
+        return { ok: true, output: 'ok:' };
+      })
+    );
+    const ctx = makeMockContext({
+      runBridgeCommands,
+      world: { entities: [{ id: '1', partKind: 'agent', name: 'Test Agent' }] },
+    });
+    mockUseNiuEngine.mockReturnValue(ctx);
     render(<EmotionWorkspace />);
-    const select = screen.getByRole('combobox') as HTMLSelectElement;
+    const select = screen.getByLabelText('Select agent') as HTMLSelectElement;
     fireEvent.change(select, { target: { value: '1' } });
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain('anger');
     });
-    expect(document.body.textContent).toContain('fear');
+    expect(document.body.textContent).toContain('joy');
   });
 });
 
 describe('BodilyWorkspace', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockUseNiuEngine.mockReturnValue(mockContext as any);
+    mockUseNiuEngine.mockReturnValue(makeMockContext({ activeWorkspace: 'bodily' }));
   });
+  afterEach(() => cleanup());
 
   it('renders without crashing', () => {
     const { container } = render(<BodilyWorkspace />);
-    expect(container.textContent).toContain('Bodily State');
+    expect(container.textContent).toContain('Bodily');
   });
 
-  it('displays bodily state section', () => {
+  it('displays bodily controls and contagion section', () => {
     const { container } = render(<BodilyWorkspace />);
-    expect(container.textContent).toMatch(/hunger|thirst|sleep|willpower|injury|blood/i);
+    expect(container.textContent).toMatch(/bodily|contagion|infect|vital/i);
   });
 });

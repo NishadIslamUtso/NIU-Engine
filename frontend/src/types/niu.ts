@@ -119,6 +119,10 @@ export interface EntityNode {
   orgEnvTempC?: number;
   orgEnvPollution?: number;
   orgEnvPh?: number;
+  health?: number;
+  age?: number;
+  job?: string;
+  disabilities?: string[];
   isPlaceholder?: boolean;
   replacementHistory?: string[];
   assemblyParts?: AssemblyPart[];
@@ -129,6 +133,7 @@ export interface TerrainState {
   depth: number;
   originX: number;
   originZ: number;
+  cellSizeM?: number;
   hasTerrain: boolean;
   hasWater: boolean;
   waterLevel: number;
@@ -274,6 +279,13 @@ export interface AgentProposal {
   createdAt: string;
   status: 'pending' | 'applied' | 'rejected';
   ops: AgentDiffOp[];
+}
+
+export interface WorldTimeState {
+  day: number;
+  hourOfDay: number;
+  ticksPerDay: number;
+  dayLengthIrlSec: number;
 }
 
 export interface EngineSettings {
@@ -463,7 +475,17 @@ export interface RigTrack {
   keys: Array<{ t: number; v: number }>;
 }
 
+export type SkeletonType =
+  | 'humanoid'
+  | 'quadruped'
+  | 'serpent'
+  | 'bird'
+  | 'insect'
+  | 'fish'
+  | 'plant';
+
 export interface RigState {
+  skeletonType?: SkeletonType;
   selectedBone: string;
   activeClip: string;
   time: number;
@@ -478,6 +500,8 @@ export interface RigState {
   onionSkin: boolean;
   impulseForce: number;
   keyframes: number[];
+  /** Per-bone user-authored Euler degree keyframes (interpolated over procedural pose). */
+  boneKeyframes?: Record<string, Array<{ t: number; rot: [number, number, number] }>>;
   impulseKick: number;
   bones: RigBone[];
   clips: RigClip[];

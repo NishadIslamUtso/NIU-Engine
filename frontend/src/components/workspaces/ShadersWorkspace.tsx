@@ -90,6 +90,9 @@ export const ShadersWorkspace: React.FC = () => {
   const [nodeSearch, setNodeSearch] = useState('');
   const [leftWidth, setLeftWidth] = useState(244);
   const [rightWidth, setRightWidth] = useState(300);
+  const [nodesHeight, setNodesHeight] = useState(280);
+  const [bottomHeight, setBottomHeight] = useState(176);
+  const [previewWidth, setPreviewWidth] = useState(224);
   const dragOffset = useRef({ dx: 0, dy: 0 });
 
   const addRerouteNode = () => {
@@ -565,13 +568,13 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
     <div className="flex h-full w-full min-h-0 bg-surface-dim select-none">
       {/* Left Dock: Shader Nodes + Material Presets */}
       <aside className="bg-surface-container-low border-r border-outline-variant flex flex-col min-h-0 overflow-hidden" style={{ width: leftWidth, flexShrink: 0 }}>
-        <section className="flex flex-col border-b border-outline-variant min-h-0" style={{ flex: 1.15 }}>
+        <section className="flex flex-col min-h-0" style={{ height: nodesHeight, flexShrink: 0 }}>
           <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between">
             <span className="font-title text-title-sm text-on-surface">Shader Nodes</span>
             <span className="font-mono text-mono-sm text-primary">WGSL / PBR</span>
           </div>
           <div className="flex-1 overflow-y-auto p-gutter-xs flex flex-col gap-gutter-xs font-mono text-mono-sm">
-            <div className="text-[10px] text-on-surface-variant uppercase tracking-wider px-1">
+            <div className="text-mono-xs text-on-surface-variant uppercase tracking-wider px-1">
               Inputs &amp; Maps
             </div>
             <button
@@ -616,7 +619,7 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
             >
               + PBR_HeightMap
             </button>
-            <div className="text-[10px] text-on-surface-variant uppercase tracking-wider px-1 pt-1">
+            <div className="text-mono-xs text-on-surface-variant uppercase tracking-wider px-1 pt-1">
               Vertex Displacement
             </div>
             <button
@@ -640,7 +643,7 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
             >
               + ProceduralDeformation
             </button>
-            <div className="text-[10px] text-on-surface-variant uppercase tracking-wider px-1 pt-1">
+            <div className="text-mono-xs text-on-surface-variant uppercase tracking-wider px-1 pt-1">
               Weathering &amp; Optics
             </div>
             <button
@@ -667,7 +670,9 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
           </div>
         </section>
 
-        <section className="flex flex-col min-h-0" style={{ flex: 0.85 }}>
+        <PanelResizeRail orientation="horizontal" value={nodesHeight} min={100} max={560} onChange={setNodesHeight} />
+
+        <section className="flex flex-col min-h-0 flex-1">
           <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between">
             <span className="font-title text-title-sm text-on-surface">Material Presets</span>
             <span className="font-mono text-mono-sm text-on-surface-variant">.niushader</span>
@@ -769,14 +774,14 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
             <select
               value={shaderGraph.qualityTier || 'standard'}
               onChange={(e) => setShaderGraph((s) => ({ ...s, qualityTier: e.target.value }))}
-              className="whitespace-nowrap px-gutter-xs py-0.5 rounded-xs bg-surface-container border border-outline-variant text-on-surface text-[11px]"
+              className="whitespace-nowrap px-gutter-xs py-0.5 rounded-xs bg-surface-container border border-outline-variant text-on-surface text-mono-sm"
             >
               <option value="ultra_low">Ultra Low</option>
               <option value="low">Low</option>
               <option value="standard">Standard</option>
               <option value="high">High</option>
             </select>
-            <span className="text-[10px] text-on-surface-variant">Tier</span>
+            <span className="text-mono-xs text-on-surface-variant">Tier</span>
           </div>
           <span className={`whitespace-nowrap shrink-0 ${compileResult?.ok === false ? 'text-error' : 'text-success'}`}>
             {compileResult
@@ -789,13 +794,13 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
 
         {compileResult ? (
           <div className="max-h-44 shrink-0 overflow-auto border-b border-outline-variant bg-surface-container-lowest px-gutter-sm py-gutter-xs">
-            <div className={`font-mono text-[10px] uppercase tracking-wider ${compileResult.ok ? 'text-success' : 'text-error'}`}>
+            <div className={`font-mono text-mono-xs uppercase tracking-wider ${compileResult.ok ? 'text-success' : 'text-error'}`}>
               {compileResult.ok ? 'WGSL output' : 'WGSL compile errors'}
             </div>
             {compileResult.errors.length > 0 ? (
-              <div className="font-mono text-[11px] text-error">{compileResult.errors.join(' · ')}</div>
+              <div className="font-mono text-mono-sm text-error">{compileResult.errors.join(' · ')}</div>
             ) : null}
-            <pre className="whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-on-surface">{compileResult.text}</pre>
+            <pre className="whitespace-pre-wrap font-mono text-mono-sm leading-relaxed text-on-surface">{compileResult.text}</pre>
           </div>
         ) : null}
 
@@ -939,7 +944,7 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
               >
                 {n.title}
               </div>
-              <div className="border-t border-outline-variant bg-surface-container-low px-2.5 py-1 font-mono text-[10.5px] text-on-surface-variant">
+              <div className="border-t border-outline-variant bg-surface-container-low px-2.5 py-1 font-mono text-mono-xs text-on-surface-variant">
                 {n.subtitle}
               </div>
             </div>
@@ -956,22 +961,25 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
           </div>
         </div>
 
-        <section className="h-44 bg-surface-container-low border-t border-outline-variant flex shrink-0 font-mono text-mono-sm">
-          <div className="w-56 border-r border-outline-variant flex flex-col">
+        <PanelResizeRail orientation="horizontal" invert value={bottomHeight} min={90} max={420} onChange={setBottomHeight} />
+
+        <section className="bg-surface-container-low flex shrink-0 font-mono text-mono-sm" style={{ height: bottomHeight }}>
+          <div className="flex flex-col shrink-0" style={{ width: previewWidth }}>
             <div className="px-gutter-sm py-gutter-xs bg-surface-container border-b border-outline-variant flex items-center justify-between">
               <span className="font-title text-title-sm text-on-surface">3D Material Preview</span>
-              <span className="text-[10px] text-primary">WebGL2</span>
+              <span className="font-mono text-mono-xs text-primary">WebGL2</span>
             </div>
             <div ref={sphereMountRef} className="flex-1 min-h-0 relative bg-surface-container-lowest" />
           </div>
+          <PanelResizeRail orientation="vertical" value={previewWidth} min={120} max={520} onChange={setPreviewWidth} />
           <div className="flex-1 flex flex-col min-w-0">
             <div className="px-gutter-sm py-gutter-xs bg-surface-container border-b border-outline-variant flex items-center justify-between">
               <span className="font-title text-title-sm text-on-surface">
                 Generated WGSL / Agent Schema
               </span>
-              <span className="text-[10px] text-success">Zero-Boilerplate Auto-Gen</span>
+              <span className="text-mono-xs text-success">Zero-Boilerplate Auto-Gen</span>
             </div>
-            <pre className="flex-1 p-gutter-sm overflow-auto text-[11px] text-on-surface-variant bg-surface-container-lowest leading-relaxed">
+            <pre className="flex-1 p-gutter-sm overflow-auto text-mono-sm text-on-surface-variant bg-surface-container-lowest leading-relaxed">
               {wgslSource}
             </pre>
           </div>

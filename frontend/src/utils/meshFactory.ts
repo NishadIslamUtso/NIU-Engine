@@ -1,7 +1,130 @@
 ﻿import * as THREE from 'three';
 import { MaterialSpec } from '../data/initialWorld';
 import { AssemblyPart, EntityNode } from '../types/niu';
-import { getCachedMeshGroup } from './assetGeometryCache';
+import { getBundledGlbClone, getCachedMeshGroup } from './assetGeometryCache';
+
+const HUMAN_MODELS = [
+  'human_farmer.glb',
+  'human_worker.glb',
+  'human_casual.glb',
+  'human_adventurer.glb',
+  'human_woman_medieval.glb',
+  'human_woman_worker.glb',
+  'human_woman_casual.glb',
+  'human_woman_formal.glb',
+];
+
+const HOUSE_MODELS = ['house_1.glb', 'house_2.glb', 'house_3.glb', 'house_4.glb'];
+const TREE_MODELS = ['tree_oak.glb', 'tree_oak_2.glb', 'tree_pine.glb', 'tree_birch.glb', 'tree_willow.glb', 'tree_palm.glb'];
+
+function stableHash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function resolveBundledGlbSpec(entity: EntityNode): { file: string; heightM: number } | null {
+  // 1. Authoritative model_path from Rust core scenario/spawn
+  const sp = (entity.sourcePath || '').trim().replace(/\\/g, '/');
+  if (sp.endsWith('.glb') && (sp.includes('assets/3d/') || !sp.includes('/'))) {
+    const file = sp.split('/').pop() || sp;
+    return { file, heightM: HEIGHT_BY_FILE[file] ?? 2.0 };
+  }
+
+  // 2. Fallback heuristic mapping by name/kind
+  const lower = `${entity.name || ''} ${entity.assetId || ''}`.toLowerCase();
+  const h = stableHash(entity.id || entity.name || '0');
+
+  if (entity.partKind === 'agent' || lower.includes('villager')) {
+    const job = (entity.job || '').toLowerCase();
+    let file: string;
+    if (job === 'farmer' || job === 'herder') file = h % 3 === 0 ? 'human_woman_worker.glb' : 'human_farmer.glb';
+    else if (job === 'builder' || job === 'lumberjack') file = h % 4 === 0 ? 'human_woman_worker.glb' : 'human_worker.glb';
+    else if (job === 'trader') file = h % 2 === 0 ? 'human_woman_formal.glb' : 'human_casual.glb';
+    else if (job === 'herbalist' || job === 'cook') file = h % 2 === 0 ? 'human_woman_medieval.glb' : 'human_woman_casual.glb';
+    else if (job === 'fisher') file = 'human_adventurer.glb';
+    else file = HUMAN_MODELS[h % HUMAN_MODELS.length];
+    return { file, heightM: HEIGHT_BY_FILE[file] ?? 1.75 };
+  }
+  // Tiny/microscopic species keep fast procedural silhouettes
+  if (/\b(bacteria|plankton|ant|butterfly|beetle|algae|lichen|moss)\b/.test(lower)) return null;
+
+  if (lower.includes('school')) return { file: 'school.glb', heightM: 12 };
+  if (lower.includes('clinic')) return { file: 'clinic.glb', heightM: 7.6 };
+  if (lower.includes('hall')) return { file: 'hall.glb', heightM: 9.5 };
+  if (lower.includes('inn') || lower.includes('bakery')) return { file: 'inn.glb', heightM: 9.2 };
+  if (lower.includes('smith')) return { file: 'smithy.glb', heightM: 7.0 };
+  if (lower.includes('windmill') || lower.includes('mill')) {
+    if (lower.includes('lumber') || lower.includes('saw')) return { file: 'lumbermill.glb', heightM: 7.5 };
+    return { file: 'mill.glb', heightM: 12.5 };
+  }
+  if (lower.includes('barn') || lower.includes('stable')) return { file: 'barn.glb', heightM: 6.8 };
+  if (lower.includes('shrine') || lower.includes('temple')) return { file: 'shrine.glb', heightM: 6.2 };
+  if (lower.includes('stall')) return { file: h % 2 === 0 ? 'market_stall_1.glb' : 'market_stall_2.glb', heightM: 3.4 };
+  if (lower.includes('market')) return { file: 'market.glb', heightM: 6.8 };
+  if (lower.includes('farm') || lower.includes('crop')) return { file: 'farm_plot.glb', heightM: 4.5 };
+  if (lower.includes('dock')) return { file: 'dock.glb', heightM: 5.2 };
+  if (lower.includes('watchtower') || lower.includes('tower')) return { file: 'watchtower.glb', heightM: 9.8 };
+  if (lower.includes('well')) return { file: 'well.glb', heightM: 3.2 };
+  if (lower.includes('hut')) return { file: 'hut.glb', heightM: 5.0 };
+  if (lower.includes('cottage')) return { file: 'cottage.glb', heightM: 6.4 };
+  if (lower.includes('house') || entity.partKind === 'structure') {
+    return { file: HOUSE_MODELS[h % HOUSE_MODELS.length], heightM: 7.6 };
+  }
+  if (lower.includes('cow')) return { file: h % 4 === 0 ? 'bull.glb' : 'cow.glb', heightM: 1.55 };
+  if (lower.includes('horse') || lower.includes('donkey')) return { file: lower.includes('donkey') ? 'donkey.glb' : 'horse.glb', heightM: 1.8 };
+  if (lower.includes('sheep')) return { file: 'sheep.glb', heightM: 1.3 };
+  if (lower.includes('dog')) return { file: h % 2 === 0 ? 'dog.glb' : 'dog_shiba.glb', heightM: 0.78 };
+  if (lower.includes('fox')) return { file: 'fox.glb', heightM: 0.6 };
+  if (lower.includes('wolf') || lower.includes('predator')) return { file: 'wolf.glb', heightM: 0.95 };
+  if (lower.includes('deer') || lower.includes('grazer')) return { file: 'deer.glb', heightM: 1.75 };
+  if (lower.includes('fish')) return { file: h % 2 === 0 ? 'fish.glb' : 'fish_2.glb', heightM: 0.5 };
+  if (lower.includes('rat')) return { file: 'rat.glb', heightM: 0.35 };
+  if (lower.includes('snake')) return { file: 'snake.glb', heightM: 0.55 };
+  if (lower.includes('frog')) return { file: 'frog.glb', heightM: 0.3 };
+  if (lower.includes('pine')) return { file: 'tree_pine.glb', heightM: 13 };
+  if (lower.includes('palm')) return { file: 'tree_palm.glb', heightM: 9.5 };
+  if (lower.includes('willow')) return { file: 'tree_willow.glb', heightM: 11 };
+  if (lower.includes('birch')) return { file: 'tree_birch.glb', heightM: 10.5 };
+  if (lower.includes('oak') || lower.includes('tree')) return { file: TREE_MODELS[h % TREE_MODELS.length], heightM: 10 };
+  if (lower.includes('fungi') || lower.includes('mushroom')) return { file: 'mushroom.glb', heightM: 0.45 };
+  if (lower.includes('wheat') || lower.includes('grass')) return { file: 'wheat.glb', heightM: 1.1 };
+  if (lower.includes('flower')) return { file: 'flowers.glb', heightM: 0.65 };
+  if (lower.includes('bush') || lower.includes('shrub')) return { file: h % 2 === 0 ? 'bush.glb' : 'bush_berries.glb', heightM: 1.6 };
+  if (lower.includes('barrel')) return { file: 'barrel.glb', heightM: 1.0 };
+  if (lower.includes('crate')) return { file: 'crate.glb', heightM: 0.9 };
+  if (lower.includes('cart')) return { file: 'cart.glb', heightM: 1.9 };
+  if (lower.includes('fence')) return { file: 'fence.glb', heightM: 1.4 };
+  if (lower.includes('hay')) return { file: 'hay.glb', heightM: 1.3 };
+  if (lower.includes('bench')) return { file: 'bench.glb', heightM: 0.9 };
+  if (lower.includes('bonfire') || lower.includes('fire')) return { file: 'bonfire.glb', heightM: 1.2 };
+  if (lower.includes('log')) return { file: 'wood_log.glb', heightM: 0.85 };
+  if (lower.includes('rock') || lower.includes('boulder') || entity.partKind === 'rock') return { file: 'rock.glb', heightM: 2.2 };
+  return null;
+}
+
+const HEIGHT_BY_FILE: Record<string, number> = {
+  'house_1.glb': 7.5, 'house_2.glb': 7.8, 'house_3.glb': 8.2, 'house_4.glb': 7.2,
+  'hut.glb': 5, 'cottage.glb': 6.4, 'hall.glb': 9.5, 'school.glb': 12, 'clinic.glb': 7.6,
+  'inn.glb': 9.2, 'smithy.glb': 7, 'mill.glb': 12.5, 'lumbermill.glb': 7.5, 'barn.glb': 6.8,
+  'shrine.glb': 6.2, 'market.glb': 6.8, 'market_stall_1.glb': 3.4, 'market_stall_2.glb': 3.4,
+  'farm_plot.glb': 4.5, 'dock.glb': 5.2, 'watchtower.glb': 9.8, 'well.glb': 3.2,
+  'fence.glb': 1.4, 'cart.glb': 1.9, 'barrel.glb': 1, 'crate.glb': 0.9, 'hay.glb': 1.3,
+  'bench.glb': 0.9, 'bonfire.glb': 1.2, 'rock.glb': 2.2, 'wood_log.glb': 0.85,
+  'human_farmer.glb': 1.78, 'human_worker.glb': 1.8, 'human_casual.glb': 1.76,
+  'human_adventurer.glb': 1.8, 'human_woman_medieval.glb': 1.66, 'human_woman_worker.glb': 1.67,
+  'human_woman_casual.glb': 1.65, 'human_woman_formal.glb': 1.68,
+  'cow.glb': 1.55, 'bull.glb': 1.65, 'horse.glb': 1.85, 'donkey.glb': 1.35,
+  'dog.glb': 0.85, 'dog_shiba.glb': 0.65, 'fox.glb': 0.6, 'wolf.glb': 0.95,
+  'deer.glb': 1.75, 'sheep.glb': 1.3, 'fish.glb': 0.45, 'fish_2.glb': 0.55,
+  'rat.glb': 0.35, 'snake.glb': 0.55, 'frog.glb': 0.3,
+  'tree_oak.glb': 10, 'tree_oak_2.glb': 9, 'tree_pine.glb': 13, 'tree_palm.glb': 9.5,
+  'tree_willow.glb': 11, 'tree_birch.glb': 10.5, 'bush.glb': 1.6, 'bush_berries.glb': 1.7,
+  'wheat.glb': 1.1, 'flowers.glb': 0.65, 'mushroom.glb': 0.45,
+};
 
 const FALLBACK_MATERIAL_COLORS: Record<string, string> = {
   dirt: '#6E5840',
@@ -36,6 +159,7 @@ export function getMaterialColorHex(
 export function disposeObject3D(root: THREE.Object3D) {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
+    if (mesh.userData?.sharedAsset) return;
     if (mesh.geometry) {
       mesh.geometry.dispose();
     }
@@ -86,9 +210,25 @@ export function buildEntityMeshGroup(
 
   const hasMoss = Boolean(entity.colonization && entity.colonization.percent > 3);
   const cachedImported = getCachedMeshGroup(entity.sourcePath);
+  const glbSpec = !cachedImported ? resolveBundledGlbSpec(entity) : null;
+  const bundledClone = glbSpec ? getBundledGlbClone(glbSpec.file, glbSpec.heightM) : null;
 
   if (cachedImported) {
     group.add(cachedImported);
+  } else if (bundledClone) {
+    // Age-accurate human SI scaling (infants ~0.73m, children ~0.96-1.75m, elders slightly stooped)
+    if (entity.partKind === 'agent' && typeof entity.age === 'number' && entity.age >= 0) {
+      if (entity.age < 250) {
+        bundledClone.scale.multiplyScalar(0.42);
+      } else if (entity.age < 1000) {
+        const s = 0.55 + 0.45 * ((entity.age - 250) / 750);
+        bundledClone.scale.multiplyScalar(s);
+      } else if (entity.age > 8500) {
+        bundledClone.scale.set(1.0, 0.94, 1.0);
+      }
+    }
+    group.add(bundledClone);
+    group.userData = { ...group.userData, isGlb: true, glbFile: glbSpec!.file };
   } else if (entity.partKind === 'structure') {
     const stoneMat = makeMat(0x5d646d, 0.9, 0.04);
     const woodMat = makeMat(baseColor.getHex(), spec.roughness, spec.metalness);

@@ -129,7 +129,7 @@ export const PluginManagerWorkspace: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => void toggleCorePlugin(p.name, p.enabled === false)}
-                    className={`rounded-xs px-1 py-0.5 text-[10px] border ${p.enabled === false ? 'text-on-surface-variant border-outline-variant' : 'text-success border-success/50'}`}
+                    className={`rounded-xs px-1 py-0.5 text-mono-xs border ${p.enabled === false ? 'text-on-surface-variant border-outline-variant' : 'text-success border-success/50'}`}
                   >
                     {p.enabled === false ? 'DISABLED — enable' : 'ENABLED — disable'}
                   </button>
@@ -197,7 +197,7 @@ export const PluginManagerWorkspace: React.FC = () => {
                 <div className="flex items-start justify-between gap-gutter-xs">
                   <div className="min-w-0">
                     <div className="font-title text-title-sm text-on-surface truncate">{p.name}</div>
-                    <div className="font-mono text-[10.5px] text-on-surface-variant truncate">
+                    <div className="font-mono text-mono-xs text-on-surface-variant truncate">
                       {p.id} · v{p.version} · {p.runtime}
                     </div>
                   </div>
@@ -207,7 +207,7 @@ export const PluginManagerWorkspace: React.FC = () => {
                       e.stopPropagation();
                       togglePlugin(p.id);
                     }}
-                    className={`shrink-0 rounded-xs px-2 py-0.5 font-mono text-[10px] border ${
+                    className={`shrink-0 rounded-xs px-2 py-0.5 font-mono text-mono-xs border ${
                       p.enabled
                         ? 'bg-success-container text-on-success-container border-success/50'
                         : tierBlocked
@@ -219,7 +219,7 @@ export const PluginManagerWorkspace: React.FC = () => {
                   </button>
                 </div>
                 <p className="font-body text-body-sm text-on-surface-variant">{p.description}</p>
-                <div className="flex items-center justify-between pt-gutter-2xs border-t border-outline-variant/60 font-mono text-[10.5px] text-primary">
+                <div className="flex items-center justify-between pt-gutter-2xs border-t border-outline-variant/60 font-mono text-mono-xs text-primary">
                   <span className="truncate">Provides: {p.provides.join(', ')}</span>
                   <span className="shrink-0">
                     {p.vramEstimateMb} MB · {p.cpuEstimateMs} ms
@@ -266,7 +266,7 @@ export const PluginManagerWorkspace: React.FC = () => {
                   {selectedPlugin.permissions.map((perm) => (
                     <div
                       key={perm}
-                      className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-1 text-[10.5px] text-tertiary"
+                      className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-1 text-mono-xs text-tertiary"
                     >
                       {perm}
                     </div>
@@ -278,7 +278,7 @@ export const PluginManagerWorkspace: React.FC = () => {
                 Raw manifest.json
               </div>
               <div className="p-gutter-sm flex flex-col gap-gutter-sm">
-                <pre className="max-h-52 overflow-auto bg-surface-container-lowest border border-outline-variant rounded-xs p-gutter-xs font-mono text-[10.5px] text-primary">
+                <pre className="max-h-52 overflow-auto bg-surface-container-lowest border border-outline-variant rounded-xs p-gutter-xs font-mono text-mono-xs text-primary">
                   {JSON.stringify(selectedPlugin, null, 2)}
                 </pre>
                 {!selectedPlugin.enabled && (

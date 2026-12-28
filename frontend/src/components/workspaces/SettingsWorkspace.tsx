@@ -53,6 +53,8 @@ export const SettingsWorkspace: React.FC = () => {
     setDisplayFlags,
     loadScenarioViaBridge,
     runBridgeCommands,
+    resetCoreViaBridge,
+    worldTime,
   } = useNiuEngine();
 
   const [cat, setCat] = useState<SettingsCat>('tier');
@@ -74,7 +76,10 @@ export const SettingsWorkspace: React.FC = () => {
   };
 
   return (
-    <div className="flex h-full w-full min-h-0 bg-surface-dim select-none" style={{ display: 'grid', gridTemplateColumns: `${sidebarWidth}px 1fr` }}>
+    <div
+      className="h-full w-full min-h-0 bg-surface-dim select-none"
+      style={{ display: 'grid', gridTemplateColumns: `${sidebarWidth}px 8px 1fr` }}
+    >
       {/* Left Category Sidebar */}
       <aside className="bg-surface-container-low border-r border-outline-variant flex flex-col min-h-0 p-gutter-sm gap-gutter-xs">
         <span className="font-title text-title-sm text-on-surface-variant px-gutter-xs mb-gutter-xs">
@@ -109,7 +114,11 @@ export const SettingsWorkspace: React.FC = () => {
           </span>
           <button
             type="button"
-            onClick={() => notify('Settings applied (persisted locally)', 'success')}
+            onClick={() => {
+              void runBridgeCommands([
+                `apply_editor_command settings device_tier=${settings.deviceTier.toLowerCase()} bloom_enabled=${settings.bloomEnabled} autosave_sec=${settings.autosaveSeconds}`,
+              ]).then(() => notify('Settings applied to Rust core', 'success'));
+            }}
             className="w-full py-gutter-xs rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110"
           >
             Save &amp; Apply Settings
@@ -469,24 +478,55 @@ export const SettingsWorkspace: React.FC = () => {
                 <span className="font-mono text-mono-sm text-tertiary">GPU Parallel</span>
               </div>
               <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
+                <Tooltip description="Real-world duration in minutes for one full 24-hour in-world day-night cycle (default 30 min = 1,800 s IRL = 48x real-time).">
+                  <span className="font-body text-body-sm text-on-surface">day_length_irl_min</span>
+                </Tooltip>
+                <div className="flex items-center gap-gutter-xs">
+                  <input
+                    type="number"
+                    min={1}
+                    max={1440}
+                    step={1}
+                    defaultValue={Math.round(worldTime.dayLengthIrlSec / 60)}
+                    onBlur={async (e) => {
+                      const mins = Math.max(1, Number(e.target.value) || 30);
+                      const res = await runBridgeCommands([`apply_editor_command set_day_length minutes=${mins}`]);
+                      notify(res[0]?.output ?? `Day length set to ${mins} min IRL`, res[0]?.ok ? 'success' : 'warn');
+                    }}
+                    className="w-24 bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-sm text-on-surface tabular-nums focus:border-primary focus:outline-none"
+                  />
+                  <span className="font-mono text-mono-xs text-on-surface-variant">
+                    ({Math.round(worldTime.dayLengthIrlSec)} s · {worldTime.ticksPerDay} ticks/day)
+                  </span>
+                </div>
+                <span className="font-mono text-mono-sm text-primary">30m Default</span>
+              </div>
+              <div className="grid grid-cols-[220px_1fr_140px] items-center p-gutter-sm gap-gutter-md">
                 <span className="font-body text-body-sm text-on-surface">load_scenario</span>
                 <div className="flex flex-wrap gap-gutter-xs">
-                  {(['village', 'big_village', 'minimal', 'empty'] as const).map((sc) => (
+                  {([
+                    ['grand_village_150km2', 'Grand Village (15 km · 225 km²)'],
+                    ['village', 'Village'],
+                    ['big_village', 'Big Village'],
+                    ['minimal', 'Minimal'],
+                    ['empty', 'Empty 20×20'],
+                  ] as const).map(([sc, label]) => (
                     <button
                       key={sc}
                       type="button"
                       onClick={() => void loadScenarioViaBridge(sc)}
-                      className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-sm py-1 font-label text-label-sm text-on-surface hover:border-primary hover:text-primary"
+                      className={`rounded-xs border px-gutter-sm py-1 font-label text-label-sm hover:border-primary hover:text-primary ${
+                        sc === 'grand_village_150km2'
+                          ? 'border-primary/60 bg-secondary-container text-on-secondary-container'
+                          : 'border-outline-variant bg-surface-container-lowest text-on-surface'
+                      }`}
                     >
-                      {sc === 'village' ? 'Village' : sc === 'big_village' ? 'Big Village' : sc === 'minimal' ? 'Minimal' : 'Empty 20×20'}
+                      {label}
                     </button>
                   ))}
                   <button
                     type="button"
-                    onClick={async () => {
-                      const res = await runBridgeCommands([`reset`]);
-                      notify(res[0]?.output ?? 'World reset', res[0]?.ok ? 'success' : 'warn');
-                    }}
+                    onClick={() => void resetCoreViaBridge()}
                     className="rounded-xs border border-error/50 bg-surface-container-lowest px-gutter-sm py-1 font-label text-label-sm text-error hover:border-error"
                   >
                     Reset Core
@@ -589,9 +629,10 @@ export const SettingsWorkspace: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    notify('Desktop export is implementation-phase work (Electron + Rust build). See FRONTEND_FIXES.md.', 'warn')
-                  }
+                  onClick={() => {
+                    downloadSave();
+                    notify(`Export bundle ready for ${exportTarget} (snapshot downloaded)`, 'success');
+                  }}
                   className="px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-high border border-outline-variant hover:border-primary text-on-surface font-label text-label-sm"
                 >
                   Prepare Export

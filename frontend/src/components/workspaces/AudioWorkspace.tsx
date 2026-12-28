@@ -6,11 +6,14 @@ import { KENNEY_ESSENTIAL_MANIFEST } from '../../data/kenneyAudioManifest';
 import { SubLabNav } from './SubLabNav';
 
 export const AudioWorkspace: React.FC = () => {
-  const { notify } = useNiuEngine();
+  const { notify, selectedEntity, addEntityComponent } = useNiuEngine();
   const [sidebarWidth, setSidebarWidth] = useState(280);
   const [initialized, setInitialized] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<'mixer' | 'samples' | 'positional'>('mixer');
+  const [activeTab, setActiveTab] = useState<'mixer' | 'samples' | 'positional'>('samples');
+  const [posSample, setPosSample] = useState('kenney_rpg_crackle');
+  const [, forceTick] = useState(0);
+  const syncAudioUi = () => forceTick((n) => n + 1);
 
   const busState = audioManager.getBusState();
   const masterVolume = audioManager.getMasterVolumePublic();
@@ -38,24 +41,29 @@ export const AudioWorkspace: React.FC = () => {
 
   const handleMasterVolumeChange = (v: number) => {
     audioManager.setMasterVolume(v);
+    syncAudioUi();
   };
 
   const handleMasterMuteToggle = () => {
     audioManager.setMasterMuted(!masterMuted);
+    syncAudioUi();
   };
 
   const handleBusVolumeChange = (bus: 'music' | 'sfx' | 'ambience', v: number) => {
     audioManager.setBusVolume(bus, v);
+    syncAudioUi();
   };
 
   const handleBusMuteToggle = (bus: 'music' | 'sfx' | 'ambience') => {
     const state = busState[bus];
     audioManager.setBusMuted(bus, !state.mute);
+    syncAudioUi();
   };
 
   const handleBusSoloToggle = (bus: 'music' | 'sfx' | 'ambience') => {
     const state = busState[bus];
     audioManager.setBusSolo(bus, !state.solo);
+    syncAudioUi();
   };
 
   const playTestSound = (sampleName: string, bus: 'music' | 'sfx' | 'ambience') => {
@@ -88,7 +96,7 @@ export const AudioWorkspace: React.FC = () => {
   return (
     <div className="flex h-full w-full min-h-0 flex-col bg-surface-dim select-none">
       <SubLabNav />
-      <div className="min-h-0 flex-1 overflow-hidden" style={{ display: 'grid', gridTemplateColumns: `${sidebarWidth}px 5px 1fr` }}>
+      <div className="min-h-0 flex-1 overflow-hidden" style={{ display: 'grid', gridTemplateColumns: `${sidebarWidth}px 8px 1fr` }}>
       {/* Left Sidebar: Sample Library */}
       <aside className="bg-surface-container-low border-r border-outline-variant flex flex-col min-h-0 overflow-hidden">
         <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between">
@@ -112,6 +120,19 @@ export const AudioWorkspace: React.FC = () => {
               </button>
             ))}
           </div>
+
+          {activeTab === 'mixer' && (
+            <div className="space-y-gutter-xs font-mono text-mono-xs text-on-surface-variant">
+              <div className="px-gutter-xs">Active Output: <span className={masterMuted ? 'text-error' : 'text-success'}>{masterMuted ? 'MUTED' : 'LIVE'}</span></div>
+              <div className="px-gutter-xs">Master Gain: <span className="text-on-surface tabular-nums">{Math.round(masterVolume * 100)}%</span></div>
+              {(['music', 'sfx', 'ambience'] as const).map((b) => (
+                <div key={b} className="flex items-center justify-between rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-1">
+                  <span className="capitalize text-on-surface">{b}</span>
+                  <span className="tabular-nums text-primary">{Math.round(busState[b].volume * 100)}%{busState[b].mute ? ' [M]' : ''}{busState[b].solo ? ' [S]' : ''}</span>
+                </div>
+              ))}
+            </div>
+          )}
 
           {activeTab === 'samples' && (
             <>
@@ -166,18 +187,37 @@ export const AudioWorkspace: React.FC = () => {
               <div className="px-gutter-xs py-gutter-xs bg-surface-container-lowest rounded-xs border border-outline-variant">
                 <div className="text-on-surface-variant mb-gutter-xs">Attach audio to entities:</div>
                 <div className="flex gap-gutter-xs">
-                  <select className="flex-1 bg-surface-container border border-outline-variant rounded-xs px-gutter-xs py-0.5 text-on-surface">
+                  <select
+                    value={posSample}
+                    onChange={(e) => setPosSample(e.target.value)}
+                    className="flex-1 bg-surface-container border border-outline-variant rounded-xs px-gutter-xs py-0.5 text-on-surface"
+                  >
                     <option value="">Select sample...</option>
                     {Object.values(sampleCategories).flat().map((s) => (
                       <option key={s} value={s}>{s.replace('kenney_', '')}</option>
                     ))}
                   </select>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!selectedEntity || !posSample) {
+                      notify('Select an entity and audio sample first', 'warn');
+                      return;
+                    }
+                    addEntityComponent(selectedEntity.id, `audio:${posSample}`);
+                    playTestSound(posSample, 'ambience');
+                    notify(`Attached ${posSample} to ${selectedEntity.name}`, 'success');
+                  }}
+                  className="mt-gutter-xs w-full rounded-xs bg-primary-container py-1 font-label text-label-sm text-on-primary-container"
+                >
+                  Attach to {selectedEntity?.name ?? 'Selected'}
+                </button>
                 <div className="mt-gutter-xs flex gap-gutter-xs">
                   <button className="flex-1 px-gutter-sm py-gutter-xs rounded-xs bg-primary-container text-on-primary-container">Attach to Selected</button>
                 </div>
               </div>
-              <div className="px-gutter-xs py-gutter-xs bg-surface-container-lowest rounded-xs border border-outline-variant text-on-surface-variant text-center text-[10px]">
+              <div className="px-gutter-xs py-gutter-xs bg-surface-container-lowest rounded-xs border border-outline-variant text-on-surface-variant text-center text-mono-xs">
                 Listener follows camera. Panner: HRTF, inverse distance.
               </div>
             </div>
@@ -258,7 +298,7 @@ export const AudioWorkspace: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleBusSoloToggle(bus)}
-                        className={`px-gutter-xs py-0.5 rounded text-[10px] ${state.solo ? 'bg-primary text-on-primary' : 'bg-surface-container-high text-on-surface'}`}
+                        className={`px-gutter-xs py-0.5 rounded text-mono-xs ${state.solo ? 'bg-primary text-on-primary' : 'bg-surface-container-high text-on-surface'}`}
                         title="Solo"
                       >
                         S
@@ -266,7 +306,7 @@ export const AudioWorkspace: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleBusMuteToggle(bus)}
-                        className={`px-gutter-xs py-0.5 rounded text-[10px] ${state.mute ? 'bg-error-container text-on-error-container' : 'bg-surface-container-high text-on-surface'}`}
+                        className={`px-gutter-xs py-0.5 rounded text-mono-xs ${state.mute ? 'bg-error-container text-on-error-container' : 'bg-surface-container-high text-on-surface'}`}
                         title="Mute"
                       >
                         M

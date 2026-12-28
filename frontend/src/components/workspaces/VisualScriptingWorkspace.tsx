@@ -1,249 +1,279 @@
 // @ts-nocheck
 /** Visual Scripting Workspace Component
- *  Node-graph editor for visual scripting.
+ *  Docked 3-column resizable node-graph editor for visual scripting.
  */
 
-import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useNiuEngine } from '../../state/useNiuEngine';
-import { VisualScriptGraph, VisualScriptNode, VisualScriptEdge, VisualScriptVariable, VisualScriptNodeDefinition } from '../../utils/visualScripting';
-import { VISUAL_SCRIPT_STDLIB, getNodeDefinition, createNodeFromDefinition, validateGraph } from '../../utils/visualScriptingStdlib';
+import {
+  VisualScriptGraph,
+  VisualScriptVariable,
+  canConnect,
+} from '../../utils/visualScripting';
+import {
+  VISUAL_SCRIPT_STDLIB,
+  getNodeDefinition,
+  createNodeFromDefinition,
+  validateGraph,
+} from '../../utils/visualScriptingStdlib';
 import { createExecutor, VisualScriptExecutor } from '../../utils/visualScriptingExecutor';
 import { SubLabNav } from './SubLabNav';
+import { PanelResizeRail } from '../ui/PanelResizeRail';
 
 interface VisualScriptingWorkspaceProps {
   onClose?: () => void;
 }
 
 const NODE_CATEGORIES = [
-  { id: 'event', name: 'Events', color: '#FF6B6B' },
+  { id: 'event', name: 'Events', color: '#E06C75' },
   { id: 'flow', name: 'Flow', color: '#4ECDC4' },
-  { id: 'data', name: 'Data', color: '#45B7D1' },
-  { id: 'action', name: 'Actions', color: '#FF8C69' },
+  { id: 'data', name: 'Data', color: '#61AFEF' },
+  { id: 'action', name: 'Actions', color: '#98C379' },
   { id: 'subgraph', name: 'Sub-Graphs', color: '#9370DB' },
-  { id: 'script', name: 'Scripts', color: '#DA70D6' },
+  { id: 'script', name: 'Scripts', color: '#C678DD' },
 ];
+
+const NODE_WIDTH = 196;
+
+function portOffsetY(node: any, portId: string, isOutput: boolean): number {
+  const headerH = 28;
+  const rowH = 20;
+  const ports = isOutput ? node.outputs : node.inputs;
+  const execPorts = ports.filter((p: any) => p.type === 'exec');
+  const dataPorts = ports.filter((p: any) => p.type !== 'exec');
+  const ordered = isOutput ? [...dataPorts, ...execPorts] : [...execPorts, ...dataPorts];
+  const idx = Math.max(0, ordered.findIndex((p: any) => p.id === portId));
+  return headerH + 14 + idx * rowH;
+}
+
+function canConnectPortTypes(fromPort: any, toPort: any): boolean {
+  if (!fromPort || !toPort) return false;
+  if (typeof canConnect === 'function') return Boolean(canConnect(fromPort.type, toPort.type));
+  return fromPort.type === toPort.type || fromPort.type === 'any' || toPort.type === 'any';
+}
 
 export const VisualScriptingWorkspace: React.FC<VisualScriptingWorkspaceProps> = ({ onClose }) => {
   const { notify } = useNiuEngine();
   const [graph, setGraph] = useState<VisualScriptGraph>(() => createDefaultGraph());
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [pan, setPan] = useState({ x: 40, y: 40 });
   const [zoom, setZoom] = useState(1);
   const [isPanning, setIsPanning] = useState(false);
   const [panStart, setPanStart] = useState({ x: 0, y: 0 });
+  const [dragNode, setDragNode] = useState<{ id: string; startX: number; startY: number; origX: number; origY: number } | null>(null);
   const [connecting, setConnecting] = useState<{ nodeId: string; portId: string; isOutput: boolean } | null>(null);
-  const [showNodePalette, setShowNodePalette] = useState(false);
-  const [showVariables, setShowVariables] = useState(false);
-  const [showDebugger, setShowDebugger] = useState(false);
+  const [mouseWorld, setMouseWorld] = useState<{ x: number; y: number } | null>(null);
+
+  // Docked layout panels + sizes
+  const [leftWidth, setLeftWidth] = useState(236);
+  const [rightWidth, setRightWidth] = useState(272);
+  const [varsHeight, setVarsHeight] = useState(260);
+  const [showLeft, setShowLeft] = useState(true);
+  const [showRight, setShowRight] = useState(true);
+
   const [executor, setExecutor] = useState<VisualScriptExecutor | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [breakpoints, setBreakpoints] = useState<Set<string>>(new Set());
   const [watches, setWatches] = useState<string[]>([]);
-  const canvasRef = useRef<HTMLDivElement>(null);
-  const svgRef = useRef<SVGSVGElement>(null);
-
   const [executingNodeId, setExecutingNodeId] = useState<string | null>(null);
+  const [execLogs, setExecLogs] = useState<string[]>([]);
+  const canvasRef = useRef<HTMLDivElement>(null);
 
-  // Initialize executor
   useEffect(() => {
     const exec = createExecutor(graph, {
-      onNodeExecute: (nodeId, graphId) => {
+      onNodeExecute: (nodeId) => {
         setExecutingNodeId(nodeId);
-        // Clear highlight after a short delay
-        setTimeout(() => setExecutingNodeId(prev => prev === nodeId ? null : prev), 100);
+        setTimeout(() => setExecutingNodeId((prev) => (prev === nodeId ? null : prev)), 180);
       },
-      onVariableChange: (name, value, graphId) => {
-        // Update variable watch
-      },
+      onVariableChange: () => {},
       onLog: (message, level) => {
-        console.log(`[VisualScript] ${message}`, level);
+        setExecLogs((prev) => [`[${level}] ${message}`, ...prev.slice(0, 49)]);
       },
     });
     setExecutor(exec);
   }, [graph]);
 
-  // Graph operations
-  const addNode = useCallback((type: string, position: { x: number; y: number }) => {
+  const toWorld = useCallback(
+    (clientX: number, clientY: number) => {
+      const rect = canvasRef.current?.getBoundingClientRect();
+      if (!rect) return { x: 0, y: 0 };
+      return {
+        x: (clientX - rect.left - pan.x) / zoom,
+        y: (clientY - rect.top - pan.y) / zoom,
+      };
+    },
+    [pan, zoom]
+  );
+
+  const addNode = useCallback((type: string, position?: { x: number; y: number }) => {
     const def = getNodeDefinition(type);
     if (!def) return;
-    const newNode = createNodeFromDefinition(def, position);
-    setGraph(g => ({
+    const pos = position ?? {
+      x: Math.round((-pan.x + 180 + (graph.nodes.length % 4) * 36) / zoom),
+      y: Math.round((-pan.y + 100 + (graph.nodes.length % 5) * 32) / zoom),
+    };
+    const newNode = createNodeFromDefinition(def, pos);
+    setGraph((g) => ({
       ...g,
       nodes: [...g.nodes, newNode],
     }));
-  }, []);
+    setSelectedNodeId(newNode.id);
+  }, [pan, zoom, graph.nodes.length]);
 
   const deleteNode = useCallback((nodeId: string) => {
-    setGraph(g => ({
+    setGraph((g) => ({
       ...g,
-      nodes: g.nodes.filter(n => n.id !== nodeId),
-      edges: g.edges.filter(e => e.fromNodeId !== nodeId && e.toNodeId !== nodeId),
+      nodes: g.nodes.filter((n) => n.id !== nodeId),
+      edges: g.edges.filter((e) => e.fromNodeId !== nodeId && e.toNodeId !== nodeId),
     }));
     if (selectedNodeId === nodeId) setSelectedNodeId(null);
   }, [selectedNodeId]);
 
   const deleteEdge = useCallback((edgeId: string) => {
-    setGraph(g => ({
+    setGraph((g) => ({
       ...g,
-      edges: g.edges.filter(e => e.id !== edgeId),
+      edges: g.edges.filter((e) => e.id !== edgeId),
     }));
     if (selectedEdgeId === edgeId) setSelectedEdgeId(null);
   }, [selectedEdgeId]);
 
-  const handleCanvasClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = (e.clientX - rect.left - pan.x) / zoom;
-    const y = (e.clientY - rect.top - pan.y) / zoom;
-
-    if (connecting) {
-      // Check if clicked on a port
-      const node = findNodeAtPosition(graph, x, y);
-      if (node) {
-        const port = findPortAtPosition(node, x, y, true);
-        if (port && canConnectPorts(connecting, node, port)) {
-          createEdge(connecting.nodeId, connecting.portId, node.id, port.id);
-          setConnecting(null);
-          return;
-        }
-      }
+  const completeConnection = useCallback((targetNodeId: string, targetPortId: string, targetIsOutput: boolean) => {
+    if (!connecting) return;
+    if (connecting.nodeId === targetNodeId || connecting.isOutput === targetIsOutput) {
       setConnecting(null);
       return;
     }
-
-    // Check if clicked on a node
-    const node = findNodeAtPosition(graph, x, y);
-    if (node) {
-      setSelectedNodeId(node.id);
-      setSelectedEdgeId(null);
-
-      // Check if clicked on a port
-      const port = findPortAtPosition(node, x, y, false);
-      if (port) {
-        startConnection(node.id, port.id, true);
+    const fromNodeId = connecting.isOutput ? connecting.nodeId : targetNodeId;
+    const fromPortId = connecting.isOutput ? connecting.portId : targetPortId;
+    const toNodeId = connecting.isOutput ? targetNodeId : connecting.nodeId;
+    const toPortId = connecting.isOutput ? targetPortId : connecting.portId;
+    const fromNode = graph.nodes.find((n) => n.id === fromNodeId);
+    const toNode = graph.nodes.find((n) => n.id === toNodeId);
+    const fromPort = fromNode?.outputs.find((p) => p.id === fromPortId);
+    const toPort = toNode?.inputs.find((p) => p.id === toPortId);
+    if (!canConnectPortTypes(fromPort, toPort)) {
+      notify(`Cannot connect ${fromPort?.type ?? '?'} → ${toPort?.type ?? '?'}`, 'warn');
+      setConnecting(null);
+      return;
+    }
+    setGraph((g) => {
+      if (g.edges.some((e) => e.fromNodeId === fromNodeId && e.fromPortId === fromPortId && e.toNodeId === toNodeId && e.toPortId === toPortId)) {
+        return g;
       }
-      return;
-    }
+      return {
+        ...g,
+        edges: [
+          ...g.edges,
+          {
+            id: `edge_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            fromNodeId,
+            fromPortId,
+            toNodeId,
+            toPortId,
+          },
+        ],
+      };
+    });
+    setConnecting(null);
+  }, [connecting, graph.nodes, notify]);
 
-    // Check if clicked on an edge
-    const edge = findEdgeAtPosition(graph.edges, x, y, pan, zoom);
-    if (edge) {
-      setSelectedEdgeId(edge.id);
-      setSelectedNodeId(null);
-      return;
-    }
-
-    // Clicked on empty space
-    setSelectedNodeId(null);
-    setSelectedEdgeId(null);
-  }, [graph, pan, zoom, connecting, selectedNodeId, selectedEdgeId]);
-
-  const handleCanvasMouseDown = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.button === 1 || (e.button === 0 && e.altKey)) {
+  const handleCanvasMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button === 1 || (e.button === 0 && (e.altKey || e.target === e.currentTarget || (e.target as HTMLElement).dataset?.bg === '1'))) {
       setIsPanning(true);
       setPanStart({ x: e.clientX - pan.x, y: e.clientY - pan.y });
-      e.preventDefault();
+      if (connecting) setConnecting(null);
+      setSelectedNodeId(null);
+      setSelectedEdgeId(null);
     }
-  }, [pan]);
-
-  const handleCanvasMouseMove = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    if (isPanning) {
-      setPan({ x: e.clientX - panStart.x, y: e.clientY - panStart.y });
-    }
-  }, [isPanning, panStart]);
-
-  const handleCanvasMouseUp = useCallback(() => {
-    setIsPanning(false);
-  }, []);
-
-  const handleWheel = useCallback((e: React.WheelEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const delta = e.deltaY > 0 ? 0.9 : 1.1;
-    setZoom(z => Math.max(0.25, Math.min(4, z * delta)));
-  }, []);
-
-  const startConnection = (nodeId: string, portId: string, isOutput: boolean) => {
-    setConnecting({ nodeId, portId, isOutput });
   };
 
-  const createEdge = (fromNodeId: string, fromPortId: string, toNodeId: string, toPortId: string) => {
-    setGraph(g => ({
-      ...g,
-      edges: [...g.edges, {
-        id: `edge_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
-        fromNodeId,
-        fromPortId,
-        toNodeId,
-        toPortId,
-      }],
-    }));
+  const handleCanvasMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (isPanning) {
+      setPan({ x: e.clientX - panStart.x, y: e.clientY - panStart.y });
+      return;
+    }
+    if (dragNode) {
+      const dx = (e.clientX - dragNode.startX) / zoom;
+      const dy = (e.clientY - dragNode.startY) / zoom;
+      setGraph((g) => ({
+        ...g,
+        nodes: g.nodes.map((n) =>
+          n.id === dragNode.id
+            ? { ...n, position: { x: Math.round(dragNode.origX + dx), y: Math.round(dragNode.origY + dy) } }
+            : n
+        ),
+      }));
+      return;
+    }
+    if (connecting) {
+      setMouseWorld(toWorld(e.clientX, e.clientY));
+    }
+  };
+
+  const handleCanvasMouseUp = () => {
+    setIsPanning(false);
+    setDragNode(null);
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const factor = e.deltaY > 0 ? 0.92 : 1.08;
+    setZoom((z) => Math.max(0.35, Math.min(2.5, z * factor)));
   };
 
   const addVariable = () => {
     const newVar: VisualScriptVariable = {
       id: `var_${Date.now()}`,
-      name: `var_${Date.now().toString(36).slice(2, 6)}`,
+      name: `var_${graph.variables.length + 1}`,
       type: 'float',
       defaultValue: 0,
       isPublic: true,
     };
-    setGraph(g => ({
-      ...g,
-      variables: [...g.variables, newVar],
-    }));
+    setGraph((g) => ({ ...g, variables: [...g.variables, newVar] }));
   };
 
   const removeVariable = (varId: string) => {
-    setGraph(g => ({
-      ...g,
-      variables: g.variables.filter(v => v.id !== varId),
-    }));
+    setGraph((g) => ({ ...g, variables: g.variables.filter((v) => v.id !== varId) }));
   };
 
   const updateVariable = (varId: string, updates: Partial<VisualScriptVariable>) => {
-    setGraph(g => ({
+    setGraph((g) => ({
       ...g,
-      variables: g.variables.map(v => v.id === varId ? { ...v, ...updates } : v),
+      variables: g.variables.map((v) => (v.id === varId ? { ...v, ...updates } : v)),
     }));
   };
 
   const toggleBreakpoint = (nodeId: string) => {
-    setBreakpoints(b => {
-      const newSet = new Set(b);
-      if (newSet.has(nodeId)) {
-        newSet.delete(nodeId);
-      } else {
-        newSet.add(nodeId);
-      }
-      if (executor) executor.setBreakpoint(nodeId, newSet.has(nodeId));
-      return newSet;
+    setBreakpoints((b) => {
+      const next = new Set(b);
+      if (next.has(nodeId)) next.delete(nodeId);
+      else next.add(nodeId);
+      if (executor) executor.setBreakpoint(nodeId, next.has(nodeId));
+      return next;
     });
   };
 
   const handlePlay = () => {
     setIsPlaying(true);
-    if (executor) executor.continue();
+    try {
+      if (executor) executor.continue();
+      notify('Visual script execution started', 'info');
+    } catch (err) {
+      notify(`Execution error: ${String(err)}`, 'error');
+    }
   };
 
   const handlePause = () => {
     setIsPlaying(false);
-    if (executor) executor.continue(); // Will pause due to breakpoints
-  };
-
-  const handleStep = () => {
-    if (executor) executor.stepInto();
+    notify('Visual script paused', 'info');
   };
 
   const validateGraphState = () => {
     const result = validateGraph(graph);
-    if (result.valid) {
-      notify('Graph is valid', 'success');
-    } else {
-      notify(`Graph errors: ${result.errors.join(', ')}`, 'error');
-    }
-    for (const w of result.warnings) {
-      notify(w, 'warn');
-    }
+    if (result.valid) notify('Graph is valid', 'success');
+    else notify(`Graph errors: ${result.errors.join(', ')}`, 'error');
+    for (const w of result.warnings) notify(w, 'warn');
   };
 
   const exportGraph = () => {
@@ -252,17 +282,22 @@ export const VisualScriptingWorkspace: React.FC<VisualScriptingWorkspaceProps> =
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${graph.name}.viscript.json`;
+    a.download = `${graph.name.replace(/\s+/g, '_')}.viscript.json`;
     a.click();
     URL.revokeObjectURL(url);
     notify('Graph exported', 'success');
   };
 
-  const importGraph = (file: File) => {
+  const importGraph = (file?: File) => {
+    if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const imported = JSON.parse(reader.result as string);
+        const imported = JSON.parse(String(reader.result));
+        if (!Array.isArray(imported.nodes) || !Array.isArray(imported.edges)) {
+          notify('Invalid graph JSON (missing nodes/edges)', 'error');
+          return;
+        }
         setGraph(imported);
         notify('Graph imported', 'success');
       } catch {
@@ -272,520 +307,428 @@ export const VisualScriptingWorkspace: React.FC<VisualScriptingWorkspaceProps> =
     reader.readAsText(file);
   };
 
-  // Render
-  const nodes = graph.nodes.map(node => (
-    <VisualScriptNodeComponent
-      key={node.id}
-      node={node}
-      isSelected={selectedNodeId === node.id}
-      isBreakpoint={breakpoints.has(node.id)}
-      isExecuting={executingNodeId === node.id}
-      zoom={zoom}
-      pan={pan}
-      onSelect={() => setSelectedNodeId(node.id)}
-      onDelete={() => deleteNode(node.id)}
-      onToggleBreakpoint={() => toggleBreakpoint(node.id)}
-      onConnectStart={startConnection}
-    />
-  ));
-
-  const edges = graph.edges.map(edge => (
-    <VisualScriptEdgeComponent
-      key={edge.id}
-      edge={edge}
-      fromNode={graph.nodes.find(n => n.id === edge.fromNodeId)}
-      toNode={graph.nodes.find(n => n.id === edge.toNodeId)}
-      isSelected={selectedEdgeId === edge.id}
-      zoom={zoom}
-      pan={pan}
-      onSelect={() => setSelectedEdgeId(edge.id)}
-      onDelete={() => deleteEdge(edge.id)}
-    />
-  ));
-
   return (
-    <div className="flex h-full w-full min-w-0 flex-1 flex-col bg-surface-container-low">
+    <div className="flex h-full w-full min-h-0 min-w-0 flex-1 flex-col bg-surface-dim select-none">
       <SubLabNav />
-      {/* Toolbar */}
-      <div className="flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-x-gutter-sm gap-y-1 border-b border-outline-variant bg-surface-container px-gutter-sm py-1">
+
+      {/* Top Toolbar */}
+      <div className="flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-x-gutter-sm gap-y-1 border-b border-outline-variant bg-surface-container-low px-gutter-sm py-1">
         <div className="flex items-center gap-gutter-sm">
           <span className="font-title text-title-sm text-on-surface whitespace-nowrap">{graph.name}</span>
-          <span className="font-mono text-[11px] text-on-surface-variant whitespace-nowrap">{graph.nodes.length} nodes, {graph.edges.length} edges</span>
+          <span className="font-mono text-mono-xs text-on-surface-variant whitespace-nowrap">
+            {graph.nodes.length} nodes · {graph.edges.length} edges · {Math.round(zoom * 100)}%
+          </span>
         </div>
         <div className="flex items-center gap-gutter-xs">
-          <button onClick={validateGraphState} className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Validate</button>
-          <button onClick={exportGraph} className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Export</button>
-          <input type="file" accept=".json,.viscript.json" onChange={e => importGraph(e.target.files?.[0]!)} className="hidden" id="vs-import" />
-          <label htmlFor="vs-import" className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary cursor-pointer">Import</label>
-          <div className="w-px h-6 bg-outline-variant mx-1" />
+          <button type="button" onClick={validateGraphState} className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Validate</button>
+          <button type="button" onClick={exportGraph} className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Export</button>
+          <input type="file" accept=".json,.viscript.json" onChange={(e) => importGraph(e.target.files?.[0])} className="hidden" id="vs-import" />
+          <label htmlFor="vs-import" className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary cursor-pointer">Import</label>
+          <div className="w-px h-4 bg-outline-variant mx-1" />
           {!isPlaying ? (
-            <button onClick={handlePlay} className="rounded-xs bg-primary px-gutter-sm py-0.5 font-label text-label-sm text-on-primary">Play</button>
+            <button type="button" onClick={handlePlay} className="rounded-xs bg-primary-container px-gutter-sm py-0.5 font-label text-label-sm text-on-primary-container hover:brightness-110">Play</button>
           ) : (
-            <button onClick={handlePause} className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-sm py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Pause</button>
+            <button type="button" onClick={handlePause} className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-sm py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Pause</button>
           )}
-          <button onClick={handleStep} disabled={!isPlaying} className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary" title="Step Into (F11)">Step Into</button>
-          <button onClick={() => executor?.stepOver()} disabled={!isPlaying} className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary" title="Step Over (F10)">Step Over</button>
-          <button onClick={() => executor?.stepOut()} disabled={!isPlaying} className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary" title="Step Out (Shift+F11)">Step Out</button>
-          {isPlaying && (
-            <span className="flex items-center gap-1 px-2 py-0.5 rounded-xs bg-success-container text-on-success-container font-mono text-mono-xs animate-pulse">
-              <span className="w-1.5 h-1.5 rounded-full bg-success" />
-              Live
-            </span>
-          )}
-          <div className="w-px h-6 bg-outline-variant mx-1" />
-          <button onClick={() => setShowNodePalette(!showNodePalette)} className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Nodes</button>
-          <button onClick={() => setShowVariables(!showVariables)} className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Variables</button>
-          <button onClick={() => setShowDebugger(!showDebugger)} className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Debug</button>
-          {onClose && <button onClick={onClose} className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Close</button>}
+          <button type="button" onClick={() => executor?.stepInto()} disabled={!isPlaying} className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary disabled:opacity-40">Step Into</button>
+          <button type="button" onClick={() => executor?.stepOver()} disabled={!isPlaying} className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary disabled:opacity-40">Step Over</button>
+          <div className="w-px h-4 bg-outline-variant mx-1" />
+          <button type="button" onClick={() => setShowLeft((v) => !v)} className={`rounded-xs border px-gutter-xs py-0.5 font-label text-label-sm ${showLeft ? 'border-primary bg-secondary-container text-on-secondary-container' : 'border-outline-variant bg-surface-container text-on-surface-variant'}`}>Nodes</button>
+          <button type="button" onClick={() => setShowRight((v) => !v)} className={`rounded-xs border px-gutter-xs py-0.5 font-label text-label-sm ${showRight ? 'border-primary bg-secondary-container text-on-secondary-container' : 'border-outline-variant bg-surface-container text-on-surface-variant'}`}>Inspector</button>
+          {onClose && <button type="button" onClick={onClose} className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary">Close</button>}
         </div>
       </div>
 
-      {/* Canvas */}
-      <div
-        ref={canvasRef}
-        className="flex-1 relative overflow-hidden bg-surface-container-lowest"
-        onClick={handleCanvasClick}
-        onMouseDown={handleCanvasMouseDown}
-        onMouseMove={handleCanvasMouseMove}
-        onMouseUp={handleCanvasMouseUp}
-        onWheel={handleWheel}
-        onContextMenu={e => e.preventDefault()}
-        style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: '0 0' }}
-      >
-        {/* Grid background */}
-        <div className="absolute inset-0" style={{
-          backgroundImage: `url("data:image/svg+xml,%3Csvg width='50' height='50' viewBox='0 0 50 50' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M 50 0 L 0 0 0 50' fill='none' stroke='%23363C45' stroke-width='0.5'/%3E%3C/svg%3E")`,
-          backgroundSize: `${50 / zoom}px ${50 / zoom}px`,
-        }} />
-
-        {/* Connection preview */}
-        {connecting && (
-          <VisualScriptConnectionPreview
-            fromNodeId={connecting.nodeId}
-            fromPortId={connecting.portId}
-            isOutput={connecting.isOutput}
-            mousePos={getMousePosition()}
-            zoom={zoom}
-            pan={pan}
-          />
-        )}
-
-        {/* Edges */}
-        <svg ref={svgRef} className="absolute inset-0 pointer-events-none" style={{ overflow: 'visible' }}>
-          {edges}
-        </svg>
-
-        {/* Nodes */}
-        <div className="absolute inset-0 pointer-events-none">
-          {nodes}
-        </div>
-
-        {/* Connection preview line */}
-        {connecting && (
-          <VisualScriptConnectionLine
-            fromNodeId={connecting.nodeId}
-            fromPortId={connecting.portId}
-            isOutput={connecting.isOutput}
-            zoom={zoom}
-            pan={pan}
-          />
-        )}
-        </div>
-
-      {/* Node Palette */}
-      {showNodePalette && (
-        <div className="fixed top-16 right-4 z-40 w-64 max-h-96 border border-outline-variant bg-surface-container-low shadow-xl overflow-auto">
-          <div className="p-2 border-b border-outline-variant flex items-center justify-between">
-            <span className="font-title text-title-sm text-on-surface">Add Node</span>
-            <button onClick={() => setShowNodePalette(false)} className="text-on-surface-variant hover:text-on-surface">×</button>
-          </div>
-          <div className="max-h-[600px] overflow-auto p-2 space-y-2">
-            {NODE_CATEGORIES.map(cat => (
-              <div key={cat.id} className="border-b border-outline-variant pb-2">
-                <h4 className="font-label text-label-sm text-on-surface-variant mb-1 flex items-center gap-1">
-                  <span style={{ width: 8, height: 8, borderRadius: 2, background: cat.color }} />
-                  {cat.name}
-                </h4>
-                <div className="grid grid-cols-2 gap-1">
-                  {VISUAL_SCRIPT_STDLIB.filter(d => d.category === cat.id).map(def => (
-                    <button
-                      key={def.type}
-                      onClick={() => {
-                        const rect = canvasRef.current?.getBoundingClientRect();
-                        if (rect) {
-                          addNode(def.type, { x: 100, y: 100 });
-                        }
-                        setShowNodePalette(false);
-                      }}
-                      className="text-left p-1.5 rounded-xs border border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container hover:border-primary text-xs font-mono"
-                    >
-                      {def.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Variables Panel */}
-      <>
-      {showVariables && (
+      {/* Docked 3-Column Resizable Workspace */}
+      <div className="flex flex-1 min-h-0 min-w-0 overflow-hidden">
+        {/* Left Dock: Node Palette */}
+        {showLeft && (
           <>
-          <div className="p-2 border-b border-outline-variant flex items-center justify-between">
-            <span className="font-title text-title-sm text-on-surface">Variables</span>
-            <button onClick={() => setShowVariables(false)} className="text-on-surface-variant hover:text-on-surface">×</button>
-          </div>
-          <div className="p-2 space-y-2">
-            <button onClick={addVariable} className="w-full rounded-xs border border-primary bg-primary-container px-2 py-1 font-label text-label-sm text-on-primary">+ Add Variable</button>
-            {graph.variables.map(v => (
-              <div key={v.id} className="border border-outline-variant rounded-xs bg-surface-container-lowest p-2">
-                <div className="flex items-center gap-2 mb-1">
-                  <input
-                    value={v.name}
-                    onChange={e => updateVariable(v.id, { name: e.target.value })}
-                    className="flex-1 rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-0.5 font-mono text-mono-xs text-on-surface"
-                  />
-                  <select value={v.type} onChange={e => updateVariable(v.id, { type: e.target.value as any })} className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-0.5 font-mono text-mono-xs text-on-surface">
-                    <option value="bool">Bool</option>
-                    <option value="int">Int</option>
-                    <option value="float">Float</option>
-                    <option value="vector3">Vector3</option>
-                    <option value="string">String</option>
-                  </select>
-                  <button onClick={() => removeVariable(v.id)} className="text-on-surface-variant hover:text-error">×</button>
-                </div>
-                <div className="grid grid-cols-2 gap-1">
-                  <input
-                    type="checkbox"
-                    checked={v.isPublic}
-                    onChange={e => updateVariable(v.id, { isPublic: e.target.checked })}
-                    className="accent-primary"
-                  />
-                  <label className="font-body text-body-xs text-on-surface-variant">Public</label>
-                  <input
-                    type="number"
-                    step="any"
-                    value={v.defaultValue}
-                    onChange={e => updateVariable(v.id, { defaultValue: parseFloat(e.target.value) || 0 })}
-                    className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-0.5 font-mono text-mono-xs text-on-surface"
-                  />
-                </div>
-                <input
-                  value={v.description || ''}
-                  onChange={e => updateVariable(v.id, { description: e.target.value })}
-                  className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-0.5 font-mono text-mono-xs text-on-surface"
-                />
+            <aside className="flex flex-col shrink-0 min-h-0 bg-surface-container-low border-r border-outline-variant overflow-hidden" style={{ width: leftWidth }}>
+              <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant font-title text-title-sm text-on-surface shrink-0">
+                Node Palette
               </div>
-            ))}
-          </div>
+              <div className="flex-1 overflow-y-auto p-gutter-xs space-y-gutter-sm">
+                {NODE_CATEGORIES.map((cat) => {
+                  const defs = VISUAL_SCRIPT_STDLIB.filter((d) => d.category === cat.id);
+                  if (!defs.length) return null;
+                  return (
+                    <div key={cat.id} className="border-b border-outline-variant pb-gutter-xs">
+                      <div className="font-label text-label-sm text-on-surface-variant mb-1 flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-xs shrink-0" style={{ background: cat.color }} />
+                        {cat.name}
+                      </div>
+                      <div className="grid grid-cols-1 gap-1">
+                        {defs.map((def) => (
+                          <button
+                            key={def.type}
+                            type="button"
+                            onClick={() => addNode(def.type)}
+                            className="text-left px-gutter-xs py-1 rounded-xs border border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-high hover:border-primary font-mono text-mono-xs truncate"
+                          >
+                            + {def.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </aside>
+            <PanelResizeRail orientation="vertical" size={leftWidth} minSize={160} maxSize={380} onResize={setLeftWidth} />
           </>
         )}
 
-      {showDebugger && (
-          <>
-          <div className="fixed bottom-4 right-4 z-40 w-96 border border-outline-variant bg-surface-container-low shadow-xl max-h-[500px]">
-          <div className="p-2 border-b border-outline-variant flex items-center justify-between">
-            <span className="font-title text-title-sm text-on-surface">Debugger</span>
-            <button onClick={() => setShowDebugger(false)} className="text-on-surface-variant hover:text-on-surface">×</button>
-          </div>
-          <div className="p-2 space-y-2 max-h-[400px] overflow-auto">
-            <div className="font-label text-label-sm text-on-surface-variant">Breakpoints ({breakpoints.size})</div>
-            <div className="max-h-32 overflow-auto border border-outline-variant rounded-xs bg-surface-container-lowest p-1">
-              {Array.from(breakpoints).map(nodeId => {
-                const node = graph.nodes.find(n => n.id === nodeId);
+        {/* Center Canvas */}
+        <div
+          ref={canvasRef}
+          data-bg="1"
+          className="relative flex-1 min-w-0 min-h-0 overflow-hidden bg-surface-container-lowest cursor-default"
+          onMouseDown={handleCanvasMouseDown}
+          onMouseMove={handleCanvasMouseMove}
+          onMouseUp={handleCanvasMouseUp}
+          onMouseLeave={handleCanvasMouseUp}
+          onWheel={handleWheel}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          {/* Background grid */}
+          <div
+            data-bg="1"
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              backgroundImage: 'radial-gradient(#2B3139 1px, transparent 1px)',
+              backgroundSize: `${Math.max(12, 24 * zoom)}px ${Math.max(12, 24 * zoom)}px`,
+              backgroundPosition: `${pan.x}px ${pan.y}px`,
+            }}
+          />
+
+          {/* Transformed Graph Stage */}
+          <div
+            data-bg="1"
+            className="absolute inset-0 origin-top-left"
+            style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
+          >
+            {/* Edges SVG */}
+            <svg className="absolute inset-0 overflow-visible pointer-events-none" width="1" height="1">
+              {graph.edges.map((edge) => {
+                const fromNode = graph.nodes.find((n) => n.id === edge.fromNodeId);
+                const toNode = graph.nodes.find((n) => n.id === edge.toNodeId);
+                if (!fromNode || !toNode) return null;
+                const x1 = fromNode.position.x + NODE_WIDTH;
+                const y1 = fromNode.position.y + portOffsetY(fromNode, edge.fromPortId, true);
+                const x2 = toNode.position.x;
+                const y2 = toNode.position.y + portOffsetY(toNode, edge.toPortId, false);
+                const mx = (x1 + x2) / 2;
+                const isSel = selectedEdgeId === edge.id;
                 return (
-                  <div key={nodeId} className="flex items-center justify-between p-1 hover:bg-surface-container rounded-xs">
-                    <span className="font-mono text-mono-xs text-on-surface truncate">{node?.name || nodeId}</span>
-                    <button onClick={() => toggleBreakpoint(nodeId)} className="text-on-surface-variant hover:text-error">×</button>
-                  </div>
+                  <g key={edge.id} className="pointer-events-auto cursor-pointer" onClick={(e) => { e.stopPropagation(); setSelectedEdgeId(edge.id); setSelectedNodeId(null); }}>
+                    <path
+                      d={`M ${x1} ${y1} C ${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`}
+                      stroke={isSel ? '#9ECAFF' : '#6A7686'}
+                      strokeWidth={isSel ? 3 : 2}
+                      fill="none"
+                      strokeLinecap="round"
+                    />
+                    {isSel && (
+                      <circle
+                        cx={mx}
+                        cy={(y1 + y2) / 2}
+                        r={7}
+                        fill="#14181E"
+                        stroke="#9ECAFF"
+                        strokeWidth={2}
+                        onClick={(e) => { e.stopPropagation(); deleteEdge(edge.id); }}
+                      />
+                    )}
+                  </g>
                 );
               })}
-            </div>
 
-            <div className="border-t border-outline-variant pt-2">
-              <div className="font-label text-label-sm text-on-surface-variant">Watches</div>
-              <div className="space-y-1">
-                {watches.map(w => (
-                  <div key={w} className="flex items-center justify-between p-1 rounded-xs bg-surface-container-lowest">
-                    <span className="font-mono text-mono-xs text-on-surface">{w}</span>
-                    <span className="font-mono text-mono-xs text-on-surface-variant">
-                      {executor?.getVariable(w) ?? 'undefined'}
-                    </span>
-                  </div>
-                ))}
-              <input
-                type="text"
-                placeholder="Add watch expression..."
-                onKeyDown={e => {
-                  if (e.key === 'Enter' && e.currentTarget.value) {
-                    setWatches(w => [...w, e.currentTarget.value]);
-                    e.currentTarget.value = '';
-                  }
-                }}
-                className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-0.5 font-mono text-mono-xs text-on-surface"
-              />
-            </div>
+              {/* Active Connection Preview */}
+              {connecting && mouseWorld && (() => {
+                const fromNode = graph.nodes.find((n) => n.id === connecting.nodeId);
+                if (!fromNode) return null;
+                const x1 = fromNode.position.x + (connecting.isOutput ? NODE_WIDTH : 0);
+                const y1 = fromNode.position.y + portOffsetY(fromNode, connecting.portId, connecting.isOutput);
+                const x2 = mouseWorld.x;
+                const y2 = mouseWorld.y;
+                const mx = (x1 + x2) / 2;
+                return (
+                  <path
+                    d={`M ${x1} ${y1} C ${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`}
+                    stroke="#9ECAFF"
+                    strokeWidth={2}
+                    strokeDasharray="6 4"
+                    fill="none"
+                  />
+                );
+              })()}
+            </svg>
 
-            <div className="border-t border-outline-variant pt-2">
-              <div className="font-label text-label-sm text-on-surface-variant">Call Stack</div>
-              <div className="max-h-32 overflow-auto border border-outline-variant rounded-xs bg-surface-container-lowest p-1 font-mono text-mono-xs text-on-surface-variant">
-                {executor?.getExecutionState().callStack.map((frame, i) => (
-                  <div key={i} className="text-[10px]">
-                    {frame.graphId}: {frame.nodeId} (ip: {frame.instructionPointer})
+            {/* Nodes */}
+            {graph.nodes.map((node) => {
+              const def = getNodeDefinition(node.type);
+              const color = def?.color || '#7E91A6';
+              const isSel = selectedNodeId === node.id;
+              const isBp = breakpoints.has(node.id);
+              const isExec = executingNodeId === node.id;
+              const inOrdered = [...node.inputs.filter((p) => p.type === 'exec'), ...node.inputs.filter((p) => p.type !== 'exec')];
+              const outOrdered = [...node.outputs.filter((p) => p.type !== 'exec'), ...node.outputs.filter((p) => p.type === 'exec')];
+              const rows = Math.max(inOrdered.length, outOrdered.length, 1);
+
+              return (
+                <div
+                  key={node.id}
+                  style={{ left: node.position.x, top: node.position.y, width: NODE_WIDTH }}
+                  className={`absolute rounded-xs border bg-surface-container-low shadow-lg ${
+                    isExec ? 'border-success ring-2 ring-success' : isSel ? 'border-primary ring-1 ring-primary' : isBp ? 'border-error' : 'border-outline-variant'
+                  }`}
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                    setSelectedNodeId(node.id);
+                    setSelectedEdgeId(null);
+                  }}
+                >
+                  {/* Draggable Header */}
+                  <div
+                    className="flex items-center justify-between px-2 h-7 cursor-grab active:cursor-grabbing border-b border-outline-variant rounded-t-xs"
+                    style={{ background: `${color}28` }}
+                    onMouseDown={(e) => {
+                      if (e.button !== 0) return;
+                      e.stopPropagation();
+                      setSelectedNodeId(node.id);
+                      setDragNode({
+                        id: node.id,
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        origX: node.position.x,
+                        origY: node.position.y,
+                      });
+                    }}
+                  >
+                    <span className="font-label text-label-sm text-on-surface truncate">{node.name}</span>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); toggleBreakpoint(node.id); }}
+                        title="Toggle Breakpoint"
+                        className={`p-0.5 rounded-xs hover:bg-surface-container-high ${isBp ? 'text-error' : 'text-on-surface-variant'}`}
+                      >
+                        <span className="material-symbols-outlined text-[12px]">
+                          {isBp ? 'radio_button_checked' : 'radio_button_unchecked'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); deleteNode(node.id); }}
+                        title="Delete node"
+                        className="p-0.5 rounded-xs hover:bg-surface-container-high text-on-surface-variant hover:text-error"
+                      >
+                        <span className="material-symbols-outlined text-[12px]">close</span>
+                      </button>
+                    </div>
                   </div>
-                ))}
-              </div>
-            </div>
+
+                  {/* Ports Grid */}
+                  <div className="py-1.5 px-1.5 flex flex-col gap-0.5">
+                    {Array.from({ length: rows }).map((_, i) => {
+                      const ip = inOrdered[i];
+                      const op = outOrdered[i];
+                      return (
+                        <div key={i} className="flex items-center justify-between h-[20px] gap-1">
+                          {ip ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (connecting) completeConnection(node.id, ip.id, false);
+                                else setConnecting({ nodeId: node.id, portId: ip.id, isOutput: false });
+                              }}
+                              className="flex items-center gap-1 min-w-0 text-left hover:text-primary"
+                              title={`${ip.name}: ${ip.type}`}
+                            >
+                              <span
+                                className="w-2.5 h-2.5 rounded-full border shrink-0"
+                                style={{ borderColor: typeToColor(ip.type), background: typeToColor(ip.type) + '44' }}
+                              />
+                              <span className="font-mono text-mono-xs text-on-surface-variant truncate">{ip.name}</span>
+                            </button>
+                          ) : <span />}
+
+                          {op ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (connecting) completeConnection(node.id, op.id, true);
+                                else setConnecting({ nodeId: node.id, portId: op.id, isOutput: true });
+                              }}
+                              className="flex items-center justify-end gap-1 min-w-0 text-right hover:text-primary"
+                              title={`${op.name}: ${op.type}`}
+                            >
+                              <span className="font-mono text-mono-xs text-on-surface-variant truncate">{op.name}</span>
+                              <span
+                                className="w-2.5 h-2.5 rounded-full border shrink-0"
+                                style={{ borderColor: typeToColor(op.type), background: typeToColor(op.type) + '44' }}
+                              />
+                            </button>
+                          ) : <span />}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="pointer-events-none absolute bottom-2 left-2 px-gutter-xs py-0.5 rounded-xs bg-surface-container-low/90 border border-outline-variant font-mono text-mono-xs text-on-surface-variant">
+            {connecting ? 'Click target port to connect · Click background to cancel' : 'Drag node headers · Click ports to wire · Wheel to zoom · Drag background to pan'}
           </div>
         </div>
-      </div>
-        </>
-      )}
-      </>
 
-      {/* Minimap indicator */}
-      <div className="absolute bottom-4 right-4 z-20 w-32 h-32 border border-outline-variant bg-surface-container-low/80 pointer-events-none">
-        <div className="w-full h-full relative">
-          <div className="absolute w-4 h-4 bg-primary/50" style={{
-            left: `${(-pan.x / zoom + 200) / 400 * 100}%`,
-            top: `${(-pan.y / zoom + 200) / 400 * 100}%`,
-            width: `${100 / zoom}%`,
-            height: `${100 / zoom}%`,
-          }} />
-        </div>
+        {/* Right Dock: Variables + Debugger */}
+        {showRight && (
+          <>
+            <PanelResizeRail orientation="vertical" size={rightWidth} minSize={190} maxSize={480} onResize={setRightWidth} invert />
+            <aside className="flex flex-col shrink-0 min-h-0 bg-surface-container-low border-l border-outline-variant overflow-hidden" style={{ width: rightWidth }}>
+              {/* Variables */}
+              <div className="flex flex-col min-h-0 overflow-hidden" style={{ height: varsHeight }}>
+                <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between shrink-0">
+                  <span className="font-title text-title-sm text-on-surface">Variables</span>
+                  <button type="button" onClick={addVariable} className="px-gutter-xs py-0.5 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110">
+                    + Add
+                  </button>
+                </div>
+                <div className="flex-1 overflow-y-auto p-gutter-xs space-y-gutter-xs">
+                  {graph.variables.length === 0 ? (
+                    <div className="font-body text-body-sm text-on-surface-variant px-gutter-xs py-gutter-sm">No graph variables.</div>
+                  ) : (
+                    graph.variables.map((v) => (
+                      <div key={v.id} className="border border-outline-variant rounded-xs bg-surface-container-lowest p-gutter-xs space-y-1">
+                        <div className="flex items-center gap-1">
+                          <input
+                            value={v.name}
+                            onChange={(e) => updateVariable(v.id, { name: e.target.value })}
+                            className="min-w-0 flex-1 rounded-xs border border-outline-variant bg-surface-container px-1 py-0.5 font-mono text-mono-xs text-on-surface"
+                          />
+                          <select
+                            value={v.type}
+                            onChange={(e) => updateVariable(v.id, { type: e.target.value as any })}
+                            className="rounded-xs border border-outline-variant bg-surface-container px-1 py-0.5 font-mono text-mono-xs text-on-surface"
+                          >
+                            <option value="bool">Bool</option>
+                            <option value="int">Int</option>
+                            <option value="float">Float</option>
+                            <option value="vector3">Vec3</option>
+                            <option value="string">Str</option>
+                          </select>
+                          <button type="button" onClick={() => removeVariable(v.id)} className="text-on-surface-variant hover:text-error px-1">×</button>
+                        </div>
+                        <div className="flex items-center gap-2 font-mono text-mono-xs text-on-surface-variant">
+                          <label className="flex items-center gap-1">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(v.isPublic)}
+                              onChange={(e) => updateVariable(v.id, { isPublic: e.target.checked })}
+                              className="accent-primary"
+                            />
+                            Public
+                          </label>
+                          <input
+                            type={v.type === 'string' ? 'text' : 'number'}
+                            step="any"
+                            value={v.defaultValue as any}
+                            onChange={(e) => updateVariable(v.id, { defaultValue: v.type === 'string' ? e.target.value : parseFloat(e.target.value) || 0 })}
+                            className="min-w-0 flex-1 rounded-xs border border-outline-variant bg-surface-container px-1 py-0.5 text-on-surface"
+                          />
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <PanelResizeRail orientation="horizontal" size={varsHeight} minSize={110} maxSize={520} onResize={setVarsHeight} />
+
+              {/* Debugger & Output */}
+              <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+                <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant font-title text-title-sm text-on-surface shrink-0">
+                  Debugger ({breakpoints.size} bp)
+                </div>
+                <div className="flex-1 overflow-y-auto p-gutter-xs space-y-gutter-sm font-mono text-mono-xs">
+                  <div>
+                    <div className="font-label text-label-sm text-on-surface-variant mb-1">Breakpoints</div>
+                    {breakpoints.size === 0 ? (
+                      <div className="text-on-surface-variant">None set</div>
+                    ) : (
+                      Array.from(breakpoints).map((nodeId) => {
+                        const node = graph.nodes.find((n) => n.id === nodeId);
+                        return (
+                          <div key={nodeId} className="flex items-center justify-between px-1 py-0.5 bg-surface-container-lowest rounded-xs mb-0.5">
+                            <span className="truncate text-on-surface">{node?.name || nodeId}</span>
+                            <button type="button" onClick={() => toggleBreakpoint(nodeId)} className="text-on-surface-variant hover:text-error">×</button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  <div className="border-t border-outline-variant pt-gutter-xs">
+                    <div className="font-label text-label-sm text-on-surface-variant mb-1">Watches</div>
+                    {watches.map((w) => (
+                      <div key={w} className="flex items-center justify-between px-1 py-0.5 bg-surface-container-lowest rounded-xs mb-0.5">
+                        <span className="text-on-surface">{w}</span>
+                        <span className="text-primary">{String(executor?.getVariable(w) ?? 'undefined')}</span>
+                      </div>
+                    ))}
+                    <input
+                      type="text"
+                      placeholder="Add watch + Enter…"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && e.currentTarget.value.trim()) {
+                          const val = e.currentTarget.value.trim();
+                          setWatches((prev) => [...prev, val]);
+                          e.currentTarget.value = '';
+                        }
+                      }}
+                      className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 text-on-surface"
+                    />
+                  </div>
+
+                  <div className="border-t border-outline-variant pt-gutter-xs">
+                    <div className="font-label text-label-sm text-on-surface-variant mb-1">Execution Log</div>
+                    <div className="space-y-0.5 max-h-40 overflow-y-auto text-on-surface-variant">
+                      {execLogs.length === 0 ? <div>Idle</div> : execLogs.map((l, i) => <div key={i}>{l}</div>)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </aside>
+          </>
+        )}
       </div>
     </div>
   );
 };
 
-// Helper components
-function VisualScriptNodeComponent({ node, isSelected, isBreakpoint, isExecuting, zoom, pan, onSelect, onDelete, onToggleBreakpoint, onConnectStart }: any) {
-  const def = getNodeDefinition(node.type);
-  const color = def?.color || '#888888';
-  const inputPorts = node.inputs.filter(p => p.type !== 'exec');
-  const execInputs = node.inputs.filter(p => p.type === 'exec');
-  const execOutputs = node.outputs.filter(p => p.type === 'exec');
-  const outputPorts = node.outputs.filter(p => p.type !== 'exec');
-
-  return (
-    <div
-      className={`absolute pointer-events-auto transition-all duration-100 ${
-        isSelected ? 'ring-2 ring-primary' : ''
-      } ${isBreakpoint ? 'ring-2 ring-error' : ''} ${isExecuting ? 'ring-2 ring-success animate-pulse' : ''}`}
-      style={{
-        left: node.position.x * zoom,
-        top: node.position.y * zoom,
-        transform: `scale(${zoom})`,
-        transformOrigin: '0 0',
-        zIndex: 10,
-      }}
-      onClick={e => { e.stopPropagation(); onSelect(); }}
-    >
-      <div className="rounded-xs shadow-lg min-w-[180px]" style={{ background: `linear-gradient(135deg, ${color}22, ${color}11)`, border: `1px solid ${color}88` }}>
-        {/* Header */}
-        <div className="flex items-center justify-between px-2 py-1" style={{ background: `${color}33`, borderBottom: `1px solid ${color}66`, borderRadius: '4px 4px 0 0' }}>
-          <span className="font-label text-label-sm text-on-surface truncate">{node.name}</span>
-          <div className="flex items-center gap-1">
-            <button onClick={e => { e.stopPropagation(); onToggleBreakpoint(); }} className="p-0.5 rounded hover:bg-surface-container" title="Toggle Breakpoint">
-              <span className="material-symbols-outlined text-[12px] text-error">radio_button_unchecked</span>
-            </button>
-            <button onClick={e => { e.stopPropagation(); }} className="p-0.5 rounded hover:bg-surface-container" title="Delete">
-              <span className="material-symbols-outlined text-[12px] text-on-surface-variant">close</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Exec inputs */}
-        <div className="px-2 py-1 space-y-1">
-          {execInputs.map(port => (
-            <div key={port.id} className="flex items-center gap-1" onMouseDown={e => { e.stopPropagation(); onConnectStart(node.id, port.id, false); }}>
-              <div className="w-2 h-2 rounded-full border-2 border-red-500 bg-surface-container-high" title={port.name} />
-              <span className="font-mono text-mono-xs text-on-surface-variant truncate">{port.name}</span>
-            </div>
-          ))}
-        </div>
-
-        {/* Data inputs */}
-        <div className="px-2 py-1 space-y-1 border-y border-outline-variant/50">
-          {inputPorts.map(port => (
-            <div key={port.id} className="flex items-center gap-1" onMouseDown={e => { e.stopPropagation(); onConnectStart(node.id, port.id, false); }}>
-              <div className="w-2 h-2 rounded-full border-2" style={{ borderColor: typeToColor(port.type), background: typeToColor(port.type) + '33' }} title={`${port.name}: ${port.type}`} />
-              <span className="font-mono text-mono-xs text-on-surface-variant truncate">{port.name}</span>
-            </div>
-          ))}
-        </div>
-
-        {/* Node properties (compact) */}
-        {Object.keys(node.properties).length > 0 && (
-          <div className="px-2 py-1 space-y-1 border-y border-outline-variant/50">
-            {Object.entries(node.properties).slice(0, 3).map(([key, value]) => (
-              <div key={key} className="flex items-center gap-1">
-                <span className="font-mono text-mono-xs text-on-surface-variant">{key}:</span>
-                <span className="font-mono text-mono-xs text-on-surface truncate">{String(value).slice(0, 20)}</span>
-              </div>
-            ))}
-            {Object.keys(node.properties).length > 3 && <span className="font-mono text-mono-xs text-on-surface-variant">…</span>}
-          </div>
-        )}
-
-        {/* Data outputs */}
-        <div className="px-2 py-1 space-y-1 border-y border-outline-variant/50">
-          {outputPorts.map(port => (
-            <div key={port.id} className="flex items-center justify-end gap-1" onMouseDown={e => { e.stopPropagation(); onConnectStart(node.id, port.id, true); }}>
-              <span className="font-mono text-mono-xs text-on-surface-variant truncate">{port.name}</span>
-              <div className="w-2 h-2 rounded-full border-2" style={{ borderColor: typeToColor(port.type), background: typeToColor(port.type) + '33' }} title={`${port.name}: ${port.type}`} />
-            </div>
-          ))}
-        </div>
-
-        {/* Exec outputs */}
-        <div className="px-2 py-1 space-y-1">
-          {execOutputs.map(port => (
-            <div key={port.id} className="flex items-center justify-end gap-1" onMouseDown={e => { e.stopPropagation(); onConnectStart(node.id, port.id, true); }}>
-              <span className="font-mono text-mono-xs text-on-surface-variant truncate">{port.name}</span>
-              <div className="w-2 h-2 rounded-full border-2 border-red-500 bg-surface-container-high" title={port.name} />
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function VisualScriptEdgeComponent({ edge, fromNode, toNode, isSelected, zoom, pan, onSelect, onDelete }: any) {
-  if (!fromNode || !toNode) return null;
-
-  const fromPort = fromNode.outputs.find(p => p.id === edge.fromPortId);
-  const toPort = toNode.inputs.find(p => p.id === edge.toPortId);
-  if (!fromPort || !toPort) return null;
-
-  const fromX = fromNode.position.x + 180; // approximate node width
-  const fromY = fromNode.position.y + 30 + (fromNode.outputs.findIndex(p => p.id === edge.fromPortId) * 24);
-  const toX = toNode.position.x;
-  const toY = toNode.position.y + 30 + (toNode.inputs.findIndex(p => p.id === edge.toPortId) * 24);
-
-  const midX = (fromX + toX) / 2;
-  const midY = (fromY + toY) / 2;
-
-  return (
-    <g onClick={e => { e.stopPropagation(); onSelect(); }}>
-      <path
-        d={`M ${fromX} ${fromY} C ${midX} ${fromY} ${midX} ${toY} ${toX} ${toY}`}
-        stroke={isSelected ? 'var(--primary)' : 'var(--outline-variant)'}
-        strokeWidth={isSelected ? 2.5 : 1.5}
-        fill="none"
-        strokeLinecap="round"
-        filter="drop-shadow(0 1px 2px rgba(0,0,0,0.2))"
-        onClick={e => { e.stopPropagation(); onSelect(); }}
-      />
-      {isSelected && (
-        <circle
-          cx={midX}
-          cy={midY}
-          r={6}
-          fill="var(--surface-container-lowest)"
-          stroke="var(--primary)"
-          strokeWidth={2}
-          onClick={e => { e.stopPropagation(); onDelete(); }}
-        />
-      )}
-    </g>
-  );
-}
-
-function VisualScriptConnectionPreview({ fromNodeId, fromPortId, isOutput, mousePos, zoom, pan }: any) {
-  if (!mousePos) return null;
-  const fromNode = graph.nodes.find(n => n.id === fromNodeId);
-  if (!fromNode) return null;
-  const port = isOutput 
-    ? fromNode.outputs.find(p => p.id === fromPortId)
-    : fromNode.inputs.find(p => p.id === fromPortId);
-  if (!port) return null;
-
-  const fromX = fromNode.position.x + (isOutput ? 180 : 0);
-  const fromY = fromNode.position.y + 30 + (isOutput 
-    ? fromNode.outputs.findIndex(p => p.id === fromPortId) * 24
-    : fromNode.inputs.findIndex(p => p.id === fromPortId) * 24);
-
-  return (
-    <svg className="absolute inset-0 pointer-events-none" style={{ overflow: 'visible' }}>
-      <path
-        d={`M ${fromX} ${fromY} C ${(fromX + mousePos.x) / 2} ${fromY} ${(fromX + mousePos.x) / 2} ${mousePos.y} ${mousePos.x} ${mousePos.y}`}
-        stroke="var(--primary)"
-        strokeWidth={2}
-        fill="none"
-        strokeLinecap="round"
-        strokeDasharray="5,5"
-      />
-      <circle cx={mousePos.x} cy={mousePos.y} r={6} fill="var(--primary)" stroke="var(--surface-container-lowest)" strokeWidth={2} />
-    </svg>
-  );
-}
-
-function VisualScriptConnectionLine({ fromNodeId, fromPortId, isOutput, zoom, pan }: any) {
-  // Similar to ConnectionPreview but for the actual connection line
-  return null;
-}
-
-function getMousePosition(): { x: number; y: number } | null {
-  // This would need to be tracked via mouse move events
-  return null;
-}
-
-function findNodeAtPosition(graph: any, x: number, y: number): any {
-  for (const node of graph.nodes) {
-    const nodeX = node.position.x;
-    const nodeY = node.position.y;
-    const nodeW = 180;
-    const nodeH = 30 + (node.inputs.length + node.outputs.length) * 24 + 50;
-    if (x >= nodeX && x <= nodeX + nodeW && y >= nodeY && y <= nodeY + nodeH) {
-      return node;
-    }
-  }
-  return null;
-}
-
-function findPortAtPosition(node: any, x: number, y: number, isOutput: boolean): any {
-  // Simplified - would need precise hit testing
-  return null;
-}
-
-function findEdgeAtPosition(edges: any[], x: number, y: number, pan: any, zoom: any): any {
-  // Simplified - would need precise hit testing
-  return null;
-}
-
 function typeToColor(type: string): string {
   switch (type) {
-    case 'exec': return '#FF6B6B';
+    case 'exec': return '#E06C75';
     case 'bool': return '#4ECDC4';
-    case 'int': return '#45B7D1';
-    case 'float': return '#45B7D1';
-    case 'vector2': return '#FFA07A';
-    case 'vector3': return '#FF8C69';
-    case 'vector4': return '#FF7F50';
-    case 'color': return '#DA70D6';
+    case 'int':
+    case 'float': return '#61AFEF';
+    case 'vector2':
+    case 'vector3':
+    case 'vector4': return '#98C379';
+    case 'color': return '#C678DD';
     case 'string': return '#98D8C8';
-    case 'entity': return '#FFD700';
-    case 'asset': return '#9370DB';
-    case 'any': return '#C0C0C0';
-    default: return '#888888';
+    case 'entity': return '#A9BED4';
+    default: return '#8A94A3';
   }
 }
 
-function canConnectPorts(connecting: any, node: any, port: any): boolean {
-  if (connecting.isOutput) {
-    const fromPort = node.outputs.find((p: any) => p.id === connecting.portId);
-    return fromPort && canConnect(fromPort.type, port.type);
-  } else {
-    const toPort = node.inputs.find((p: any) => p.id === connecting.portId);
-    return toPort && canConnect(port.type, toPort.type);
-  }
-}
-
-function createDefaultGraph(): any {
+function createDefaultGraph(): VisualScriptGraph {
   return {
     id: `graph_${Date.now()}`,
     name: 'New Visual Script',
@@ -797,6 +740,5 @@ function createDefaultGraph(): any {
     subGraphs: [],
   };
 }
-
 
 export default VisualScriptingWorkspace;

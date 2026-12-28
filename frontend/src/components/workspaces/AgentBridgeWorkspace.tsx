@@ -36,6 +36,7 @@ export const AgentBridgeWorkspace: React.FC = () => {
   const [cliInput, setCliInput] = useState(QUICK_COMMANDS[0]);
   const [leftWidth, setLeftWidth] = useState(400);
   const [rightWidth, setRightWidth] = useState(360);
+  const [macroHeight, setMacroHeight] = useState(250);
   const [cliResults, setCliResults] = useState<Array<{ cmd: string; ok: boolean; out: string }>>([
     {
       cmd: 'status --bridge',
@@ -146,7 +147,7 @@ export const AgentBridgeWorkspace: React.FC = () => {
                   key={i}
                   type="button"
                   onClick={() => setCliInput(cmd)}
-                  className="truncate bg-surface-container border border-outline-variant hover:border-primary rounded-xs px-gutter-xs py-1 text-left font-mono text-[10.5px] text-primary"
+                  className="truncate bg-surface-container border border-outline-variant hover:border-primary rounded-xs px-gutter-xs py-1 text-left font-mono text-mono-xs text-primary"
                 >
                   {cmd}
                 </button>
@@ -196,7 +197,7 @@ export const AgentBridgeWorkspace: React.FC = () => {
                   {prop.ops.map((op) => (
                     <div
                       key={op.id}
-                      className="bg-surface-container-lowest border border-outline-variant rounded-xs p-gutter-xs font-mono text-[10.5px]"
+                      className="bg-surface-container-lowest border border-outline-variant rounded-xs p-gutter-xs font-mono text-mono-xs"
                     >
                       <div className="text-on-surface">{op.description}</div>
                       <div className="text-primary">{op.cliCommand}</div>
@@ -230,10 +231,10 @@ export const AgentBridgeWorkspace: React.FC = () => {
 
         {/* Column 3: Batch Macros & CLI Undo Stream */}
         <section className="flex flex-col min-h-0 shrink-0 bg-surface-container-low" style={{ width: rightWidth }}>
-          <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface">
+          <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface shrink-0">
             Zero-Repetition Batch Macros
           </div>
-          <div className="p-gutter-sm flex flex-col gap-gutter-xs border-b border-outline-variant">
+          <div className="p-gutter-sm flex flex-col gap-gutter-xs overflow-y-auto shrink-0" style={{ height: macroHeight }}>
             <button
               type="button"
               onClick={() => applyBatchMacro('moss_timber')}
@@ -272,11 +273,19 @@ export const AgentBridgeWorkspace: React.FC = () => {
             </button>
           </div>
 
-          <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface flex items-center justify-between">
+          <PanelResizeRail
+            orientation="horizontal"
+            size={macroHeight}
+            minSize={110}
+            maxSize={520}
+            onResize={setMacroHeight}
+          />
+
+          <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface flex items-center justify-between shrink-0">
             <span>Recorded CLI Undo Stream</span>
             <span className="font-mono text-mono-sm text-primary">{undoStack.length}</span>
           </div>
-          <div className="flex-1 overflow-y-auto p-gutter-sm flex flex-col gap-1 font-mono text-[10.5px]">
+          <div className="flex-1 overflow-y-auto p-gutter-sm flex flex-col gap-1 font-mono text-mono-xs">
             {[...undoStack].reverse().map((tx) => (
               <div
                 key={tx.id}

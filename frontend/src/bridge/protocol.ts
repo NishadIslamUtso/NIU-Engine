@@ -32,6 +32,10 @@ export interface EntitySnapshot {
   org_env_ph?: number;
   /** GLB model path for this entity (parcels/structures; "" = procedural). */
   model_path?: string;
+  health?: number;
+  age?: number;
+  job?: string;
+  disabilities?: string[];
   /** Organism body cycle state (scene v6+; organisms only). */
   org_sex?: number;
   org_cycle_day?: number;
@@ -107,7 +111,7 @@ export type CoreResponse =
   | { type: 'step'; success: boolean; time_ms: number; error: string | null }
   | { type: 'reset'; success: boolean }
   | { type: 'command'; success: boolean; result: unknown; error: string | null }
-  | { type: 'scene'; version: number; tick: number; entities: EntitySnapshot[]; terrain: TerrainCellSnapshot[] }
+  | { type: 'scene'; version: number; tick: number; cell_size_m?: number; ticks_per_day?: number; day_length_irl_sec?: number; hour_of_day?: number; entities: EntitySnapshot[]; terrain: TerrainCellSnapshot[] }
   | { type: 'save_scene'; success: boolean; path: string | null; error: string | null }
   | { type: 'load_scene'; success: boolean; path: string | null; entities: number | null; error: string | null }
   | { type: 'entities'; entities: EntitySnapshot[] }

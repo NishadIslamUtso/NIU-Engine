@@ -37,6 +37,7 @@ export const SoftTissueWorkspace: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [leftWidth, setLeftWidth] = useState(256);
   const [rightWidth, setRightWidth] = useState(316);
+  const [bottomHeight, setBottomHeight] = useState(176);
 
   const latticeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const waveCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -274,7 +275,7 @@ export const SoftTissueWorkspace: React.FC = () => {
                 }`}
               >
                 <span className="truncate">{p.label}</span>
-                <span className="text-[10px] text-primary shrink-0">k={p.rigidity.toFixed(2)}</span>
+                <span className="text-mono-xs text-primary shrink-0">k={p.rigidity.toFixed(2)}</span>
               </button>
             );
           })}
@@ -397,17 +398,19 @@ export const SoftTissueWorkspace: React.FC = () => {
               avg stretch {avgStretch ? `${(avgStretch * 100).toFixed(0)}%` : '—'}
             </span>
           </div>
-          <div className="absolute top-gutter-sm right-gutter-sm pointer-events-none px-gutter-xs py-0.5 rounded-xs bg-surface-container-high/80 border border-outline-variant font-mono text-[11px] text-on-surface-variant">
+          <div className="absolute top-gutter-sm right-gutter-sm pointer-events-none px-gutter-xs py-0.5 rounded-xs bg-surface-container-high/80 border border-outline-variant font-mono text-mono-sm text-on-surface-variant">
             Click a node: core velocity impulse
           </div>
         </div>
 
-        <section className="h-44 bg-surface-container-low border-t border-outline-variant flex flex-col shrink-0 font-mono text-mono-sm">
+        <PanelResizeRail orientation="horizontal" invert value={bottomHeight} min={90} max={420} onChange={setBottomHeight} />
+
+        <section className="bg-surface-container-low flex flex-col shrink-0 font-mono text-mono-sm" style={{ height: bottomHeight }}>
           <div className="px-gutter-sm py-gutter-xs bg-surface-container border-b border-outline-variant flex items-center justify-between">
             <span className="font-title text-title-sm text-on-surface">
               Center Node Height (core parcel Y)
             </span>
-            <span className="text-[11px] text-primary">● offset from spawn (m)</span>
+            <span className="font-mono text-mono-xs text-primary">● offset from spawn (m)</span>
           </div>
           <div className="flex-1 min-h-0 p-gutter-xs">
             <canvas
@@ -498,7 +501,7 @@ export const SoftTissueWorkspace: React.FC = () => {
             onChange={(e) => setRigState((r) => ({ ...r, softMass: Number(e.target.value) }))}
             className="w-full"
           />
-          <div className="text-on-surface-variant text-[11px]">
+          <div className="text-on-surface-variant text-mono-sm">
             Preset “{currentSpec.label}” ≈ {currentSpec.youngsKpa} kPa tissue (descriptive; core PD units are authoritative here).
           </div>
         </div>

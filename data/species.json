@@ -597,6 +597,85 @@
    "breed_energy_min": 0.2,
    "offspring_size_mul": 0.5,
    "decline_curve": { "type": "accelerated", "senescence_start": 0.65, "assim_decline": 0.55, "mobility_decline": 0.5, "immunity_decline": 0.3, "wisdom_gain": 0.0 }
+  },
+  {
+   "id": 18, "name": "cow", "parent": 1, "sci_name": "Bos taurus", "diet": 1, "category": "livestock",
+   "maint_rate": 0.04, "reserve_fraction": 0.35, "growth_frac": 0.45, "bite_fraction": 0.22, "bite_cap": 0.2,
+   "assim_efficiency": 0.62, "breed_biomass": 18.0, "breed_energy_min": 2.5, "breed_cost_biomass": 5.0,
+   "breed_cost_energy": 1.2, "offspring_biomass": 3.0, "offspring_energy": 0.8, "lifespan": 12000.0,
+   "mature_height_m": 1.45, "crown_radius_m": 1.1, "roam_rate": 0.45, "habitat_water_min": 0.05,
+   "temp_min_c": -10.0, "temp_max_c": 38.0, "immunity": 0.35, "live_birth": true
+  },
+  {
+   "id": 19, "name": "dog", "parent": 4, "sci_name": "Canis lupus familiaris", "diet": 3, "category": "domestic",
+   "maint_rate": 0.035, "bite_fraction": 0.18, "bite_cap": 0.12, "assim_efficiency": 0.68,
+   "breed_biomass": 6.0, "breed_energy_min": 1.0, "breed_cost_biomass": 2.0, "breed_cost_energy": 0.5,
+   "offspring_biomass": 0.8, "offspring_energy": 0.3, "lifespan": 8000.0,
+   "mature_height_m": 0.65, "crown_radius_m": 0.45, "roam_rate": 1.1, "aggression": 0.3,
+   "temp_min_c": -15.0, "temp_max_c": 40.0, "immunity": 0.4, "live_birth": true
+  },
+  {
+   "id": 20, "name": "cat", "parent": 4, "sci_name": "Felis catus", "diet": 3, "category": "domestic",
+   "maint_rate": 0.03, "bite_fraction": 0.15, "bite_cap": 0.08, "assim_efficiency": 0.72,
+   "breed_biomass": 3.0, "breed_energy_min": 0.6, "breed_cost_biomass": 1.0, "breed_cost_energy": 0.3,
+   "offspring_biomass": 0.4, "offspring_energy": 0.15, "lifespan": 9000.0,
+   "mature_height_m": 0.35, "crown_radius_m": 0.3, "roam_rate": 1.0, "aggression": 0.25,
+   "temp_min_c": -5.0, "temp_max_c": 40.0, "immunity": 0.35, "live_birth": true
+  },
+  {
+   "id": 21, "name": "rat", "parent": 1, "sci_name": "Rattus norvegicus", "diet": 5, "category": "pest",
+   "maint_rate": 0.035, "bite_fraction": 0.2, "bite_cap": 0.06, "assim_efficiency": 0.6,
+   "breed_biomass": 0.8, "breed_energy_min": 0.2, "breed_cost_biomass": 0.3, "breed_cost_energy": 0.1,
+   "offspring_biomass": 0.12, "offspring_energy": 0.05, "lifespan": 2400.0,
+   "mature_height_m": 0.18, "crown_radius_m": 0.2, "roam_rate": 1.4, "aggression": 0.2,
+   "temp_min_c": -5.0, "temp_max_c": 42.0, "immunity": 0.45, "live_birth": true
+  },
+  {
+   "id": 22, "name": "fish", "parent": 1, "sci_name": "Cyprinus carpio", "diet": 5, "category": "aquatic",
+   "tags": ["aquatic", "egg_layer"], "maint_rate": 0.025, "bite_fraction": 0.18, "bite_cap": 0.08,
+   "assim_efficiency": 0.62, "breed_biomass": 1.8, "breed_energy_min": 0.5, "breed_cost_biomass": 0.6,
+   "breed_cost_energy": 0.25, "offspring_biomass": 0.15, "offspring_energy": 0.08, "lifespan": 5500.0,
+   "mature_height_m": 0.3, "crown_radius_m": 0.4, "roam_rate": 0.9, "habitat_water_min": 0.3,
+   "temp_min_c": 0.0, "temp_max_c": 34.0, "ph_min": 5.5, "ph_max": 9.0, "immunity": 0.3, "live_birth": false
+  },
+  {
+   "id": 23, "name": "ant", "parent": 2, "sci_name": "Formica rufa", "diet": 2, "category": "insect",
+   "tags": ["egg_layer"], "maint_rate": 0.02, "bite_fraction": 0.15, "bite_cap": 0.04,
+   "assim_efficiency": 0.55, "carrying_capacity": 250.0, "cohort_growth": 0.08, "cohort_mortality": 0.01,
+   "biomass_per": 0.005, "lifespan": 1800.0, "mature_height_m": 0.05, "crown_radius_m": 0.08,
+   "roam_rate": 1.1, "temp_min_c": 0.0, "temp_max_c": 42.0, "immunity": 0.35, "live_birth": false
+  },
+  {
+   "id": 24, "name": "sheep", "parent": 1, "sci_name": "Ovis aries", "diet": 1, "category": "livestock",
+   "maint_rate": 0.038, "bite_fraction": 0.22, "bite_cap": 0.14, "assim_efficiency": 0.64,
+   "breed_biomass": 8.0, "breed_energy_min": 1.5, "breed_cost_biomass": 2.5, "breed_cost_energy": 0.7,
+   "offspring_biomass": 1.4, "offspring_energy": 0.4, "lifespan": 8500.0,
+   "mature_height_m": 1.0, "crown_radius_m": 0.7, "roam_rate": 0.55,
+   "temp_min_c": -18.0, "temp_max_c": 36.0, "immunity": 0.32, "live_birth": true
+  },
+  {
+   "id": 25, "name": "chicken", "parent": 15, "sci_name": "Gallus gallus domesticus", "diet": 5, "category": "poultry",
+   "tags": ["egg_layer"], "maint_rate": 0.03, "bite_fraction": 0.15, "bite_cap": 0.05,
+   "assim_efficiency": 0.6, "breed_biomass": 1.6, "breed_energy_min": 0.4, "breed_cost_biomass": 0.5,
+   "breed_cost_energy": 0.2, "offspring_biomass": 0.18, "offspring_energy": 0.1, "lifespan": 4500.0,
+   "mature_height_m": 0.42, "crown_radius_m": 0.25, "roam_rate": 0.85,
+   "temp_min_c": -5.0, "temp_max_c": 40.0, "immunity": 0.28, "live_birth": false
+  },
+  {
+   "id": 26, "name": "horse", "parent": 1, "sci_name": "Equus ferus caballus", "diet": 1, "category": "livestock",
+   "maint_rate": 0.042, "bite_fraction": 0.24, "bite_cap": 0.22, "assim_efficiency": 0.62,
+   "breed_biomass": 16.0, "breed_energy_min": 2.4, "breed_cost_biomass": 4.5, "breed_cost_energy": 1.1,
+   "offspring_biomass": 2.8, "offspring_energy": 0.7, "lifespan": 14000.0,
+   "mature_height_m": 1.75, "crown_radius_m": 1.2, "roam_rate": 1.35,
+   "temp_min_c": -15.0, "temp_max_c": 38.0, "immunity": 0.35, "live_birth": true
+  },
+  {
+   "id": 27, "name": "frog", "parent": 1, "sci_name": "Rana temporaria", "diet": 5, "category": "amphibian",
+   "tags": ["aquatic", "egg_layer"], "maint_rate": 0.022, "bite_fraction": 0.16, "bite_cap": 0.05,
+   "assim_efficiency": 0.58, "breed_biomass": 0.6, "breed_energy_min": 0.2, "breed_cost_biomass": 0.2,
+   "breed_cost_energy": 0.1, "offspring_biomass": 0.08, "offspring_energy": 0.04, "lifespan": 3500.0,
+   "mature_height_m": 0.18, "crown_radius_m": 0.18, "roam_rate": 0.7, "habitat_water_min": 0.2,
+   "temp_min_c": 2.0, "temp_max_c": 36.0, "ph_min": 5.0, "ph_max": 8.5, "immunity": 0.25, "live_birth": false
   }
  ]
 }

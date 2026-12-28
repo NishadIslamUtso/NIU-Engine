@@ -64,7 +64,7 @@ export const BodilyWorkspace: React.FC = () => {
 
   const barTone = (key: string, val: number): 'pos' | 'mid' | 'neg' => {
     const normalized = val <= 1.0 && ['blood', 'health', 'willpower', 'hunger', 'thirst', 'fear', 'ill'].includes(key) ? val * 100 : val;
-    if (['hunger', 'thirst', 'sleep_pressure', 'social_need', 'fear', 'ill'].includes(key)) {
+    if (['hunger', 'thirst', 'sleep', 'sleep_pressure', 'social', 'social_need', 'fear', 'ill', 'injury', 'pain'].includes(key)) {
       return normalized > 70 ? 'neg' : normalized > 40 ? 'mid' : 'pos';
     }
     if (['willpower', 'blood', 'health'].includes(key)) {
@@ -190,7 +190,7 @@ export const BodilyWorkspace: React.FC = () => {
                   type="button"
                   disabled={!selectedAgentId || !infectDisorder.trim()}
                   onClick={async () => {
-                    const res = await runBridgeCommands([`contagion infect ${selectedAgentId} ${infectDisorder.trim()} 0.6`]);
+                    const res = await runBridgeCommands([`contagion infect ${selectedAgentId} ${infectDisorder.trim()} severity=0.6`]);
                     notify(res[0]?.output ?? 'Infected', res[0]?.ok ? 'success' : 'warn');
                     await loadAll();
                   }}

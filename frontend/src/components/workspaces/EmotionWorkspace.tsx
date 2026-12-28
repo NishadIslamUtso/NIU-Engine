@@ -22,7 +22,7 @@ const RULE_PRESETS = [
   'curfew:20:6',
 ];
 
-const JOBS = ['none', 'farmer', 'lumberjack', 'builder', 'herbalist', 'trader'];
+const JOBS = ['none', 'farmer', 'lumberjack', 'builder', 'herbalist', 'trader', 'fisher', 'cook', 'herder'];
 
 export const EmotionWorkspace: React.FC = () => {
   const { world, selectedEntity, runBridgeCommands, stepSimTicks, notify } = useNiuEngine();
@@ -106,12 +106,16 @@ export const EmotionWorkspace: React.FC = () => {
     setDisplayRules(dm ? dm[1].split(',').map((s) => s.trim()).filter(Boolean) : []);
 
     const dlgOut = res[3]?.output ?? '';
+    const dlgBody = dlgOut.replace(/^ok:\s*dialogues:\s*/i, '').trim();
     setDialogues(
-      dlgOut
-        .replace(/^ok:\s*/i, '')
-        .split(/[\n,]/)
-        .map((s) => s.trim().split(/\s+/)[0])
-        .filter((s) => s && s !== '(none)')
+      dlgBody && dlgBody !== '(none)'
+        ? dlgBody
+            .split(/\s*\|\s*/)
+            .map((entry) => entry.trim())
+            .filter(Boolean)
+            .map((entry) => entry.split(/\s+-\s+/)[0].trim())
+            .filter((s) => s && !s.includes('no dialogue'))
+        : []
     );
   }, [runBridgeCommands, selectedAgentId]);
 
@@ -349,14 +353,14 @@ export const EmotionWorkspace: React.FC = () => {
               </div>
             </section>
 
-            {/* Dialogue Trigger */}
+            {/* Dialogue Trigger & Interactive Response */}
             <section className="bg-surface-container border border-outline-variant rounded-xs p-gutter-sm flex flex-col gap-gutter-xs">
               <div className="font-title text-title-sm text-on-surface">Dialogue</div>
               <div className="flex flex-wrap gap-1">
                 {dialogues.length === 0 ? (
                   <span className="font-mono text-mono-xs text-on-surface-variant">No dialogues loaded</span>
                 ) : (
-                  dialogues.slice(0, 8).map((dlg) => (
+                  dialogues.slice(0, 10).map((dlg) => (
                     <button
                       key={dlg}
                       type="button"
@@ -373,9 +377,29 @@ export const EmotionWorkspace: React.FC = () => {
                 )}
               </div>
               {dialogueOut && (
-                <pre className="max-h-24 overflow-auto rounded-xs bg-surface-container-lowest p-gutter-xs font-mono text-mono-xs text-on-surface-variant whitespace-pre-wrap">
-                  {dialogueOut}
-                </pre>
+                <>
+                  <pre className="max-h-28 overflow-auto rounded-xs bg-surface-container-lowest p-gutter-xs font-mono text-mono-xs text-on-surface-variant whitespace-pre-wrap">
+                    {dialogueOut}
+                  </pre>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="font-mono text-mono-xs text-on-surface-variant">Respond:</span>
+                    {[0, 1, 2].map((idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        disabled={!selectedAgentId}
+                        onClick={async () => {
+                          const res = await runBridgeCommands([`dialogue_respond id=${selectedAgentId} choice=${idx}`]);
+                          setDialogueOut((prev) => `${prev}\n[choice ${idx}] ${res[0]?.output ?? ''}`);
+                          await loadAll();
+                        }}
+                        className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-mono text-mono-xs text-on-surface hover:border-primary disabled:opacity-40"
+                      >
+                        Choice {idx + 1}
+                      </button>
+                    ))}
+                  </div>
+                </>
               )}
             </section>
           </div>

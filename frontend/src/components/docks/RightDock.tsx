@@ -306,7 +306,7 @@ export const RightDock: React.FC = () => {
             />
             <div className="flex shrink-0 items-center gap-1">
               {selectedIds.length > 1 && (
-                <span className="rounded-xs bg-secondary-container px-1 py-0.5 font-mono text-[10px] text-on-secondary-container">
+                <span className="rounded-xs bg-secondary-container px-1 py-0.5 font-mono text-mono-xs text-on-secondary-container">
                   {selectedIds.length} sel
                 </span>
               )}
@@ -344,41 +344,51 @@ export const RightDock: React.FC = () => {
 
           {/* Type-specific Quick Actions (live Rust core commands) */}
           {selectedEntity.partKind === 'agent' && (
-            <div className="flex flex-wrap items-center gap-1 border-b border-outline-variant bg-surface-container-low px-gutter-sm py-gutter-xs">
-              <select
-                aria-label="Agent job"
-                defaultValue="none"
-                onChange={async (e) => {
-                  const res = await runBridgeCommands([`job ${selectedEntity.id} ${e.target.value}`]);
-                  notify(res[0]?.output ?? 'Job updated', res[0]?.ok ? 'success' : 'warn');
-                }}
-                className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-0.5 font-mono text-mono-xs text-on-surface"
-              >
-                {['none', 'farmer', 'lumberjack', 'builder', 'herbalist', 'trader'].map((role) => (
-                  <option key={role} value={role}>Job: {role}</option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => setActiveWorkspace('emotion')}
-                className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-primary hover:border-primary"
-              >
-                Emotions
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveWorkspace('bodily')}
-                className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-primary hover:border-primary"
-              >
-                Bodily
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveWorkspace('medical')}
-                className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-primary hover:border-primary"
-              >
-                Medical
-              </button>
+            <div className="flex flex-col gap-1 border-b border-outline-variant bg-surface-container-low px-gutter-sm py-gutter-xs">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-mono-xs text-on-surface-variant">
+                <span>HP: <strong className="text-on-surface">{Math.round(selectedEntity.health ?? selectedEntity.condition ?? 100)}</strong></span>
+                <span>Age: <strong className="text-on-surface">{selectedEntity.age ?? 0}t</strong></span>
+                <span>Job: <strong className="text-primary">{selectedEntity.job || 'none'}</strong></span>
+                {selectedEntity.disabilities && selectedEntity.disabilities.length > 0 && (
+                  <span className="text-tertiary">Traits: {selectedEntity.disabilities.join(', ')}</span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                <select
+                  aria-label="Agent job"
+                  value={selectedEntity.job || 'none'}
+                  onChange={async (e) => {
+                    const res = await runBridgeCommands([`job ${selectedEntity.id} ${e.target.value}`]);
+                    notify(res[0]?.output ?? 'Job updated', res[0]?.ok ? 'success' : 'warn');
+                  }}
+                  className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-0.5 font-mono text-mono-xs text-on-surface"
+                >
+                  {['none', 'farmer', 'lumberjack', 'builder', 'herbalist', 'trader', 'fisher', 'cook', 'herder'].map((role) => (
+                    <option key={role} value={role}>Job: {role}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setActiveWorkspace('emotion')}
+                  className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-primary hover:border-primary"
+                >
+                  Emotions
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveWorkspace('bodily')}
+                  className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-primary hover:border-primary"
+                >
+                  Bodily
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveWorkspace('medical')}
+                  className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-primary hover:border-primary"
+                >
+                  Medical
+                </button>
+              </div>
             </div>
           )}
           {selectedEntity.partKind === 'plant' && (
@@ -457,13 +467,89 @@ export const RightDock: React.FC = () => {
               />
               <button
                 type="button"
-                onClick={() => setShowPresetModal(true)}
+                onClick={() => setShowPresetModal((v) => !v)}
                 className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary"
               >
                 Presets
               </button>
             </div>
           </div>
+          {showPresetModal && (
+            <div className="border-b border-primary/50 bg-surface-container p-gutter-sm flex flex-col gap-1.5 font-mono text-mono-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-label text-label-sm text-primary">Material &amp; Weathering Presets</span>
+                <button type="button" onClick={() => setShowPresetModal(false)} className="text-on-surface-variant hover:text-on-surface">×</button>
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                {[
+                  { label: 'Fresh Oak', material: 'WoodPlanks', years: 0, hydration: 0.2, saltMolKg: 0.01 },
+                  { label: 'Aged Timber (10y)', material: 'WoodPlanks', years: 10, hydration: 0.45, saltMolKg: 0.05 },
+                  { label: 'Damp Stone (5y)', material: 'Stone', years: 5, hydration: 0.72, saltMolKg: 0.08 },
+                  { label: 'Weathered Iron', material: 'Iron', years: 12, hydration: 0.65, saltMolKg: 0.35 },
+                ].map((pr) => (
+                  <button
+                    key={pr.label}
+                    type="button"
+                    onClick={() => {
+                      selectedIds.forEach((eid) =>
+                        updateEntity(
+                          eid,
+                          { material: pr.material, years: pr.years, hydration: pr.hydration, saltMolKg: pr.saltMolKg },
+                          `Apply preset ${pr.label}`,
+                          `apply_editor_command set_exposure id=${eid} years=${pr.years} hydration=${pr.hydration} saltMolKg=${pr.saltMolKg}`
+                        )
+                      );
+                      notify(`Applied preset: ${pr.label}`, 'success');
+                      setShowPresetModal(false);
+                    }}
+                    className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-1 text-left text-on-surface hover:border-primary"
+                  >
+                    {pr.label}
+                  </button>
+                ))}
+              </div>
+              {presets.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-1 border-t border-outline-variant">
+                  {presets.map((p, idx) => (
+                    <button
+                      key={`${p.name}-${idx}`}
+                      type="button"
+                      onClick={() => {
+                        selectedIds.forEach((eid) => updateEntity(eid, p.properties as Record<string, any>, `Apply saved preset ${p.name}`, `apply_editor_command preset id=${eid} name=${p.name}`));
+                        setShowPresetModal(false);
+                      }}
+                      className="rounded-xs border border-outline-variant bg-surface-container-high px-1.5 py-0.5 text-primary hover:border-primary"
+                    >
+                      {p.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const next: InspectorPreset[] = [
+                    ...presets,
+                    {
+                      name: `Preset ${presets.length + 1}`,
+                      properties: {
+                        material: selectedEntity.material,
+                        years: selectedEntity.years,
+                        hydration: selectedEntity.hydration,
+                        saltMolKg: selectedEntity.saltMolKg,
+                      },
+                    },
+                  ];
+                  setPresets(next);
+                  savePresets(next);
+                  notify('Saved current inspector values as preset', 'success');
+                }}
+                className="self-start rounded-xs bg-primary-container px-gutter-xs py-0.5 font-label text-label-sm text-on-primary-container"
+              >
+                + Save Current as Preset
+              </button>
+            </div>
+          )}
           <div className="flex flex-col gap-gutter-xs border-b border-outline-variant p-gutter-sm">
             {(() => {
               const properties = [
@@ -499,12 +585,13 @@ export const RightDock: React.FC = () => {
           </div>
 
           {/* Transform (SI Units) */}
+          {(!inspectorFilter.trim() || 'transform position rotation scale x y z'.includes(inspectorFilter.trim().toLowerCase())) && (<>
           <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container-high px-gutter-sm py-gutter-xs">
             <span className="font-title text-title-sm text-on-surface">Transform</span>
             <div className="flex items-center gap-gutter-xs">
               <span className="font-mono text-mono-sm text-on-surface-variant">SI (m / deg)</span>
               {selectedIds.length > 1 && (
-                <span className="rounded-xs bg-secondary-container px-1 py-0.5 font-mono text-[10px] text-on-secondary-container">
+                <span className="rounded-xs bg-secondary-container px-1 py-0.5 font-mono text-mono-xs text-on-secondary-container">
                   {selectedIds.length} entities
                 </span>
               )}
@@ -541,8 +628,10 @@ export const RightDock: React.FC = () => {
               </div>
             ))}
           </div>
+          </>)}
 
           {/* Material & Aging */}
+          {(!inspectorFilter.trim() || 'material aging exposure years sun uv hydration salt moss'.includes(inspectorFilter.trim().toLowerCase())) && (<>
           <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container-high px-gutter-sm py-gutter-xs">
             <span className="font-title text-title-sm text-on-surface">Material &amp; Aging</span>
             <span className="font-mono text-mono-sm text-success">{selectedEntity.provenance}</span>
@@ -652,7 +741,7 @@ export const RightDock: React.FC = () => {
             </div>
 
             {exposurePreview && (
-              <div className="flex flex-col gap-0.5 rounded-xs border border-outline-variant bg-surface-container-lowest p-gutter-xs font-mono text-[11px] text-on-surface-variant">
+              <div className="flex flex-col gap-0.5 rounded-xs border border-outline-variant bg-surface-container-lowest p-gutter-xs font-mono text-mono-sm text-on-surface-variant">
                 <div className="flex items-center justify-between text-on-surface">
                   <span>Exposure Causes (NIU Log)</span>
                   {selectedEntity.colonization && (
@@ -721,20 +810,20 @@ export const RightDock: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveWorkspace('items')}
-                className="font-mono text-[11px] text-on-surface-variant hover:text-primary"
+                className="font-mono text-mono-sm text-on-surface-variant hover:text-primary"
               >
                 Item View
               </button>
               <button
                 type="button"
                 onClick={() => setShowCompPop((v) => !v)}
-                className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-mono text-[11px] text-primary hover:border-primary"
+                className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-mono text-mono-sm text-primary hover:border-primary"
               >
                 + Add
               </button>
             </div>
             {showCompPop && (
-              <div className="absolute right-2 top-full z-30 mt-0.5 flex w-44 flex-col rounded-xs border border-primary/60 bg-surface-container-high py-1 font-mono text-[11px]">
+              <div className="absolute right-2 top-full z-30 mt-0.5 flex w-44 flex-col rounded-xs border border-primary/60 bg-surface-container-high py-1 font-mono text-mono-sm">
                 {AVAILABLE_COMPONENTS.map((comp) => (
                   <button
                     key={comp}
@@ -751,7 +840,7 @@ export const RightDock: React.FC = () => {
               </div>
             )}
           </div>
-          <div className="flex flex-wrap gap-1 border-b border-outline-variant p-gutter-sm font-mono text-[11px]">
+          <div className="flex flex-wrap gap-1 border-b border-outline-variant p-gutter-sm font-mono text-mono-sm">
             {selectedEntity.components.map((comp) => (
               <span
                 key={comp}
@@ -768,6 +857,8 @@ export const RightDock: React.FC = () => {
               </span>
             ))}
           </div>
+
+          </>)}
 
           {/* Placement */}
           <div className="border-b border-outline-variant bg-surface-container-high px-gutter-sm py-gutter-xs font-title text-title-sm text-on-surface">
@@ -857,7 +948,7 @@ export const RightDock: React.FC = () => {
                   }`}
                 >
                   <div>{tx.label}</div>
-                  <div className="truncate text-[10px] opacity-80">{tx.cliCommand}</div>
+                  <div className="truncate text-mono-xs opacity-80">{tx.cliCommand}</div>
                 </div>
               ))
             )}
@@ -873,7 +964,7 @@ export const RightDock: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveChunk(0, 0)}
-              className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 text-[11px] text-on-surface hover:border-primary"
+              className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 text-mono-sm text-on-surface hover:border-primary"
             >
               Reset
             </button>
@@ -899,33 +990,33 @@ export const RightDock: React.FC = () => {
             })}
           </div>
 
-          <div className="grid grid-cols-3 gap-1 text-[11px]">
+          <div className="grid grid-cols-3 gap-1 text-mono-sm">
             <button
               type="button"
-              onClick={() => setActiveChunk(0, 0)}
+              onClick={() => setActiveChunk(45, 49)}
               className="truncate rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-1 text-on-surface-variant hover:border-primary"
             >
-              Coastal Spit
+              Town Square
             </button>
             <button
               type="button"
-              onClick={() => setActiveChunk(1, -1)}
+              onClick={() => setActiveChunk(32, 42)}
               className="truncate rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-1 text-on-surface-variant hover:border-primary"
             >
-              Timber Ridge
+              Farmlands
             </button>
             <button
               type="button"
-              onClick={() => setActiveChunk(-1, 1)}
+              onClick={() => setActiveChunk(56, 54)}
               className="truncate rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-1 text-on-surface-variant hover:border-primary"
             >
-              Shallow Cove
+              River Docks
             </button>
           </div>
 
           <div className="flex flex-col gap-gutter-2xs rounded-xs border border-outline-variant bg-surface-container p-gutter-sm">
             <div className="text-on-surface">
-              Detail: Full Cell Grid (1m) · Chunk ({world.activeChunk[0]}, {world.activeChunk[1]}) ·{' '}
+              Detail: {(world.terrain.cellSizeM || 1) > 1 ? `${world.terrain.cellSizeM}m grid` : '1m grid'} · Chunk ({world.activeChunk[0]}, {world.activeChunk[1]}) ·{' '}
               {activeChunkTelemetry.cellCount} cells
             </div>
             <div className="text-primary">

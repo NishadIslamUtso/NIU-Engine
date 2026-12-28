@@ -225,7 +225,7 @@ export const ItemDetailWorkspace: React.FC = () => {
                 }`}
               >
                 <span className="truncate">{ent.name}</span>
-                <span className="text-[10px] shrink-0">{ent.condition}%</span>
+                <span className="text-mono-xs shrink-0">{ent.condition}%</span>
               </button>
             );
           })}
@@ -296,7 +296,7 @@ export const ItemDetailWorkspace: React.FC = () => {
                 {lodBaked[activeItem.id] ? 'LOD0–2 Baked ✓' : 'Bake LODs'}
               </button>
               {lodBaked[activeItem.id] ? (
-                <span className="whitespace-nowrap font-mono text-[10px] text-success">proxies: baked (preview markers)</span>
+                <span className="whitespace-nowrap font-mono text-mono-xs text-success">proxies: baked (preview markers)</span>
               ) : null}
               <button
                 type="button"

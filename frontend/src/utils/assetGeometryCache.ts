@@ -512,3 +512,132 @@ export async function preloadMeshAssets(
     })
   );
 }
+
+// =========================================================================
+// Bundled Quaternius CC0 GLB Cache (shared geometry/materials, lazy load)
+// =========================================================================
+
+const bundledGlbCache = new Map<string, THREE.Group>();
+const bundledGlbPending = new Map<string, Promise<void>>();
+const bundledGlbFailed = new Set<string>();
+const bundledGlbListeners = new Set<() => void>();
+let bundledGlbVersion = 0;
+
+export function getBundledGlbVersion(): number {
+  return bundledGlbVersion;
+}
+
+export function onBundledGlbLoaded(cb: () => void): () => void {
+  bundledGlbListeners.add(cb);
+  return () => {
+    bundledGlbListeners.delete(cb);
+  };
+}
+
+let notifyTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleGlbNotify() {
+  bundledGlbVersion++;
+  if (notifyTimer) return;
+  notifyTimer = setTimeout(() => {
+    notifyTimer = null;
+    bundledGlbListeners.forEach((cb) => {
+      try { cb(); } catch { /* ignore listener error */ }
+    });
+  }, 120);
+}
+
+function normalizeGlbKey(relPath: string): string {
+  const clean = relPath.trim().replace(/\\/g, '/').replace(/^\.\//, '');
+  if (clean.startsWith('assets/3d/')) return clean;
+  if (clean.includes('/')) {
+    const file = clean.split('/').pop() || clean;
+    return `assets/3d/${file}`;
+  }
+  return `assets/3d/${clean}`;
+}
+
+export function preloadBundledGlb(relPath: string, targetHeightM?: number): Promise<void> {
+  const key = normalizeGlbKey(relPath);
+  const cacheKey = `${key}@${targetHeightM ?? 'auto'}`;
+  if (bundledGlbCache.has(cacheKey) || bundledGlbFailed.has(cacheKey)) return Promise.resolve();
+  const existing = bundledGlbPending.get(cacheKey);
+  if (existing) return existing;
+
+  const url = `./${key}`;
+  const p = new Promise<void>((resolve) => {
+    gltfLoader.load(
+      url,
+      (gltf) => {
+        try {
+          const raw = gltf.scene;
+          raw.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(raw);
+          const size = new THREE.Vector3();
+          const center = new THREE.Vector3();
+          box.getSize(size);
+          box.getCenter(center);
+
+          if (targetHeightM && targetHeightM > 0 && size.y > 0.001) {
+            const s = targetHeightM / size.y;
+            raw.scale.multiplyScalar(s);
+          } else {
+            const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+            if (maxDim > 30) raw.scale.multiplyScalar(8 / maxDim);
+          }
+          raw.updateMatrixWorld(true);
+          const scaledBox = new THREE.Box3().setFromObject(raw);
+          const scaledCenter = new THREE.Vector3();
+          scaledBox.getCenter(scaledCenter);
+          raw.position.x -= scaledCenter.x;
+          raw.position.z -= scaledCenter.z;
+          raw.position.y -= scaledBox.min.y;
+
+          const wrapper = new THREE.Group();
+          wrapper.add(raw);
+          wrapper.traverse((obj) => {
+            const m = obj as THREE.Mesh;
+            if (m.isMesh) {
+              m.castShadow = true;
+              m.receiveShadow = true;
+              m.userData = { ...(m.userData ?? {}), sharedAsset: true };
+            }
+          });
+          bundledGlbCache.set(cacheKey, wrapper);
+          scheduleGlbNotify();
+        } catch {
+          bundledGlbFailed.add(cacheKey);
+        } finally {
+          bundledGlbPending.delete(cacheKey);
+          resolve();
+        }
+      },
+      undefined,
+      () => {
+        bundledGlbFailed.add(cacheKey);
+        bundledGlbPending.delete(cacheKey);
+        resolve();
+      }
+    );
+  });
+  bundledGlbPending.set(cacheKey, p);
+  return p;
+}
+
+export function getBundledGlbClone(relPath: string, targetHeightM?: number): THREE.Group | null {
+  const key = normalizeGlbKey(relPath);
+  const cacheKey = `${key}@${targetHeightM ?? 'auto'}`;
+  const tpl = bundledGlbCache.get(cacheKey);
+  if (!tpl) {
+    void preloadBundledGlb(key, targetHeightM);
+    return null;
+  }
+  const clone = tpl.clone(true);
+  clone.traverse((obj) => {
+    const m = obj as THREE.Mesh;
+    if (m.isMesh) {
+      m.userData = { ...(m.userData ?? {}), sharedAsset: true };
+    }
+  });
+  return clone;
+}
+

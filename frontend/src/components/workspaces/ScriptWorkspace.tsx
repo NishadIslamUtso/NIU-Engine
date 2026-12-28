@@ -33,6 +33,7 @@ export const ScriptWorkspace: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [newName, setNewName] = useState('my_commands.txt');
   const [leftWidth, setLeftWidth] = useState(240);
+  const [outputHeight, setOutputHeight] = useState(140);
 
   // Persist script files locally so Electron-boot (empty virtual FS)
   // restores them; seed once from storage.
@@ -91,7 +92,7 @@ export const ScriptWorkspace: React.FC = () => {
       .filter((l) => l.length > 0 && !l.startsWith('#'));
 
   const validateLines = (text: string): string[] => {
-    if (/\bpub\s+fn\b/.test(text) || text.includes('{') || text.includes('}')) {
+    if (/\bpub\s+fn\b/.test(text) || /\bfn\s+[a-z_]+\s*\(/.test(text)) {
       return ['Rust source detected — this editor runs command scripts (one core command per line), not Rust code.'];
     }
     const errs: string[] = [];
@@ -398,7 +399,7 @@ export const ScriptWorkspace: React.FC = () => {
                 }`}
               >
                 <span className="truncate">{f.name}</span>
-                <span className="text-[10px] opacity-75">{f.kind}</span>
+                <span className="text-mono-xs opacity-75">{f.kind}</span>
               </button>
             );
           })}
@@ -590,19 +591,29 @@ export const ScriptWorkspace: React.FC = () => {
               ))}
             </div>
             {compiledLines.length > 0 && (
-              <pre className="shrink-0 max-h-32 overflow-y-auto bg-surface-container border border-outline-variant rounded-xs p-gutter-sm text-on-surface-variant whitespace-pre-wrap">
-                {compiledLines.join('\n')}
-              </pre>
+              <>
+                <PanelResizeRail
+                  orientation="horizontal"
+                  size={outputHeight}
+                  minSize={64}
+                  maxSize={380}
+                  onResize={setOutputHeight}
+                  invert
+                />
+                <pre className="shrink-0 overflow-y-auto bg-surface-container border border-outline-variant rounded-xs p-gutter-sm text-on-surface-variant whitespace-pre-wrap" style={{ height: outputHeight }}>
+                  {compiledLines.join('\n')}
+                </pre>
+              </>
             )}
           </div>
         )}
 
         {error ? (
-          <div className="bg-error-container border border-error rounded-xs px-gutter-sm py-gutter-xs text-[11px] text-on-error-container shrink-0">
+          <div className="bg-error-container border border-error rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-xs text-on-error-container shrink-0">
             Validation Error: {error}
           </div>
         ) : (
-          <div className="bg-surface-container border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs text-[11px] text-success shrink-0">
+          <div className="bg-surface-container border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-mono text-mono-xs text-success shrink-0">
             Ready · {scriptLines(draft).length} command line(s) · validation runs before save · {isElectron ? 'bridge: Electron (Rust core)' : 'bridge: mock preview (Run needs Electron)'}
           </div>
         )}
