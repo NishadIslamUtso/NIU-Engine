@@ -207,6 +207,30 @@ function makeMat(
   });
 }
 
+const MEDIEVAL_OUTFIT_PALETTES = [
+  '#4f6246', '#6b5344', '#3f5266', '#7a5c3c',
+  '#5d4d5b', '#7b6f52', '#4c5e61', '#6e4742',
+  '#5a6642', '#7d7463', '#49526b', '#634f38',
+];
+const outfitMatCache = new Map<string, THREE.MeshStandardMaterial>();
+
+function getTintedOutfitMaterial(src: THREE.MeshStandardMaterial, hex: string): THREE.MeshStandardMaterial {
+  const key = `${src.uuid}|${hex}`;
+  const cached = outfitMatCache.get(key);
+  if (cached) return cached;
+  const cloned = src.clone();
+  if (cloned.color) {
+    cloned.color.lerp(new THREE.Color(hex), 0.58);
+  } else {
+    cloned.color = new THREE.Color(hex);
+  }
+  cloned.roughness = 0.88;
+  cloned.metalness = 0.04;
+  cloned.needsUpdate = true;
+  outfitMatCache.set(key, cloned);
+  return cloned;
+}
+
 export function buildEntityMeshGroup(
   entity: EntityNode,
   materialSpecs: MaterialSpec[],
@@ -235,15 +259,45 @@ export function buildEntityMeshGroup(
     group.add(cachedImported);
   } else if (bundledClone) {
     // Age-accurate human SI scaling (infants ~0.73m, children ~0.96-1.75m, elders slightly stooped)
-    if (entity.partKind === 'agent' && typeof entity.age === 'number' && entity.age >= 0) {
-      if (entity.age < 250) {
-        bundledClone.scale.multiplyScalar(0.42);
-      } else if (entity.age < 1000) {
-        const s = 0.55 + 0.45 * ((entity.age - 250) / 750);
-        bundledClone.scale.multiplyScalar(s);
-      } else if (entity.age > 8500) {
-        bundledClone.scale.set(1.0, 0.94, 1.0);
+    // plus subtle adult height variation & cached medieval cloth/tunic tint palettes.
+    if (entity.partKind === 'agent') {
+      const h = stableHash(entity.id || entity.name || '0');
+      const adultVar = 0.94 + ((h % 14) / 100);
+      if (typeof entity.age === 'number' && entity.age >= 0) {
+        if (entity.age < 250) {
+          bundledClone.scale.multiplyScalar(0.42);
+        } else if (entity.age < 1000) {
+          const s = 0.55 + 0.45 * ((entity.age - 250) / 750);
+          bundledClone.scale.multiplyScalar(s * adultVar);
+        } else if (entity.age > 8500) {
+          bundledClone.scale.set(adultVar, 0.94 * adultVar, adultVar);
+        } else {
+          bundledClone.scale.multiplyScalar(adultVar);
+        }
+      } else {
+        bundledClone.scale.multiplyScalar(adultVar);
       }
+
+      const paletteHex = MEDIEVAL_OUTFIT_PALETTES[h % MEDIEVAL_OUTFIT_PALETTES.length];
+      bundledClone.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || !m.material) return;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        let changed = false;
+        const next = mats.map((rawMat) => {
+          const sm = rawMat as THREE.MeshStandardMaterial;
+          if (!sm || !('roughness' in sm) || !sm.color) return rawMat;
+          const mn = (sm.name || '').toLowerCase();
+          if (/skin|face|head|hand|arm|ear|lip|neck|eye|mouth|tooth|hair|beard|leather|boot|shoe|belt/.test(mn)) {
+            return rawMat;
+          }
+          changed = true;
+          return getTintedOutfitMaterial(sm, paletteHex);
+        });
+        if (changed) {
+          m.material = Array.isArray(m.material) ? next : next[0];
+        }
+      });
     }
     group.add(bundledClone);
     group.userData = { ...group.userData, isGlb: true, glbFile: glbSpec!.file };

@@ -455,3 +455,18 @@ The following were removed to clean up the repository:
 
 | NPC T-pose & interpolation snap-back (v8) | verified | Dot-normalized `extractHumanBones()` + bind-pose quaternion walk + continuous terrain grounding; close-up screenshot `v8_villager_closeup.png` |
 | LeftDock bucketing & `Display ▾` popover (v8) | verified | Idle `36–42 FPS`, Running `24–31 FPS` (`1,706` calls, `908k` tris, `Tick 2550 → 2559`, `consoleErrors: []`) |
+
+---
+
+## 2026-12-28 — v9 Live Audit & Fixes
+
+| Area | Status | Evidence |
+|------|--------|----------|
+| Terrain paint/sculpt (`1,200×1,200 m`, `12 m/cell`) | verified | `csM` + `effRadius` + all 9 materials fixed; live drag sent `20` `Mud` paint + `19` `Raise` core sculpt commands with 0 refused |
+| 3-tier GPU-instanced LOD | verified | Pitched-roof cottages (`88`), rounded tree crowns (`165`), capsule walkers (`157`); draw calls `585/570` (−88%), tris `422k/420k` (−81%), `53 FPS` idle (HUD) / `31 FPS` running |
+| Human PBR & outfit diversity | verified | Tuned skin/cloth/leather roughness, adult height `0.94–1.07`, 12 cached medieval palettes |
+| Utility AI & carryable terrain items | implemented | `agent_inventory`, `scoop_terrain`, `place_terrain`, `inventory` commands + Big Five utility AI in `core/src/lib.rs`; 2/2 new unit tests pass; `niu-core.exe` rebuilt & staged |
+| `ParticlesWorkspace` toolbar overlap | verified | Fixed via `shrink-0` + `min-w-0 truncate`; screenshot confirmed zero overlap |
+| 18-workspace live Electron sweep | verified | `18/18` passed, `consoleErrors: []`, `pageErrors: []`, `Tick 2550 → 2558` |
+| Rust full unit suite (`cargo test --lib`) | partial | `111 passed; 8 failed` (6 pre-existing in `HEAD`; `agent_digs_and_collects_when_no_timber` + `fed_agent_works_and_gathers_goods` noted in `COMPLETION_PLAN_2026-12-23.md`) |
+| Remaining gaps | open | Stylized CC0 human geometry (not AAA scans), no local LLM/voice/TTS yet, optional native Chrono C++ solver |

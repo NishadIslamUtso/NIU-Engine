@@ -762,6 +762,28 @@ export function preloadBundledGlb(relPath: string, targetHeightM?: number): Prom
                 hasSkin = true;
                 // Critical: never frustum-cull SkinnedMeshes whose bind-pose box lags animated bones
                 m.frustumCulled = false;
+                if (key.includes('human_') && m.material) {
+                  const mats = Array.isArray(m.material) ? m.material : [m.material];
+                  const tuned = mats.map((rawMat) => {
+                    const sm = rawMat as THREE.MeshStandardMaterial;
+                    if (!sm || !('roughness' in sm)) return rawMat;
+                    const cloned = sm.clone();
+                    const mn = (cloned.name || '').toLowerCase();
+                    if (/skin|face|head|hand|arm|ear|lip|neck/.test(mn)) {
+                      cloned.roughness = 0.68;
+                      cloned.metalness = 0.04;
+                    } else if (/leather|boot|shoe|belt|strap|buckle/.test(mn)) {
+                      cloned.roughness = 0.55;
+                      cloned.metalness = 0.04;
+                    } else {
+                      cloned.roughness = 0.88;
+                      cloned.metalness = 0.04;
+                    }
+                    cloned.needsUpdate = true;
+                    return cloned;
+                  });
+                  m.material = Array.isArray(m.material) ? tuned : tuned[0];
+                }
               } else {
                 upgradeBuildingMaterial(m, key);
               }

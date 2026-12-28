@@ -336,12 +336,12 @@ export const ParticlesWorkspace: React.FC = () => {
 
       {/* Center: Toolbar + Node Graph + Live Particle Preview Drawer */}
       <main className="bg-surface-container-lowest flex flex-col min-h-0 min-w-0 overflow-hidden flex-1">
-        <div className="h-8 bg-surface-container-low border-b border-outline-variant px-gutter-sm flex items-center justify-between gap-gutter-sm shrink-0 font-mono text-mono-sm">
-          <div className="flex items-center gap-gutter-xs overflow-x-auto no-scrollbar">
+        <div className="h-8 bg-surface-container-low border-b border-outline-variant px-gutter-sm flex items-center justify-between gap-gutter-sm shrink-0 overflow-hidden font-mono text-mono-sm">
+          <div className="flex shrink-0 items-center gap-gutter-xs">
             <button
               type="button"
               onClick={compileGraph}
-              className="whitespace-nowrap px-gutter-sm py-0.5 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110"
+              className="whitespace-nowrap shrink-0 px-gutter-sm py-0.5 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110"
             >
               Compile Graph
             </button>
@@ -353,7 +353,7 @@ export const ParticlesWorkspace: React.FC = () => {
                 }
                 setParticleSync((p) => ({ ...p, enabled: !p.enabled }));
               }}
-              className={`whitespace-nowrap px-gutter-xs py-0.5 rounded-xs border font-label text-label-sm ${
+              className={`whitespace-nowrap shrink-0 px-gutter-xs py-0.5 rounded-xs border font-label text-label-sm ${
                 particleSync.enabled
                   ? 'bg-secondary-container border-primary/50 text-on-secondary-container'
                   : 'bg-surface-container border-outline-variant text-on-surface-variant'
@@ -361,14 +361,21 @@ export const ParticlesWorkspace: React.FC = () => {
             >
               Emit in 3D Scene: {particleSync.enabled ? 'ON' : 'OFF'}
             </button>
-            <span className="whitespace-nowrap text-primary">
-              Backend: {settings.granularBackend} · Tick {simTick}
+            <span className="whitespace-nowrap shrink-0 text-primary">
+              {settings.granularBackend} · Tick {simTick}
             </span>
           </div>
-          <span className="whitespace-nowrap shrink-0 text-success">
+          <span
+            className="min-w-0 truncate text-right text-success"
+            title={
+              compiled && profile
+                ? `Compiled profile · emitter=${profile.emitterId} · rate=${profile.rate}/s · repose=${profile.repose}° · ${nodes.length} nodes · ${edges.length} links (recompile after slider/graph edits)`
+                : `Not compiled · ${nodes.length} nodes · ${edges.length} links — press Compile Graph (emission gated on it)`
+            }
+          >
             {compiled && profile
-              ? `Compiled profile · emitter=${profile.emitterId} · rate=${profile.rate}/s · repose=${profile.repose}° · ${nodes.length} nodes · ${edges.length} links (recompile after slider/graph edits)`
-              : `Not compiled · ${nodes.length} nodes · ${edges.length} links — press Compile Graph (emission gated on it)`}
+              ? `Compiled · ${profile.emitterId} · ${profile.rate}/s · ${profile.repose}° · ${nodes.length}N/${edges.length}L`
+              : `Not compiled · ${nodes.length}N/${edges.length}L`}
           </span>
         </div>
 

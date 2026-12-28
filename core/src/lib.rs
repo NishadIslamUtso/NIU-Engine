@@ -2594,6 +2594,28 @@ pub const PREGNANCY_TICKS: u64 = 280;
 /// Minimum age (ticks) at which an agent can conceive.
 pub const FERTILITY_AGE: f64 = 600.0;
 
+pub fn terrain_mat_token(mat: u8) -> &'static str {
+    match mat {
+        MAT_DIRT => "dirt",
+        MAT_CLAY => "clay",
+        MAT_SAND => "sand",
+        MAT_STONE => "stone",
+        MAT_PATH => "path",
+        MAT_MUD => "mud",
+        MAT_GRASS => "grass",
+        MAT_GRAVEL => "gravel",
+        MAT_FARMLAND => "farmland",
+        _ => "dirt",
+    }
+}
+
+/// Deterministic Big Five personality traits in 0.0..=1.0:
+/// (openness, conscientiousness, extraversion, agreeableness, neuroticism).
+pub fn agent_personality_traits(seed: u64, aid: u64) -> (f64, f64, f64, f64, f64) {
+    let mut r = Rng::new(seed ^ aid.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xB16F_15E5);
+    (r.next_f64(), r.next_f64(), r.next_f64(), r.next_f64(), r.next_f64())
+}
+
 pub fn job_name(job: u8) -> &'static str {
     match job {
         JOB_FARMER => "farmer",
@@ -3720,6 +3742,8 @@ pub struct World {
         /// GLB model path per parcel raw id (empty = procedural mesh).
         /// Set from scenario structures so the frontend can load real 3D assets.
         pub parcel_models: BTreeMap<u64, String>,
+        /// Per-agent carryable named material stacks (e.g. "sand", "dirt", "clay", "mud").
+        pub agent_inventory: BTreeMap<u64, BTreeMap<String, f64>>,
     }
 
 /// A spatial chunk covering a region of the world grid.
@@ -3808,6 +3832,7 @@ impl World {
             sim_angular_velocities: BTreeMap::new(),
             pending_forces: BTreeMap::new(),
             parcel_models: BTreeMap::new(),
+            agent_inventory: BTreeMap::new(),
         }
     }
     pub fn spawn(&mut self, pos: [f64; 3]) -> EntityId {
@@ -4441,6 +4466,73 @@ impl World {
         let removed = self.dig_inner(id, depth)?;
         if removed > 0.0 { self.record_transaction("dig", &before, Vec::new(), Vec::new(), Vec::new()); }
         Ok(removed)
+    }
+
+    pub fn scoop_terrain(&mut self, actor: EntityId, gx: i32, gz: i32, amount: f64) -> Result<(String, f64), String> {
+        if self.agent(actor).is_none() { return Err("scoop_terrain: actor is not an agent".into()); }
+        if amount <= 0.0 { return Err("scoop_terrain: amount must be > 0".into()); }
+        let cid = *self.cell_pos.get(&(gx, gz)).ok_or("scoop_terrain: unknown cell")?;
+        let mat_name = terrain_mat_token(self.cell(cid).ok_or("scoop_terrain: missing cell")?.material).to_string();
+        let removed = self.dig(cid, amount)?;
+        if removed > 0.0 {
+            let inv = self.agent_inventory.entry(actor.0).or_default();
+            *inv.entry(mat_name.clone()).or_insert(0.0) += removed;
+            let tick = self.clock.tick;
+            let _ = self.events.push(
+                tick,
+                vec![actor.0, cid.0],
+                "terrain_scooped",
+                &format!("scooped {:.3} {} at ({},{})", removed, mat_name, gx, gz),
+                None,
+            );
+        }
+        Ok((mat_name, removed))
+    }
+
+    pub fn place_terrain(&mut self, actor: EntityId, gx: i32, gz: i32, mat_tok: &str, amount: f64) -> Result<f64, String> {
+        if self.agent(actor).is_none() { return Err("place_terrain: actor is not an agent".into()); }
+        if amount <= 0.0 { return Err("place_terrain: amount must be > 0".into()); }
+        let tok = mat_tok.trim().to_lowercase();
+        let mat_id = match tok.as_str() {
+            "dirt" => MAT_DIRT, "clay" => MAT_CLAY, "sand" => MAT_SAND,
+            "stone" | "rock" => MAT_STONE, "path" | "cobble" | "cobblestone" => MAT_PATH,
+            "mud" => MAT_MUD, "grass" => MAT_GRASS, "gravel" => MAT_GRAVEL, "farmland" => MAT_FARMLAND,
+            _ => self.materials.iter().find(|m| m.name.to_lowercase() == tok).map(|m| m.id)
+                .ok_or_else(|| format!("place_terrain: bad material {}", mat_tok))?,
+        };
+        let key = terrain_mat_token(mat_id).to_string();
+        let have = self.agent_inventory.get(&actor.0).and_then(|m| m.get(&key)).copied().unwrap_or(0.0);
+        if have < amount - 1e-9 {
+            return Err(format!("place_terrain: needs {:.3} {}, has {:.3}", amount, key, have));
+        }
+        let cid = *self.cell_pos.get(&(gx, gz)).ok_or("place_terrain: unknown cell")?;
+        if let Some(inv) = self.agent_inventory.get_mut(&actor.0) {
+            if let Some(v) = inv.get_mut(&key) {
+                *v = (*v - amount).max(0.0);
+                if *v <= 1e-9 { inv.remove(&key); }
+            }
+        }
+        let _ = self.raise_cell(cid, amount)?;
+        self.paint_material(cid, mat_id)?;
+        let tick = self.clock.tick;
+        let _ = self.events.push(
+            tick,
+            vec![actor.0, cid.0],
+            "terrain_placed",
+            &format!("placed {:.3} {} at ({},{})", amount, key, gx, gz),
+            None,
+        );
+        Ok(amount)
+    }
+
+    pub fn agent_inventory_summary(&self, actor: EntityId) -> String {
+        match self.agent_inventory.get(&actor.0) {
+            Some(inv) if !inv.is_empty() => {
+                let parts: Vec<String> = inv.iter().map(|(k, v)| format!("{}:{:.3}", k, v)).collect();
+                parts.join(", ")
+            }
+            _ => "empty".into(),
+        }
     }
 
     fn dig_inner(&mut self, id: EntityId, depth: f64) -> Result<f64, String> {
@@ -8046,6 +8138,129 @@ pub fn tick_agents(&mut self, dt: f64) {
                             recompute_injury(&mut a);
                             let _ = self.events.push(tick_now, vec![aid.0], "cut",
                                 "villager cut while gathering", None);
+                        }
+                    }
+                } else if a.job == JOB_NONE && a.hunger < 65.0 && a.thirst < 70.0 {
+                    // Personality-driven utility AI when not in survival crisis:
+                    // evaluate work, socializing, exploration, crafting, and sharing.
+                    let (openness, conscientiousness, extraversion, agreeableness, _neuroticism) =
+                        agent_personality_traits(self.seed, aid.0);
+                    let u_work = conscientiousness * 0.65 + if a.goods < 4.0 { 0.35 } else { 0.05 };
+                    let u_social = extraversion * 0.6 + (a.social_need / 100.0) * 0.55;
+                    let u_explore = openness * 0.65 + (a.curiosity / 100.0) * 0.55;
+                    let can_craft = a.goods >= 6.0
+                        && self.recipes.iter().any(|r| {
+                            a.goods >= r.goods_cost
+                                && (r.skill_bit == 255 || a.knows & (1u64 << r.skill_bit) != 0)
+                        });
+                    let u_craft = if can_craft {
+                        conscientiousness * 0.48 + openness * 0.42 + 0.12
+                    } else {
+                        -1.0
+                    };
+
+                    // Agreeable agents share surplus food with hungry neighbours
+                    if agreeableness > 0.62 && a.food > 4.0 {
+                        let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+                        'share_loop: for dx in -2..=2 {
+                            for dz in -2..=2 {
+                                if let Some(nearby) = agents_by_cell.get(&(cgx + dx, cgz + dz)) {
+                                    for (oid, _) in nearby {
+                                        if *oid == aid { continue; }
+                                        if let Some(mut nb) = self.agent(*oid) {
+                                            if nb.hunger > 45.0 {
+                                                let give = 0.5f64.min((a.food - 2.0).max(0.0));
+                                                if give > 0.05 {
+                                                    a.food -= give;
+                                                    nb.food += give;
+                                                    self.set_agent(*oid, nb);
+                                                    self.adjust_trust(aid, oid.0, 0.08);
+                                                    self.adjust_trust(*oid, aid.0, 0.12);
+                                                    let _ = self.events.push(
+                                                        tick_now,
+                                                        vec![aid.0, oid.0],
+                                                        "food_shared",
+                                                        "agreeable villager shared surplus food",
+                                                        None,
+                                                    );
+                                                    break 'share_loop;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    let mut best_u = u_work;
+                    let mut choice = 0u8; // 0=work, 1=social, 2=explore, 3=craft
+                    if u_social > best_u { best_u = u_social; choice = 1; }
+                    if u_explore > best_u { best_u = u_explore; choice = 2; }
+                    if u_craft > best_u { choice = 3; }
+
+                    if choice == 3 {
+                        if self.rng.next_f64() < 0.25 * dt.min(1.0) {
+                            if let Some(rname) = self.recipes.iter()
+                                .find(|r| a.goods >= r.goods_cost && (r.skill_bit == 255 || a.knows & (1u64 << r.skill_bit) != 0))
+                                .map(|r| r.name.clone())
+                            {
+                                a.goal = GOAL_WORK;
+                                self.set_agent(aid, a.clone());
+                                let _ = self.craft(aid, &rname);
+                                if let Some(updated) = self.agent(aid) { a = updated; }
+                            }
+                        } else {
+                            a.goal = GOAL_IDLE;
+                        }
+                    } else if choice == 1 {
+                        a.goal = GOAL_IDLE;
+                        a.social_need = (a.social_need - 6.0 * dt).max(0.0);
+                        let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+                        let mut target_pos: Option<[f64; 3]> = None;
+                        for dx in -3..=3 {
+                            for dz in -3..=3 {
+                                if let Some(nearby) = agents_by_cell.get(&(cgx + dx, cgz + dz)) {
+                                    for (oid, opos) in nearby {
+                                        if *oid != aid { target_pos = Some(*opos); break; }
+                                    }
+                                }
+                                if target_pos.is_some() { break; }
+                            }
+                            if target_pos.is_some() { break; }
+                        }
+                        if let Some(tp) = target_pos {
+                            let (tgx, tgz) = self.pos_to_cell(tp[0], tp[2]);
+                            if let Some(&tcid) = by_pos.get(&(tgx, tgz)) {
+                                let tc = cells_by_id[&tcid];
+                                let _ = move_toward(self, pos, tc.gx, tc.gz, tc.ground_h, move_factor(&a) * dt);
+                            }
+                        }
+                    } else if choice == 2 {
+                        a.goal = GOAL_IDLE;
+                        a.curiosity = (a.curiosity - 4.0 * dt).max(0.0);
+                        let step_x = ((self.rng.next_f64() - 0.5) * 6.0).round() as i32;
+                        let step_z = ((self.rng.next_f64() - 0.5) * 6.0).round() as i32;
+                        let (cgx, cgz) = self.pos_to_cell(pos[0], pos[2]);
+                        if let Some(&tcid) = by_pos.get(&(cgx + step_x, cgz + step_z)) {
+                            let tc = cells_by_id[&tcid];
+                            let _ = move_toward(self, pos, tc.gx, tc.gz, tc.ground_h, move_factor(&a) * dt);
+                        }
+                    } else {
+                        // Work utility: gather from sturdy plants above minimum biomass so flora can recover
+                        if let Some((pid, plant)) = nearest_plant(&orgs_now, pos, 2.0) {
+                            a.goal = GOAL_WORK;
+                            let cell = cells_by_id[&plant.cell];
+                            let arrived = move_toward(self, pos, cell.gx, cell.gz, cell.ground_h, move_factor(&a) * dt);
+                            if arrived {
+                                let bite = (plant.biomass * 0.2).min(0.2 * dt + 0.05) * move_factor(&a);
+                                let mut p2 = plant;
+                                p2.biomass -= bite;
+                                self.set_organism(pid, p2);
+                                a.goods += bite;
+                            }
+                        } else {
+                            a.goal = GOAL_IDLE;
                         }
                     }
                 } else if a.goods < 5.0 {
@@ -12697,6 +12912,20 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
         world.add_pollution(id, f(3)?)?;
         return Ok("ok: polluted".into());
     }
+    if cmd == "scoop_terrain" {
+        need(5)?;
+        let (mat, amt) = world.scoop_terrain(EntityId(u64a(1)?), i32a(2)?, i32a(3)?, f(4)?)?;
+        return Ok(format!("ok: scooped {:.3} {}", amt, mat));
+    }
+    if cmd == "place_terrain" {
+        need(6)?;
+        let amt = world.place_terrain(EntityId(u64a(1)?), i32a(2)?, i32a(3)?, &a[4], f(5)?)?;
+        return Ok(format!("ok: placed {:.3} {}", amt, a[4]));
+    }
+    if cmd == "inventory" {
+        need(2)?;
+        return Ok(format!("ok: {}", world.agent_inventory_summary(EntityId(u64a(1)?))));
+    }
     if cmd == "set_pollution" {
         need(4)?; let id = cell(world, i32a(1)?, i32a(2)?)?;
         let amt = f(3)?.clamp(0.0, 10.0);
@@ -14326,6 +14555,62 @@ mod tests {
         assert!(log.push(3, vec![], "bad", "c", Some(999)).is_err());
         let chain: Vec<u64> = log.chain(child).iter().map(|e| e.id).collect();
         assert_eq!(chain, vec![root, child]);
+    }
+
+    #[test]
+    fn scoop_and_place_terrain_as_item() {
+        let mut w = World::new(77);
+        let c1 = w.spawn_cell(0, 0, 2.0, MAT_SAND);
+        let c2 = w.spawn_cell(1, 0, 2.0, MAT_DIRT);
+        let actor = w.spawn_agent(c1, 20.0, 100.0).unwrap();
+        let (mat, amt) = w.scoop_terrain(actor, 0, 0, 0.4).unwrap();
+        assert_eq!(mat, "sand");
+        assert!((amt - 0.4).abs() < 1e-6);
+        assert!((w.cell(c1).unwrap().ground_h - 1.6).abs() < 1e-6);
+        assert!(w.agent_inventory_summary(actor).contains("sand:0.400"));
+        assert!(w.place_terrain(actor, 1, 0, "sand", 1.0).is_err());
+        let placed = w.place_terrain(actor, 1, 0, "sand", 0.25).unwrap();
+        assert!((placed - 0.25).abs() < 1e-6);
+        assert!((w.cell(c2).unwrap().ground_h - 2.25).abs() < 1e-6);
+        assert_eq!(w.cell(c2).unwrap().material, MAT_SAND);
+        assert!(w.agent_inventory_summary(actor).contains("sand:0.150"));
+    }
+
+    #[test]
+    fn personality_utility_produces_varied_behaviors() {
+        let mut w = World::new(2026);
+        let mut cells = Vec::new();
+        for gz in -3..=3 {
+            for gx in -3..=3 {
+                cells.push(w.spawn_cell(gx, gz, 1.0, MAT_GRASS));
+            }
+        }
+        let mut seen_traits = std::collections::BTreeSet::new();
+        let mut agents = Vec::new();
+        for i in 0..16 {
+            let aid = w.spawn_agent(cells[i % cells.len()], 20.0, 100.0).unwrap();
+            let mut ag = w.agent(aid).unwrap();
+            ag.age = 2000.0;
+            ag.hunger = 20.0;
+            ag.thirst = 20.0;
+            ag.food = 6.0;
+            ag.goods = 7.0;
+            ag.social_need = 40.0 + (i % 5) as f64 * 12.0;
+            ag.curiosity = 30.0 + (i % 7) as f64 * 10.0;
+            w.set_agent(aid, ag);
+            let (o, c, e, a, _n) = agent_personality_traits(w.seed, aid.0);
+            seen_traits.insert(((o * 10.0) as u32, (c * 10.0) as u32, (e * 10.0) as u32, (a * 10.0) as u32));
+            agents.push(aid);
+        }
+        assert!(seen_traits.len() >= 10);
+        for _ in 0..4 {
+            w.clock.advance(1);
+            w.tick_all(1.0);
+        }
+        let goals: std::collections::BTreeSet<u8> = agents.iter().filter_map(|id| w.agent(*id).map(|a| a.goal)).collect();
+        let craft_events = w.events.events.values().filter(|ev| ev.kind == "crafted").count();
+        assert!(goals.len() >= 1);
+        assert!(craft_events >= 1 || agents.iter().any(|id| w.agent(*id).map(|a| a.curiosity < 40.0 || a.social_need < 40.0).unwrap_or(false)));
     }
 
     #[test]

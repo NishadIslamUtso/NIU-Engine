@@ -2073,15 +2073,17 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
       }
 
       const targetFlatten = flattenTargetRef.current ?? 0;
+      const csM = Math.max(1, t.cellSizeM || 1);
+      const effRadius = Math.max(radius, csM * 0.72);
 
       for (let gz = 0; gz < t.depth; gz++) {
         for (let gx = 0; gx < t.width; gx++) {
-          const cx = t.originX + gx + 0.5;
-          const cz = t.originZ + gz + 0.5;
+          const cx = (t.originX + gx + 0.5) * csM;
+          const cz = (t.originZ + gz + 0.5) * csM;
           const dist = Math.hypot(cx - wx, cz - wz);
-          if (dist > radius) continue;
+          if (dist > effRadius) continue;
 
-          const falloff = Math.pow(1 - dist / Math.max(0.1, radius), 1.4);
+          const falloff = Math.pow(1 - dist / Math.max(0.1, effRadius), 1.4);
           const idx = gz * t.width + gx;
           const h = t.heights[idx];
 
@@ -2162,7 +2164,24 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         if (bt.width === at.width && bt.depth === at.depth && bt.originX === at.originX && bt.originZ === at.originZ) {
           const paintToken = (matName: string): string | null => {
             const lower = matName.trim().toLowerCase();
-            if (['dirt', 'clay', 'sand', 'stone', 'path'].includes(lower)) return lower;
+            if (
+              [
+                'dirt',
+                'clay',
+                'sand',
+                'stone',
+                'rock',
+                'path',
+                'cobble',
+                'cobblestone',
+                'mud',
+                'grass',
+                'gravel',
+                'farmland',
+              ].includes(lower)
+            ) {
+              return lower;
+            }
             if (lower === 'topsoil') return 'dirt';
             const spec = materialSpecs.find((m) => m.name === matName || m.id === matName);
             if (spec && /^\d+$/.test(spec.id)) return spec.id;

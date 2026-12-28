@@ -684,6 +684,10 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     activeChunkBox: THREE.LineSegments;
     brushRing: THREE.Mesh;
     grainsInstanced: THREE.InstancedMesh;
+    lodBuildingsIM: THREE.InstancedMesh;
+    lodBuildingRoofsIM: THREE.InstancedMesh;
+    lodTreesIM: THREE.InstancedMesh;
+    lodAgentsIM: THREE.InstancedMesh;
     sceneParticles: THREE.Points;
     selectionHelper: THREE.BoxHelper;
     entityMap: Map<string, THREE.Group>;
@@ -1004,6 +1008,66 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     grainsInstanced.visible = false;
     scene.add(grainsInstanced);
 
+    // 3-Tier GPU-Instanced LOD Layers (1 draw call each for mid/far buildings, roofs, trees & agents)
+    const lodBuildingGeo = new THREE.BoxGeometry(6.6, 4.6, 5.4);
+    lodBuildingGeo.translate(0, 2.3, 0);
+    const lodBuildingMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.92,
+      metalness: 0.03,
+    });
+    const lodBuildingsIM = new THREE.InstancedMesh(lodBuildingGeo, lodBuildingMat, 400);
+    lodBuildingsIM.castShadow = false;
+    lodBuildingsIM.receiveShadow = true;
+    lodBuildingsIM.frustumCulled = false;
+    lodBuildingsIM.count = 0;
+    scene.add(lodBuildingsIM);
+
+    const lodRoofGeo = new THREE.ConeGeometry(5.2, 2.8, 4);
+    lodRoofGeo.rotateY(Math.PI / 4);
+    lodRoofGeo.scale(1.06, 1.0, 0.9);
+    lodRoofGeo.translate(0, 6.0, 0);
+    const lodRoofMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.9,
+      metalness: 0.03,
+    });
+    const lodBuildingRoofsIM = new THREE.InstancedMesh(lodRoofGeo, lodRoofMat, 400);
+    lodBuildingRoofsIM.castShadow = false;
+    lodBuildingRoofsIM.receiveShadow = true;
+    lodBuildingRoofsIM.frustumCulled = false;
+    lodBuildingRoofsIM.count = 0;
+    scene.add(lodBuildingRoofsIM);
+
+    const lodTreeGeo = new THREE.DodecahedronGeometry(2.8, 0);
+    lodTreeGeo.scale(1.0, 1.25, 1.0);
+    lodTreeGeo.translate(0, 6.0, 0);
+    const lodTreeMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.94,
+      metalness: 0.02,
+    });
+    const lodTreesIM = new THREE.InstancedMesh(lodTreeGeo, lodTreeMat, 500);
+    lodTreesIM.castShadow = false;
+    lodTreesIM.receiveShadow = true;
+    lodTreesIM.frustumCulled = false;
+    lodTreesIM.count = 0;
+    scene.add(lodTreesIM);
+
+    const lodAgentGeo = new THREE.CapsuleGeometry(0.28, 1.15, 4, 6);
+    lodAgentGeo.translate(0, 0.85, 0);
+    const lodAgentMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.85,
+      metalness: 0.04,
+    });
+    const lodAgentsIM = new THREE.InstancedMesh(lodAgentGeo, lodAgentMat, 400);
+    lodAgentsIM.castShadow = false;
+    lodAgentsIM.receiveShadow = true;
+    lodAgentsIM.frustumCulled = false;
+    lodAgentsIM.count = 0;
+    scene.add(lodAgentsIM);
+
     // Coastal Particle Emitter synced with Particles workspace
     const pCount = settings.maxParticles;
     const pPositions = new Float32Array(pCount * 3);
@@ -1060,6 +1124,10 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       activeChunkBox,
       brushRing,
       grainsInstanced,
+      lodBuildingsIM,
+      lodBuildingRoofsIM,
+      lodTreesIM,
+      lodAgentsIM,
       sceneParticles,
       selectionHelper,
       entityMap,
@@ -1232,9 +1300,10 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         });
 
         if (st.toolMode === 'terrain') {
+          const csMNow = Math.max(1, st.world.terrain.cellSizeM || 1);
           brushRing.visible = true;
-          brushRing.position.set(hit.x, hit.y + 0.06, hit.z);
-          brushRing.scale.setScalar(st.brushRadius);
+          brushRing.position.set(hit.x, hit.y + 0.08, hit.z);
+          brushRing.scale.setScalar(Math.max(st.brushRadius, csMNow * 0.72));
         } else {
           brushRing.visible = false;
         }
@@ -1316,12 +1385,27 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     const cullFrustum = new THREE.Frustum();
     const cullProjMat = new THREE.Matrix4();
     const cullSphere = new THREE.Sphere();
+    const lodMatrix = new THREE.Matrix4();
+    const lodPos = new THREE.Vector3();
+    const lodQuat = new THREE.Quaternion();
+    const lodScale = new THREE.Vector3();
+    const lodColor = new THREE.Color();
+    const lodBuildingTints = [0x6e5f4f, 0x625243, 0x5d564c, 0x6a5c4d];
+    const lodRoofTints = [0x4c362c, 0x3e3936, 0x5b3f30, 0x453b34];
+    const lodTreeTints = [0x3b582d, 0x324d27, 0x476434, 0x2c4424];
+    const lodAgentTints = [
+      0x4f6246, 0x6b5344, 0x3f5266, 0x7a5c3c,
+      0x5d4d5b, 0x7b6f52, 0x4c5e61, 0x6e4742,
+      0x5a6642, 0x7d7463, 0x49526b, 0x634f38,
+    ];
+    let lodCounts = { buildings: 0, trees: 0, agents: 0 };
 
     (window as unknown as { __niuRenderStats?: () => unknown }).__niuRenderStats = () => ({
       calls: renderer!.info.render.calls,
       triangles: renderer!.info.render.triangles,
       totalGroups: entityMap.size,
       visibleGroups: Array.from(entityMap.values()).filter((g) => g.visible).length,
+      lodCounts: { ...lodCounts },
     });
     (window as unknown as { __niuFocusAgent?: () => unknown }).__niuFocusAgent = () => {
       const ctxNow = threeRef.current;
@@ -1559,7 +1643,18 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       ctx.activeCam.updateMatrixWorld();
       cullProjMat.multiplyMatrices(ctx.activeCam.projectionMatrix, ctx.activeCam.matrixWorldInverse);
       cullFrustum.setFromProjectionMatrix(cullProjMat);
-      const maxAnimDistSq = 95 * 95;
+      const maxAnimDistSq = 65 * 65;
+      let lodB = 0;
+      let lodT = 0;
+      let lodA = 0;
+      const hashId = (s: string) => {
+        let h = 2166136261;
+        for (let i = 0; i < s.length; i++) {
+          h ^= s.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return h >>> 0;
+      };
       ctx.entityMap.forEach((grp, id) => {
         // Never overwrite an entity while the user is actively dragging its gizmo!
         const isGizmoTarget = ctx.isDraggingGizmo && id === stLoop.world.selectedId;
@@ -1621,31 +1716,86 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         const ddz = grp.position.z - camPos.z;
         const distSq = ddx * ddx + ddy * ddy + ddz * ddz;
 
-        // Per-frame frustum + distance LOD culling (selected entity always stays visible)
+        // 3-Tier GPU-Instanced LOD: Tier 0 = full GLB, Tier 1 = batched InstancedMesh, Tier 2 = culled
         if (id === stLoop.world.selectedId) {
           grp.visible = true;
         } else {
           const oh = Number(grp.userData.orgHeightM ?? 0);
-          let maxDist = 85;
-          let cullR = 4;
+          const dist = Math.sqrt(distSq);
           if (pk === 'structure') {
-            maxDist = 380;
-            cullR = 18;
+            if (dist < 160) {
+              const inView = cullFrustum.intersectsSphere(cullSphere.set(grp.position, 18));
+              grp.visible = inView;
+              if (!inView) return;
+            } else if (dist <= 900 && lodB < 400 && cullFrustum.intersectsSphere(cullSphere.set(grp.position, 18))) {
+              grp.visible = false;
+              lodPos.copy(grp.position);
+              lodQuat.copy(grp.quaternion);
+              lodScale.copy(grp.scale);
+              lodMatrix.compose(lodPos, lodQuat, lodScale);
+              const bh = hashId(id);
+              ctx.lodBuildingsIM.setMatrixAt(lodB, lodMatrix);
+              lodColor.setHex(lodBuildingTints[bh % lodBuildingTints.length]);
+              ctx.lodBuildingsIM.setColorAt(lodB, lodColor);
+              ctx.lodBuildingRoofsIM.setMatrixAt(lodB, lodMatrix);
+              lodColor.setHex(lodRoofTints[bh % lodRoofTints.length]);
+              ctx.lodBuildingRoofsIM.setColorAt(lodB, lodColor);
+              lodB++;
+              return;
+            } else {
+              grp.visible = false;
+              return;
+            }
           } else if (pk === 'plant' && oh >= 3.0) {
-            maxDist = 340;
-            cullR = 14;
-          } else if (pk === 'agent' || grp.userData.hasSkin) {
-            maxDist = 95;
-            cullR = 4;
+            if (dist < 125) {
+              const inView = cullFrustum.intersectsSphere(cullSphere.set(grp.position, 14));
+              grp.visible = inView;
+              if (!inView) return;
+            } else if (dist <= 780 && lodT < 500 && cullFrustum.intersectsSphere(cullSphere.set(grp.position, 14))) {
+              grp.visible = false;
+              lodPos.copy(grp.position);
+              lodQuat.copy(grp.quaternion);
+              const ts = Math.max(0.55, Math.min(1.6, oh / 9.5));
+              lodScale.set(grp.scale.x * ts, grp.scale.y * ts, grp.scale.z * ts);
+              lodMatrix.compose(lodPos, lodQuat, lodScale);
+              ctx.lodTreesIM.setMatrixAt(lodT, lodMatrix);
+              lodColor.setHex(lodTreeTints[hashId(id) % lodTreeTints.length]);
+              ctx.lodTreesIM.setColorAt(lodT, lodColor);
+              lodT++;
+              return;
+            } else {
+              grp.visible = false;
+              return;
+            }
+          } else if (pk === 'agent') {
+            if (dist < 60) {
+              const inView = cullFrustum.intersectsSphere(cullSphere.set(grp.position, 4));
+              grp.visible = inView;
+              if (!inView) return;
+            } else if (dist <= 300 && lodA < 400 && cullFrustum.intersectsSphere(cullSphere.set(grp.position, 4))) {
+              grp.visible = false;
+              lodPos.copy(grp.position);
+              lodQuat.copy(grp.quaternion);
+              lodScale.copy(grp.scale);
+              lodMatrix.compose(lodPos, lodQuat, lodScale);
+              ctx.lodAgentsIM.setMatrixAt(lodA, lodMatrix);
+              lodColor.setHex(lodAgentTints[hashId(id) % lodAgentTints.length]);
+              ctx.lodAgentsIM.setColorAt(lodA, lodColor);
+              lodA++;
+              return;
+            } else {
+              grp.visible = false;
+              return;
+            }
+          } else {
+            const inView =
+              dist < 75 && cullFrustum.intersectsSphere(cullSphere.set(grp.position, 4));
+            grp.visible = inView;
+            if (!inView) return;
           }
-          const inView =
-            distSq <= maxDist * maxDist &&
-            cullFrustum.intersectsSphere(cullSphere.set(grp.position, cullR));
-          grp.visible = inView;
-          if (!inView) return;
         }
 
-        // Skip distant skeletal / mixer updates beyond 95 m from camera for smooth FPS
+        // Skip distant skeletal / mixer updates beyond 65 m from camera for smooth FPS
         if (distSq > maxAnimDistSq) return;
 
         // Drive embedded GLB AnimationMixers (animals: Cow, Horse, Dog, Deer, Sheep, Snake, Fish, Rat, Frog)
@@ -1716,6 +1866,20 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           poseAxis('Head', 'localUp', Math.sin(tSec * 0.65 + seedOff * 1.7) * 0.18);
         }
       });
+
+      ctx.lodBuildingsIM.count = lodB;
+      ctx.lodBuildingsIM.instanceMatrix.needsUpdate = true;
+      if (ctx.lodBuildingsIM.instanceColor) ctx.lodBuildingsIM.instanceColor.needsUpdate = true;
+      ctx.lodBuildingRoofsIM.count = lodB;
+      ctx.lodBuildingRoofsIM.instanceMatrix.needsUpdate = true;
+      if (ctx.lodBuildingRoofsIM.instanceColor) ctx.lodBuildingRoofsIM.instanceColor.needsUpdate = true;
+      ctx.lodTreesIM.count = lodT;
+      ctx.lodTreesIM.instanceMatrix.needsUpdate = true;
+      if (ctx.lodTreesIM.instanceColor) ctx.lodTreesIM.instanceColor.needsUpdate = true;
+      ctx.lodAgentsIM.count = lodA;
+      ctx.lodAgentsIM.instanceMatrix.needsUpdate = true;
+      if (ctx.lodAgentsIM.instanceColor) ctx.lodAgentsIM.instanceColor.needsUpdate = true;
+      lodCounts = { buildings: lodB, trees: lodT, agents: lodA };
 
       if (ctx.isDraggingGizmo || (stLoop.simState === 'running' && timeMs - lastShadowTick > 500)) {
         lastShadowTick = timeMs;
@@ -1790,6 +1954,14 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       (waterMesh.material as THREE.Material).dispose();
       grainGeo.dispose();
       grainMat.dispose();
+      lodBuildingGeo.dispose();
+      lodBuildingMat.dispose();
+      lodRoofGeo.dispose();
+      lodRoofMat.dispose();
+      lodTreeGeo.dispose();
+      lodTreeMat.dispose();
+      lodAgentGeo.dispose();
+      lodAgentMat.dispose();
       particleGeo.dispose();
       particleMat.dispose();
       envRT.dispose();
@@ -2481,6 +2653,10 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     setWireOnObj(ctx.terrainMesh);
     setWireOnObj(ctx.waterMesh);
     setWireOnObj(ctx.terrainScatterGroup);
+    setWireOnObj(ctx.lodBuildingsIM);
+    setWireOnObj(ctx.lodBuildingRoofsIM);
+    setWireOnObj(ctx.lodTreesIM);
+    setWireOnObj(ctx.lodAgentsIM);
     ctx.entityMap.forEach((grp) => setWireOnObj(grp));
   }, [viewMode, world.entities.length]);
 
@@ -2892,13 +3068,13 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           {toolMode === 'terrain' && (
             <div className="flex items-center gap-1 rounded-xs border border-primary/50 bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-mono text-mono-sm">
               <span className="text-on-surface-variant">Brush:</span>
-              {([2, 4, 8] as const).map((rad) => (
+              {((world.terrain.cellSizeM || 1) > 1 ? ([12, 24, 48] as const) : ([2, 4, 8] as const)).map((rad) => (
                 <button
                   key={rad}
                   type="button"
                   onClick={() => setBrushRadius(rad)}
                   className={`rounded-xs px-1 ${
-                    Math.abs(brushRadius - rad) < 0.6
+                    Math.abs(brushRadius - rad) < ((world.terrain.cellSizeM || 1) > 1 ? 5 : 0.6)
                       ? 'bg-primary-container text-on-primary-container'
                       : 'text-on-surface-variant hover:text-on-surface'
                   }`}

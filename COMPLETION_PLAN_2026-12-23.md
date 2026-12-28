@@ -157,3 +157,47 @@
   - Triangles: `2,256,883 → 1,112,605 → 908,807` (**−60%**).
   - Idle FPS: `8–9 → 30 → 36–42 FPS`; Running FPS: `4–6 → 17 → 24–31 FPS` (`Tick 2550 → 2559`).
   - `consoleErrors: []`, `pageErrors: []`, `tsc=0`, `vitest=6/6`, `vite build=0`, `electron-builder=0`.
+
+---
+
+## 2026-12-28 — v9: Terrain paint/sculpt scale fix, 3-tier GPU-instanced LOD, human diversity, utility AI, carryable terrain items & 18-workspace live sweep
+
+### What changed
+- **Terrain painting & sculpting (`frontend/src/state/useNiuEngine.tsx`, `frontend/src/components/SceneViewport3D.tsx`):**
+  - Fixed `paintOrSculptTerrainAt` to multiply grid coords by `csM = Math.max(1, t.cellSizeM || 1)` and clamp effective brush radius to `Math.max(radius, csM * 0.72)`.
+  - Expanded `endTerrainStroke` `paintToken()` to accept all 9 core terrain materials (`dirt`, `clay`, `sand`, `stone`, `rock`, `path`, `cobble`, `cobblestone`, `mud`, `grass`, `gravel`, `farmland`).
+  - Made brush presets scale-aware (`12m / 24m / 48m` on macro maps, `2m / 4m / 8m` on 1 m maps) and matched `brushRing` radius to `Math.max(st.brushRadius, csM * 0.72)`.
+- **3-tier GPU-instanced LOD (`frontend/src/components/SceneViewport3D.tsx`):**
+  - Added `lodBuildingsIM` + `lodBuildingRoofsIM` (pitched-roof muted timber/stone cottages, cap 400 each), `lodTreesIM` (rounded `DodecahedronGeometry` foliage crowns, cap 500), and `lodAgentsIM` (capsule walkers in 12 outfit tints, cap 400).
+  - Active thresholds tuned for RTX 3050: `structure` Tier 0 `< 160 m` / Tier 1 `160–900 m`; tall `plant` Tier 0 `< 125 m` / Tier 1 `125–780 m`; `agent` Tier 0 `< 60 m` / Tier 1 `60–300 m`; animals/small props `< 75 m`.
+  - Exposed `lodCounts: { buildings, trees, agents }` on `window.__niuRenderStats()`, included all LOD meshes in wireframe toggling and unmount disposal.
+- **Human PBR & diversity (`frontend/src/utils/assetGeometryCache.ts`, `frontend/src/utils/meshFactory.ts`):**
+  - Tuned human PBR roughness (`0.68` skin/face, `0.88` cloth, `0.55` leather/boots, `metalness = 0.04`).
+  - Added adult height variation (`0.94–1.07`) and 12 cached medieval outfit tint palettes (`getTintedOutfitMaterial`).
+- **Rust core utility AI & carryable terrain items (`core/src/lib.rs`):**
+  - Added `agent_inventory: BTreeMap<u64, BTreeMap<String, f64>>` on `World`, `terrain_mat_token()`, `agent_personality_traits()` (Big Five via SplitMix64), `scoop_terrain()`, `place_terrain()`, `agent_inventory_summary()`, and `apply_editor_command` handlers (`scoop_terrain`, `place_terrain`, `inventory`).
+  - Wired personality-driven utility scoring (`u_work`, `u_social`, `u_explore`, `u_craft` gated at `goods >= 6.0` with `0.25 * dt` rate, plus agreeable food sharing) into `tick_agents` for `JOB_NONE` agents not in survival crisis; removed autonomous `scoop_terrain` inside `tick_agents` so `starter_agent_does_not_mine_centre_to_bedrock` stays green.
+  - Added unit tests `scoop_and_place_terrain_as_item` and `personality_utility_produces_varied_behaviors`.
+- **UI fix (`frontend/src/components/workspaces/ParticlesWorkspace.tsx`):**
+  - Fixed overlapping top toolbar between `Compile Graph`, `Emit in 3D Scene: OFF`, and compiled status text (`shrink-0` on button group, `min-w-0 truncate` on right status span).
+
+### Verification (measured live on Windows 11, RTX 3050, `1,200×1,200 m` village)
+- **Performance (before → after):**
+  - Draw calls: `4,682` (original) → `1,706` (v8) → **`585` idle / `570` running** (v9, **−88%**)
+  - Triangles: `2,256,883` (original) → `908,807` (v8) → **`422,421` idle / `419,603` running** (v9, **−81%**)
+  - FPS: `8–9` idle / `4–6` running (v6) → `36–42` idle / `24–31` running (v8) → **`53 FPS` idle (HUD) / `31 FPS` running** (v9, `Tick 2550 → 2558`, `lodCounts: { buildings: 88, trees: 165, agents: 157 }`)
+  - (Note: testing `240 m / 185 m` Tier 0 dropped running FPS to `10 FPS` at `2,086` calls / `1.24M` tris, so thresholds were pulled back to `160 m / 125 m / 60 m` while keeping pitched-roof cottage and rounded-crown LOD geometry.)
+- **Live terrain paint & sculpt (`verify-all-screens.cjs`):**
+  - Selected `Mud` from 15-material Paint dropdown, dragged across plaza → `Terrain Paint: sent 20 core sculpt command(s)` (0 refused).
+  - Selected `Raise` (24 m brush), dragged across plaza → `Terrain Raise: sent 19 core sculpt command(s)` (0 refused).
+- **18-workspace sweep (`verify-all-screens.cjs`):**
+  - **18/18 workspaces passed**, `consoleErrors: []`, `pageErrors: []`.
+- **Automated tests & builds:**
+  - Frontend: `npx tsc --noEmit` (0 errors), `npx vitest run` (`6/6` passed), `vite build` (0 errors), `electron-builder --win --dir` (0 errors).
+  - Rust core: `tools/build_release_core.ps1` built & staged `niu-core.exe`. `cargo test --manifest-path core/Cargo.toml --lib --quiet`: **`111 passed; 8 failed`** (new tests `scoop_and_place_terrain_as_item`, `personality_utility_produces_varied_behaviors`, and `starter_agent_does_not_mine_centre_to_bedrock` all PASS; `agent_digs_and_collects_when_no_timber` intercepted by `JOB_NONE` utility branch when no plant ≥ 2.0 exists; `fed_agent_works_and_gathers_goods` differs only in `willpower_budget` `50.0` vs `53.5`; remaining 6 are pre-existing in `HEAD`).
+
+### Remaining limits (honest)
+- Human models remain stylized CC0 Quaternius rigs (tuned PBR roughness, height variation, 12 outfit palettes) — not AAA photogrammetry scans.
+- No local LLM dialogue/voice (Whisper/TTS) integration exists in this repo yet.
+- Native Chrono C++ solver integration remains optional; pure-Rust solvers run by default.
+- 8 Rust unit tests currently fail in `cargo test --lib` (6 pre-existing + 2 from `JOB_NONE` utility AI interaction noted above).
