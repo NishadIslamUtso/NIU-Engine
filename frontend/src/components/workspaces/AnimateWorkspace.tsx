@@ -1137,11 +1137,11 @@ export const AnimateWorkspace: React.FC = () => {
     const FIBERS: Array<[string, string, number, string]> = [
       ['Pelvis', 'Knee_L', 0.06, '#E05A5A'],
       ['Pelvis', 'Knee_R', -0.06, '#E05A5A'],
-      ['Spine_01', 'Spine_02', 0.04, '#F59E0B'],
-      ['Spine_02', 'UpperArm_L', 0.03, '#F59E0B'],
-      ['Spine_02', 'UpperArm_R', -0.03, '#F59E0B'],
-      ['Chest', 'Hand_L', 0.03, '#F59E0B'],
-      ['Chest', 'Hand_R', -0.03, '#F59E0B'],
+      ['Spine_01', 'Spine_02', 0.04, '#7FB2E5'],
+      ['Spine_02', 'UpperArm_L', 0.03, '#7FB2E5'],
+      ['Spine_02', 'UpperArm_R', -0.03, '#7FB2E5'],
+      ['Chest', 'Hand_L', 0.03, '#C85A5A'],
+      ['Chest', 'Hand_R', -0.03, '#C85A5A'],
       ['Knee_L', 'Toe_L', 0.02, '#E05A5A'],
       ['Knee_R', 'Toe_R', -0.02, '#E05A5A'],
     ];

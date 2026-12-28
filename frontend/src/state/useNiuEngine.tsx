@@ -798,7 +798,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         kp: 140,
         kd: 18.5,
         maxTorque: 220,
-        rot: [24, 0, -3],
+        rot: [0, 0, 0],
         limitLabel: 'Hinge X (-45° .. 115°)',
         segmentMassKg: 6.8,
         capsuleRadiusM: 0.09,
@@ -814,7 +814,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         kp: 120,
         kd: 16,
         maxTorque: 175,
-        rot: [-18, 0, 0],
+        rot: [0, 0, 0],
         limitLabel: 'Hinge X (-130° .. 0°)',
         segmentMassKg: 3.9,
         capsuleRadiusM: 0.07,
@@ -830,7 +830,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         kp: 95,
         kd: 12,
         maxTorque: 130,
-        rot: [8, 0, 0],
+        rot: [0, 0, 0],
         limitLabel: 'Ankle (-35° .. 45°)',
         segmentMassKg: 1.3,
         capsuleRadiusM: 0.055,
@@ -846,7 +846,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         kp: 140,
         kd: 18.5,
         maxTorque: 220,
-        rot: [-18, 0, 3],
+        rot: [0, 0, 0],
         limitLabel: 'Hinge X (-45° .. 115°)',
         segmentMassKg: 6.8,
         capsuleRadiusM: 0.09,
@@ -862,7 +862,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         kp: 120,
         kd: 16,
         maxTorque: 175,
-        rot: [-12, 0, 0],
+        rot: [0, 0, 0],
         limitLabel: 'Hinge X (-130° .. 0°)',
         segmentMassKg: 3.9,
         capsuleRadiusM: 0.07,
@@ -878,7 +878,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         kp: 95,
         kd: 12,
         maxTorque: 130,
-        rot: [4, 0, 0],
+        rot: [0, 0, 0],
         limitLabel: 'Ankle (-35° .. 45°)',
         segmentMassKg: 1.3,
         capsuleRadiusM: 0.055,
@@ -1159,7 +1159,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     if (rigLoadedRef.current) return;
     rigLoadedRef.current = true;
     try {
-      const raw = localStorage.getItem('niu-rig-v1');
+      const raw = localStorage.getItem('niu-rig-v2');
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<RigState>;
         if (parsed && Array.isArray(parsed.bones) && parsed.bones.length) {
@@ -1169,7 +1169,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
             ...parsed,
             skeletonType: skel,
             boneKeyframes: parsed.boneKeyframes ?? {},
-            playing: false,
+            playing: true,
           }));
         }
       }
@@ -1179,7 +1179,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
   }, []);
   useEffect(() => {
     try {
-      localStorage.setItem('niu-rig-v1', JSON.stringify(rigState));
+      localStorage.setItem('niu-rig-v2', JSON.stringify(rigState));
     } catch {
       /* storage unavailable */
     }
@@ -2424,7 +2424,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     let alive = true;
     const id = window.setInterval(() => {
       if (alive) void pullBridgeSnapshotRef.current();
-    }, 250);
+    }, 350);
     return () => {
       alive = false;
       window.clearInterval(id);

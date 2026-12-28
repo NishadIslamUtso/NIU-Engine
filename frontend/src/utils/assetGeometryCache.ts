@@ -677,17 +677,43 @@ function normalizeGlbKey(relPath: string): string {
   return `assets/3d/${clean}`;
 }
 
-function extractHumanBones(root: THREE.Object3D): Record<string, THREE.Bone> | null {
-  const found: Record<string, THREE.Bone> = {};
+export interface HumanBoneBinding {
+  bone: THREE.Bone;
+  rest: THREE.Quaternion;
+  localRight: THREE.Vector3;
+  localFwd: THREE.Vector3;
+  localUp: THREE.Vector3;
+}
+
+function extractHumanBones(root: THREE.Object3D): Record<string, HumanBoneBinding> | null {
+  root.updateMatrixWorld(true);
+  const found: Record<string, HumanBoneBinding> = {};
   const wanted = [
     'Hips', 'Abdomen', 'Torso', 'Chest', 'Neck', 'Head',
-    'UpperArm.L', 'LowerArm.L', 'UpperArm.R', 'LowerArm.R',
+    'Shoulder.L', 'UpperArm.L', 'LowerArm.L', 'Shoulder.R', 'UpperArm.R', 'LowerArm.R',
     'UpperLeg.L', 'LowerLeg.L', 'Foot.L', 'UpperLeg.R', 'LowerLeg.R', 'Foot.R',
   ];
+  const byNorm = new Map<string, string>();
+  for (const w of wanted) byNorm.set(w.replace(/[._\s-]/g, '').toLowerCase(), w);
+
+  const worldQ = new THREE.Quaternion();
+  const invQ = new THREE.Quaternion();
   root.traverse((o) => {
-    if ((o as THREE.Bone).isBone && wanted.includes(o.name)) {
-      found[o.name] = o as THREE.Bone;
-    }
+    const isBoneLike = (o as THREE.Bone).isBone || o.type === 'Bone';
+    if (!isBoneLike || !o.name) return;
+    // Three.js GLTFLoader sanitizes dots out of node names (e.g. "UpperLeg.L" -> "UpperLegL")
+    const canonical = byNorm.get(o.name.replace(/[._\s-]/g, '').toLowerCase());
+    if (!canonical || found[canonical]) return;
+    const b = o as THREE.Bone;
+    b.getWorldQuaternion(worldQ);
+    invQ.copy(worldQ).invert();
+    found[canonical] = {
+      bone: b,
+      rest: b.quaternion.clone(),
+      localRight: new THREE.Vector3(1, 0, 0).applyQuaternion(invQ).normalize(),
+      localFwd: new THREE.Vector3(0, 0, 1).applyQuaternion(invQ).normalize(),
+      localUp: new THREE.Vector3(0, 1, 0).applyQuaternion(invQ).normalize(),
+    };
   });
   return found['UpperLeg.L'] && found['UpperLeg.R'] ? found : null;
 }

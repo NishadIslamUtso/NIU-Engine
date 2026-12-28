@@ -17,7 +17,7 @@ import {
   disposeObject3D,
   getMaterialColorHex,
 } from '../utils/meshFactory';
-import { parseAndCacheMeshAsset, onBundledGlbLoaded } from '../utils/assetGeometryCache';
+import { parseAndCacheMeshAsset, onBundledGlbLoaded, HumanBoneBinding } from '../utils/assetGeometryCache';
 import { OrientationCompass } from './OrientationCompass';
 
 const OBJECT_TOOLS: Array<{ id: ObjectTool; label: string; keyHint: string }> = [
@@ -414,11 +414,13 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [showViewMenu, setShowViewMenu] = useState(false);
+  const [showDisplayPopover, setShowDisplayPopover] = useState(false);
   const [showExpandMenu, setShowExpandMenu] = useState(false);
   const [showSunPopover, setShowSunPopover] = useState(false);
   const [showCameraPopover, setShowCameraPopover] = useState(false);
   const closeAllPopovers = () => {
     setShowViewMenu(false);
+    setShowDisplayPopover(false);
     setShowExpandMenu(false);
     setShowSunPopover(false);
     setShowCameraPopover(false);
@@ -501,8 +503,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
   // for smooth 60Hz rendering between 250ms simulation polls.
   const prevEntityStateRef = useRef<Map<string, { pos: [number, number, number]; rot: [number, number, number]; scale: [number, number, number] }>>(new Map());
   const currEntityStateRef = useRef<Map<string, { pos: [number, number, number]; rot: [number, number, number]; scale: [number, number, number] }>>(new Map());
-  const lastTickTimeRef = useRef<number>(Date.now());
-  const tickIntervalRef = useRef<number>(16); // ~60Hz target, updated from bridge
+  const lastTickTimeRef = useRef<number>(0);
+  const tickIntervalRef = useRef<number>(350); // matches 350ms running poll cadence
 
   // Multi-viewport pane state: second panes own their camera preset
   // locally; the main pane uses the hook-global preset.
@@ -1309,6 +1311,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     // lengths in Animate scale limbs relative to these.
     const boneBaseline = new Map<string, number>();
     const tmpQuat = new THREE.Quaternion();
+    const tmpDeltaQ = new THREE.Quaternion();
+    const tmpDeltaQ2 = new THREE.Quaternion();
     const cullFrustum = new THREE.Frustum();
     const cullProjMat = new THREE.Matrix4();
     const cullSphere = new THREE.Sphere();
@@ -1319,6 +1323,26 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       totalGroups: entityMap.size,
       visibleGroups: Array.from(entityMap.values()).filter((g) => g.visible).length,
     });
+    (window as unknown as { __niuFocusAgent?: () => unknown }).__niuFocusAgent = () => {
+      const ctxNow = threeRef.current;
+      if (!ctxNow) return null;
+      const tc = findTownCenter();
+      let best: { id: string; grp: THREE.Group; d: number } | null = null;
+      ctxNow.entityMap.forEach((grp, id) => {
+        if (!grp.userData?.humanBones) return;
+        const d = Math.hypot(grp.position.x - tc.x, grp.position.z - tc.z);
+        if (!best || d < best.d) best = { id, grp, d };
+      });
+      if (!best) return null;
+      const b = best as { id: string; grp: THREE.Group; d: number };
+      const p = b.grp.position;
+      ctxNow.activeCam = ctxNow.perspCam;
+      ctxNow.controls.object = ctxNow.perspCam;
+      ctxNow.controls.target.set(p.x, p.y + 0.95, p.z);
+      ctxNow.perspCam.position.set(p.x + 2.8, p.y + 1.85, p.z + 3.2);
+      ctxNow.controls.update();
+      return { id: b.id, pos: [p.x, p.y, p.z], walkBlend: b.grp.userData.walkBlend ?? 0 };
+    };
 
     const animate = (timeMs: number) => {
       rafId = requestAnimationFrame(animate);
@@ -1422,12 +1446,9 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             if (armR) armR.scale.y = armScale;
           }
           if (stLoop.rigState.playing) {
-            // Use wall-clock animation phase so villagers/creatures animate live even outside AnimateWorkspace
-            const phase = timeMs * 0.0045;
-            if (grp.userData?.isGlb) {
-              grp.position.y += Math.abs(Math.sin(phase)) * 0.04;
-              grp.rotation.z = Math.sin(phase) * 0.025;
-            } else {
+            // Only pose procedural non-GLB agents here; GLB humans use bind-pose quaternion animation below
+            if (!grp.userData?.isGlb) {
+              const phase = timeMs * 0.0045;
               grp.rotation.z = Math.sin(phase) * 0.04;
               if (legL) legL.rotation.x = Math.sin(phase) * 0.55;
               if (legR) legR.rotation.x = Math.sin(phase + Math.PI) * 0.55;
@@ -1435,7 +1456,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               if (armR) armR.rotation.x = Math.sin(phase) * 0.45;
               if (torso) torso.position.y = 1.05 + Math.abs(Math.sin(phase)) * 0.03;
             }
-          } else {
+          } else if (!grp.userData?.isGlb) {
             grp.rotation.z = 0;
             if (legL) legL.rotation.x = 0;
             if (legR) legR.rotation.x = 0;
@@ -1525,35 +1546,38 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         m.uniforms.uTime.value = timeMs / 1000;
       });
 
-      // Snapshot interpolation (Step 2b): interpolate entity transforms between
-      // previous and current simulation snapshots for smooth 60Hz rendering.
-      const now = timeMs;
+      // Snapshot interpolation (Step 2b): smooth monotonic lerp between
+      // previous and current simulation snapshots using performance.now().
+      const now = performance.now();
       const lastTick = lastTickTimeRef.current;
-      const tickInterval = tickIntervalRef.current;
-      const alpha = tickInterval > 0 ? Math.min(1, Math.max(0, (now - lastTick) / tickInterval)) : 0;
-      
-      // Update interpolation factor when we receive a new simulation snapshot
-      if (currEntityStateRef.current.size > 0 && now - lastTickTimeRef.current > tickInterval) {
-        lastTickTimeRef.current = now;
-      }
+      const tickInterval = Math.max(120, tickIntervalRef.current);
+      const alpha = lastTick > 0 ? Math.min(1, Math.max(0, (now - lastTick) / tickInterval)) : 1;
 
       const dtSec = 1 / 60;
+      const hasTerrain = stLoop.world.terrain.hasTerrain;
       const camPos = ctx.activeCam.position;
       ctx.activeCam.updateMatrixWorld();
       cullProjMat.multiplyMatrices(ctx.activeCam.projectionMatrix, ctx.activeCam.matrixWorldInverse);
       cullFrustum.setFromProjectionMatrix(cullProjMat);
-      const maxAnimDistSq = 110 * 110;
+      const maxAnimDistSq = 95 * 95;
       ctx.entityMap.forEach((grp, id) => {
         // Never overwrite an entity while the user is actively dragging its gizmo!
         const isGizmoTarget = ctx.isDraggingGizmo && id === stLoop.world.selectedId;
         const prev = prevEntityStateRef.current.get(id);
         const curr = currEntityStateRef.current.get(id);
+        const pk = grp.userData.partKind as string | undefined;
         let speedXZ = 0;
         if (!isGizmoTarget && prev && curr) {
-          // Interpolate position
+          // Interpolate X/Z smoothly; ground Y continuously to terrain so NPCs never sink or float on slopes
           const ix = prev.pos[0] + (curr.pos[0] - prev.pos[0]) * alpha;
-          const iy = prev.pos[1] + (curr.pos[1] - prev.pos[1]) * alpha;
           const iz = prev.pos[2] + (curr.pos[2] - prev.pos[2]) * alpha;
+          const isGroundedMover =
+            (pk === 'agent' || grp.userData?.hasSkin) &&
+            hasTerrain &&
+            !userElevatedIdsRef.current.has(id);
+          const iy = isGroundedMover
+            ? sampleTerrainHeight(stLoop.world.terrain, ix, iz)
+            : prev.pos[1] + (curr.pos[1] - prev.pos[1]) * alpha;
           grp.position.set(ix, iy, iz);
 
           const dx = curr.pos[0] - prev.pos[0];
@@ -1561,14 +1585,14 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           speedXZ = Math.hypot(dx, dz);
 
           // Face walk direction when moving; otherwise interpolate rotation
-          if (speedXZ > 0.08 && (grp.userData?.hasSkin || grp.userData?.humanBones)) {
+          if (speedXZ > 0.04 && (grp.userData?.hasSkin || grp.userData?.humanBones)) {
             const targetYaw = Math.atan2(dx, dz);
             const curYaw = grp.rotation.y;
             let diff = targetYaw - curYaw;
             while (diff > Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
-            grp.rotation.y = curYaw + diff * 0.12;
-          } else {
+            grp.rotation.y = curYaw + diff * 0.14;
+          } else if (!grp.userData?.humanBones) {
             const rx = prev.rot[0] + (curr.rot[0] - prev.rot[0]) * alpha;
             const ry = prev.rot[1] + (curr.rot[1] - prev.rot[1]) * alpha;
             const rz = prev.rot[2] + (curr.rot[2] - prev.rot[2]) * alpha;
@@ -1601,18 +1625,17 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         if (id === stLoop.world.selectedId) {
           grp.visible = true;
         } else {
-          const pk = grp.userData.partKind as string | undefined;
           const oh = Number(grp.userData.orgHeightM ?? 0);
-          let maxDist = 110;
+          let maxDist = 85;
           let cullR = 4;
           if (pk === 'structure') {
-            maxDist = 480;
-            cullR = 20;
+            maxDist = 380;
+            cullR = 18;
           } else if (pk === 'plant' && oh >= 3.0) {
-            maxDist = 420;
+            maxDist = 340;
             cullR = 14;
           } else if (pk === 'agent' || grp.userData.hasSkin) {
-            maxDist = 115;
+            maxDist = 95;
             cullR = 4;
           }
           const inView =
@@ -1622,13 +1645,13 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           if (!inView) return;
         }
 
-        // Skip distant skeletal / mixer updates beyond 110 m from camera for smooth FPS
+        // Skip distant skeletal / mixer updates beyond 95 m from camera for smooth FPS
         if (distSq > maxAnimDistSq) return;
 
         // Drive embedded GLB AnimationMixers (animals: Cow, Horse, Dog, Deer, Sheep, Snake, Fish, Rat, Frog)
         const mxEntry = mixersRef.current.get(id);
         if (mxEntry) {
-          const wantMode: 'walk' | 'idle' = speedXZ > 0.08 ? 'walk' : 'idle';
+          const wantMode: 'walk' | 'idle' = speedXZ > 0.04 ? 'walk' : 'idle';
           if (wantMode !== mxEntry.mode) {
             mxEntry.mode = wantMode;
             const fromAct = wantMode === 'walk' ? mxEntry.idleAction : mxEntry.walkAction;
@@ -1641,22 +1664,56 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           mxEntry.mixer.update(dtSec);
         }
 
-        // Drive live procedural skeletal animations on rigged Human NPCs (walk, breathe, look, work)
-        const hb = grp.userData?.humanBones as Record<string, THREE.Bone> | null | undefined;
+        // Drive natural bind-pose-relative quaternion skeletal pose on rigged Human NPCs
+        // (arms always lowered from T-pose; clean character-space stride, knee bend, breathing & look)
+        const hb = grp.userData?.humanBones as Record<string, HumanBoneBinding> | null | undefined;
         if (hb) {
           const seedOff = Number(grp.userData?.animPhase ?? 0);
-          const ph = tSec * 5.2 + seedOff;
-          const moving = speedXZ > 0.06 || stLoop.simState === 'running';
-          const walkW = speedXZ > 0.06 ? 1.0 : stLoop.simState === 'running' ? 0.35 : 0.0;
-          if (hb['UpperLeg.L']) hb['UpperLeg.L'].rotation.x = Math.sin(ph) * 0.52 * walkW;
-          if (hb['UpperLeg.R']) hb['UpperLeg.R'].rotation.x = -Math.sin(ph) * 0.52 * walkW;
-          if (hb['LowerLeg.L']) hb['LowerLeg.L'].rotation.x = Math.max(0, -Math.cos(ph)) * 0.65 * walkW;
-          if (hb['LowerLeg.R']) hb['LowerLeg.R'].rotation.x = Math.max(0, Math.cos(ph)) * 0.65 * walkW;
-          if (hb['UpperArm.L']) hb['UpperArm.L'].rotation.x = -Math.sin(ph) * 0.38 * walkW + (moving ? 0 : Math.sin(tSec * 1.4 + seedOff) * 0.05);
-          if (hb['UpperArm.R']) hb['UpperArm.R'].rotation.x = Math.sin(ph) * 0.38 * walkW + (moving ? 0 : Math.sin(tSec * 1.4 + seedOff + 1) * 0.06);
-          if (hb['Torso']) hb['Torso'].rotation.y = Math.sin(ph) * 0.08 * walkW;
-          if (hb['Chest']) hb['Chest'].rotation.x = Math.sin(tSec * 1.9 + seedOff) * 0.03;
-          if (hb['Head']) hb['Head'].rotation.y = Math.sin(tSec * 0.65 + seedOff * 1.7) * 0.22;
+          const ph = tSec * 5.4 + seedOff;
+          const isWalking = speedXZ > 0.04 || stLoop.simState === 'running';
+          const targetW = speedXZ > 0.04 ? 1.0 : stLoop.simState === 'running' ? 0.55 : 0.0;
+          const prevW = Number(grp.userData.walkBlend ?? 0);
+          const walkW = prevW + (targetW - prevW) * 0.1;
+          grp.userData.walkBlend = walkW;
+          const s = Math.sin(ph);
+          const c = Math.cos(ph);
+          const breathe = Math.sin(tSec * 1.8 + seedOff);
+
+          const poseAxis = (key: string, axis: 'localRight' | 'localFwd' | 'localUp', ang: number) => {
+            const e = hb[key];
+            if (!e) return;
+            tmpDeltaQ.setFromAxisAngle(e[axis], ang);
+            e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ);
+          };
+
+          // Legs: clean forward/back stride + natural backward knee bend during swing
+          poseAxis('UpperLeg.L', 'localRight', s * 0.42 * walkW);
+          poseAxis('UpperLeg.R', 'localRight', -s * 0.42 * walkW);
+          poseAxis('LowerLeg.L', 'localRight', Math.max(0, -c) * 0.46 * walkW);
+          poseAxis('LowerLeg.R', 'localRight', Math.max(0, c) * 0.46 * walkW);
+          poseAxis('Foot.L', 'localRight', -s * 0.06 * walkW);
+          poseAxis('Foot.R', 'localRight', s * 0.06 * walkW);
+
+          // Arms: drop cleanly DOWN out of T-pose along localFwd + natural opposite swing along localRight
+          if (hb['UpperArm.L']) {
+            const e = hb['UpperArm.L'];
+            tmpDeltaQ.setFromAxisAngle(e.localFwd, -1.18 - breathe * 0.025);
+            tmpDeltaQ2.setFromAxisAngle(e.localRight, -s * 0.36 * walkW);
+            e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
+          }
+          if (hb['UpperArm.R']) {
+            const e = hb['UpperArm.R'];
+            tmpDeltaQ.setFromAxisAngle(e.localFwd, 1.18 + breathe * 0.025);
+            tmpDeltaQ2.setFromAxisAngle(e.localRight, s * 0.36 * walkW);
+            e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
+          }
+          poseAxis('LowerArm.L', 'localRight', -0.18 - (isWalking ? Math.max(0, s) * 0.18 * walkW : 0));
+          poseAxis('LowerArm.R', 'localRight', -0.18 - (isWalking ? Math.max(0, -s) * 0.18 * walkW : 0));
+
+          // Torso counter-twist, breathing, and natural head look-around
+          poseAxis('Torso', 'localUp', s * 0.08 * walkW);
+          poseAxis('Chest', 'localRight', breathe * 0.025);
+          poseAxis('Head', 'localUp', Math.sin(tSec * 0.65 + seedOff * 1.7) * 0.18);
         }
       });
 
@@ -1739,7 +1796,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       controls.dispose();
       transform.dispose();
       disableWebGpuOverlay();
-      delete (window as unknown as { __niuRenderStats?: unknown }).__niuRenderStats;
+      delete (window as unknown as { __niuRenderStats?: unknown; __niuFocusAgent?: unknown }).__niuRenderStats;
+      delete (window as unknown as { __niuFocusAgent?: unknown }).__niuFocusAgent;
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
@@ -2194,6 +2252,15 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     const activeIds = new Set<string>();
     const isWire = viewMode === 'wireframe';
     const [acx, acz] = world.activeChunk;
+    // Stamp snapshot arrival time for smooth monotonic 60 Hz interpolation
+    const nowSnap = performance.now();
+    if (lastTickTimeRef.current > 0) {
+      const dtSnap = nowSnap - lastTickTimeRef.current;
+      if (dtSnap >= 80 && dtSnap <= 2000) {
+        tickIntervalRef.current = tickIntervalRef.current * 0.7 + dtSnap * 0.3;
+      }
+    }
+    lastTickTimeRef.current = nowSnap;
 
     for (const ent of world.entities) {
       if (
@@ -2992,12 +3059,9 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         </div>
       </div>
 
-      {/* Viewport Display & Camera Bar */}
+      {/* Simplified Viewport Display & Camera Bar */}
       <div className="relative flex flex-wrap items-center justify-between gap-x-gutter-sm gap-y-1 border-b border-outline-variant bg-surface-container-low px-gutter-sm py-gutter-2xs">
-        <div className="flex min-w-0 items-center gap-gutter-2xs">
-          <span className="mr-gutter-2xs whitespace-nowrap font-label text-label-sm text-on-surface-variant">
-            Display
-          </span>
+        <div className="flex min-w-0 items-center gap-gutter-xs">
           <div className="relative shrink-0">
             <button
               type="button"
@@ -3009,10 +3073,10 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               title={viewModeLabel}
               className="max-w-[170px] truncate whitespace-nowrap rounded-xs border border-outline-variant bg-surface-container-highest px-gutter-xs py-gutter-2xs font-label text-label-sm text-primary hover:border-primary"
             >
-              View: {viewModeLabel}
+              View: {viewModeLabel} ▾
             </button>
             {showViewMenu && (
-              <div className="absolute left-0 top-full z-30 mt-1 flex w-44 flex-col rounded-xs border border-primary/60 bg-surface-container-high py-gutter-2xs font-label text-label-sm">
+              <div className="absolute left-0 top-full z-40 mt-1 flex w-44 flex-col rounded-xs border border-outline-variant bg-surface-container-high py-gutter-2xs font-label text-label-sm shadow-xl">
                 {(
                   [
                     ['lit', 'Lit (Default)'],
@@ -3032,7 +3096,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                       setShowViewMenu(false);
                     }}
                     className={`px-gutter-sm py-1 text-left hover:bg-secondary-container ${
-                      mode === 'realistic' ? 'text-primary' : 'text-on-surface'
+                      mode === viewMode ? 'text-primary' : 'text-on-surface'
                     }`}
                   >
                     {label}
@@ -3042,66 +3106,66 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             )}
           </div>
 
-          <div className="flex min-w-0 flex-wrap items-center gap-gutter-2xs">
-            <button
-              type="button"
-              onClick={() => void toggleRendererBackend()}
-              disabled={!webgpuSupported && rendererBackend !== 'webgpu'}
-              title={
-                rendererNote ??
-                (webgpuSupported
-                  ? 'Switch between Three.js WebGLRenderer and WebGPURenderer'
-                  : 'No WebGPU adapter exposed on this device — running WebGLRenderer')
-              }
-              className={`shrink-0 whitespace-nowrap rounded-xs border px-gutter-xs py-gutter-2xs font-label text-label-sm ${
-                rendererBackend === 'webgpu'
-                  ? 'border-primary/60 bg-surface-container-highest text-primary'
-                  : webgpuSupported
-                    ? 'border-outline-variant bg-surface-container text-on-surface-variant hover:border-primary hover:text-primary'
-                    : 'cursor-not-allowed border-outline-variant bg-surface-container text-on-surface-variant/60'
-              }`}
-            >
-              Renderer: {rendererBackend === 'webgpu' ? 'WebGPU' : 'WebGL'}
-            </button>
-
+          <div className="relative shrink-0">
             <button
               type="button"
               onClick={() => {
-                toggleDisplayFlag('realisticPbr');
-                setViewMode(displayFlags.realisticPbr ? 'lit' : 'realistic');
+                const next = !showDisplayPopover;
+                closeAllPopovers();
+                setShowDisplayPopover(next);
               }}
-              className={`shrink-0 whitespace-nowrap rounded-xs border px-gutter-xs py-gutter-2xs font-label text-label-sm ${
-                displayFlags.realisticPbr || viewMode === 'realistic'
-                  ? 'border-primary/60 bg-surface-container-highest text-primary'
-                  : 'border-outline-variant bg-surface-container text-on-surface-variant hover:border-primary hover:text-primary'
-              }`}
+              className="whitespace-nowrap rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-gutter-2xs font-label text-label-sm text-on-surface-variant hover:border-primary hover:text-on-surface"
             >
-              Realistic PBR
+              Display ▾
             </button>
-
-            {(
-              [
-                ['sun', 'Sun'],
-                ['shadows', 'Shadows'],
-                ['fog', 'Fog'],
-                ['chunkGrid', 'Chunk Grid'],
-                ['water', 'Water'],
-                ['proxies', 'Proxies'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => toggleDisplayFlag(key)}
-                className={`shrink-0 whitespace-nowrap rounded-xs border px-gutter-xs py-gutter-2xs font-label text-label-sm ${
-                  displayFlags[key]
-                    ? 'border-outline-variant bg-surface-container-highest text-on-surface'
-                    : 'border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+            {showDisplayPopover && (
+              <div className="absolute left-0 top-full z-40 mt-1 flex w-56 flex-col gap-1.5 rounded-xs border border-outline-variant bg-surface-container-high p-gutter-sm font-body text-body-sm shadow-xl">
+                <div className="flex items-center justify-between border-b border-outline-variant pb-1 font-title text-title-sm text-on-surface">
+                  <span>Display Options</span>
+                  <button type="button" onClick={() => setShowDisplayPopover(false)} className="text-on-surface-variant hover:text-on-surface">×</button>
+                </div>
+                {(
+                  [
+                    ['sun', 'Sun Light'],
+                    ['shadows', 'Shadows'],
+                    ['fog', 'Distance Fog'],
+                    ['water', 'Water Surface'],
+                    ['chunkGrid', 'Chunk Grid'],
+                    ['proxies', 'Distance Proxies'],
+                    ['postBloom', 'Bloom Glow'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} className="flex cursor-pointer items-center justify-between text-on-surface">
+                    <span>{label}</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(displayFlags[key])}
+                      onChange={() => toggleDisplayFlag(key)}
+                      className="accent-primary"
+                    />
+                  </label>
+                ))}
+                {!panePreset && (
+                  <label className="flex cursor-pointer items-center justify-between border-t border-outline-variant pt-1.5 text-on-surface">
+                    <span>Split Viewport</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(displayFlags.splitView)}
+                      onChange={() => setDisplayFlags((f: any) => ({ ...f, splitView: !f.splitView }))}
+                      className="accent-primary"
+                    />
+                  </label>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void toggleRendererBackend()}
+                  disabled={!webgpuSupported && rendererBackend !== 'webgpu'}
+                  className="mt-0.5 rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-1 text-left font-mono text-mono-xs text-on-surface-variant hover:border-primary disabled:opacity-50"
+                >
+                  Renderer: {rendererBackend === 'webgpu' ? 'WebGPU' : 'WebGL'}
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -3344,51 +3408,6 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               </button>
             ))}
           </div>
-          {!panePreset && (
-            <div className="flex shrink-0 items-center gap-gutter-2xs">
-              <button
-                type="button"
-                title="Multi-viewport: split the editor into two viewports"
-                onClick={() => setDisplayFlags((f: any) => ({ ...f, splitView: !f.splitView }))}
-                className={`shrink-0 whitespace-nowrap px-gutter-xs py-gutter-2xs rounded-xs border font-label text-label-sm ${
-                  displayFlags.splitView
-                    ? 'bg-secondary-container border-primary/50 text-on-secondary-container'
-                    : 'bg-surface-container-lowest border-outline-variant text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                Split View
-              </button>
-              <button
-                type="button"
-                title="Post-processing bloom (Perspective panes; off = low-end safe)"
-                onClick={() => setDisplayFlags((f: any) => ({ ...f, postBloom: !f.postBloom }))}
-                className={`shrink-0 whitespace-nowrap px-gutter-xs py-gutter-2xs rounded-xs border font-label text-label-sm ${
-                  displayFlags.postBloom
-                    ? 'bg-secondary-container border-primary/50 text-on-secondary-container'
-                    : 'bg-surface-container-lowest border-outline-variant text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                Bloom
-              </button>
-              {displayFlags.splitView && (
-                <button
-                  type="button"
-                  title="Second pane camera (2D Top = orthographic top-down, rotation locked)"
-                  onClick={() =>
-                    setDisplayFlags((f: any) => {
-                      const order = ['2dTop', 'top', 'front', 'side'] as const;
-                      const cur = f.secondView ?? '2dTop';
-                      const next = order[(order.indexOf(cur) + 1) % order.length];
-                      return { ...f, secondView: next };
-                    })
-                  }
-                  className="shrink-0 whitespace-nowrap px-gutter-xs py-gutter-2xs rounded-xs border border-outline-variant bg-surface-container-lowest font-label text-label-sm text-on-surface-variant hover:text-on-surface"
-                >
-                  Pane 2: {(displayFlags.secondView ?? '2dTop') === '2dTop' ? '2D Top' : (displayFlags.secondView ?? '').charAt(0).toUpperCase() + (displayFlags.secondView ?? '').slice(1)}
-                </button>
-              )}
-            </div>
-          )}
         </div>
       </div>
 

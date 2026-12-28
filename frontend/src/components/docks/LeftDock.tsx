@@ -48,6 +48,13 @@ export const LeftDock: React.FC = () => {
 
   const [treeFilter, setTreeFilter] = useState('');
   const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
+  const [expandedBuckets, setExpandedBuckets] = useState<Record<string, boolean>>({
+    structures: true,
+    villagers: false,
+    organisms: false,
+    props: false,
+  });
+  const [showAllBuckets, setShowAllBuckets] = useState<Record<string, boolean>>({});
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [draggedEntityId, setDraggedEntityId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
@@ -95,6 +102,108 @@ export const LeftDock: React.FC = () => {
     if (ent.partKind === 'plant') return { icon: 'forest', colorClass: 'text-success' };
     if (ent.partKind === 'agent') return { icon: 'accessibility_new', colorClass: 'text-primary' };
     return { icon: 'deployed_code', colorClass: 'text-on-surface-variant' };
+  };
+
+  const renderBucketedRootChildren = (parentId: string): React.ReactNode => {
+    const kids = childrenMap.get(parentId) ?? [];
+    const q = treeFilter.trim().toLowerCase();
+    // Keep flat rendering for small scenes or active searches (capped at 80 rows)
+    if (kids.length <= 40 || q) {
+      return renderTreeRows(parentId);
+    }
+    const coreNodes: EntityNode[] = [];
+    const buckets: Array<{ key: string; label: string; icon: string; items: EntityNode[] }> = [
+      { key: 'structures', label: 'Structures', icon: 'home', items: [] },
+      { key: 'villagers', label: 'Villagers', icon: 'groups', items: [] },
+      { key: 'organisms', label: 'Animals & Flora', icon: 'forest', items: [] },
+      { key: 'props', label: 'Props & Other', icon: 'inventory_2', items: [] },
+    ];
+    for (const ent of kids) {
+      if (ent.partKind === 'env' || ent.partKind === 'terrain' || ent.partKind === 'water' || ent.partKind === 'light') {
+        coreNodes.push(ent);
+      } else if (ent.partKind === 'structure') {
+        buckets[0].items.push(ent);
+      } else if (ent.partKind === 'agent') {
+        buckets[1].items.push(ent);
+      } else if (ent.partKind === 'plant') {
+        buckets[2].items.push(ent);
+      } else {
+        buckets[3].items.push(ent);
+      }
+    }
+    const renderSingleRow = (ent: EntityNode) => {
+      const isSelected = selectedIds.includes(ent.id) || world.selectedId === ent.id;
+      const { icon, colorClass } = getNodeIcon(ent);
+      return (
+        <div
+          key={ent.id}
+          onClick={(e) => selectEntity(ent.id, e.shiftKey || e.ctrlKey || e.metaKey)}
+          className={`group flex cursor-pointer items-center justify-between px-gutter-xs py-gutter-2xs transition-colors ${
+            isSelected
+              ? 'bg-secondary-container text-on-secondary-container'
+              : 'text-on-surface hover:bg-surface-container-high'
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-gutter-xs">
+            <span className={`material-symbols-outlined text-[13px] ${colorClass}`} aria-hidden="true">{icon}</span>
+            <span className="truncate font-body text-body-sm">{ent.name}</span>
+          </div>
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); toggleEntityVisibility(ent.id); }}
+            aria-label="Toggle visibility"
+            className="text-on-surface-variant hover:text-on-surface"
+          >
+            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+              {ent.visible ? 'visibility' : 'visibility_off'}
+            </span>
+          </button>
+        </div>
+      );
+    };
+    return (
+      <>
+        {coreNodes.map(renderSingleRow)}
+        {buckets.map((b) => {
+          if (b.items.length === 0) return null;
+          const isOpen = Boolean(expandedBuckets[b.key]);
+          const showAll = Boolean(showAllBuckets[b.key]);
+          const shown = showAll ? b.items : b.items.slice(0, 40);
+          return (
+            <div key={b.key} className="mt-0.5 flex flex-col">
+              <button
+                type="button"
+                onClick={() => setExpandedBuckets((p) => ({ ...p, [b.key]: !p[b.key] }))}
+                className="flex items-center justify-between rounded-xs px-gutter-xs py-1 text-left font-label text-label-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+              >
+                <span className="flex items-center gap-1">
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                    {isOpen ? 'expand_more' : 'chevron_right'}
+                  </span>
+                  <span className="material-symbols-outlined text-[13px] text-primary" aria-hidden="true">{b.icon}</span>
+                  {b.label}
+                </span>
+                <span className="font-mono text-mono-xs tabular-nums">{b.items.length}</span>
+              </button>
+              {isOpen && (
+                <div className="ml-gutter-sm flex flex-col border-l border-outline-variant pl-gutter-xs">
+                  {shown.map(renderSingleRow)}
+                  {b.items.length > 40 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllBuckets((p) => ({ ...p, [b.key]: !p[b.key] }))}
+                      className="py-1 text-left font-mono text-mono-xs text-primary hover:underline"
+                    >
+                      {showAll ? 'Show fewer' : `Show all ${b.items.length}…`}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </>
+    );
   };
 
   const renderTreeRows = (parentId: string | null): React.ReactNode => {
@@ -356,7 +465,26 @@ export const LeftDock: React.FC = () => {
             </div>
 
             <div className="flex flex-1 flex-col overflow-y-auto p-gutter-xs">
-              {renderTreeRows(null)}
+              {childrenMap.get(null)?.map((root) => {
+                const isSelected = selectedIds.includes(root.id) || world.selectedId === root.id;
+                const { icon, colorClass } = getNodeIcon(root);
+                return (
+                  <React.Fragment key={root.id}>
+                    <div
+                      onClick={(e) => selectEntity(root.id, e.shiftKey || e.ctrlKey || e.metaKey)}
+                      className={`flex cursor-pointer items-center gap-gutter-xs px-gutter-xs py-gutter-2xs ${
+                        isSelected ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface hover:bg-surface-container-high'
+                      }`}
+                    >
+                      <span className={`material-symbols-outlined text-[13px] ${colorClass}`} aria-hidden="true">{icon}</span>
+                      <span className="truncate font-body text-body-sm">{root.name}</span>
+                    </div>
+                    <div className="ml-gutter-sm flex flex-col border-l border-outline-variant pl-gutter-xs">
+                      {renderBucketedRootChildren(root.id)}
+                    </div>
+                  </React.Fragment>
+                );
+              })}
             </div>
           </>
         )}

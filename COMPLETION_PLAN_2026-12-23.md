@@ -140,3 +140,20 @@
   - Eliminated per-tick terrain/scatter rebuilds (`terrainBuildSigRef`), dropped 5 ultra-high-poly Poly Haven micro-prop GLBs (`14k–101k` tris each), capped DPR at `1.25`, added per-frame frustum + distance LOD culling, throttled `shadowMap.autoUpdate = false` (refreshing on edits/sun/gizmo and every 500 ms while running).
   - Draw calls: `4,682 → 2,219` (−53%); triangles: `2,256,883 → 1,112,605` (−51%); **idle FPS: `8–9 → 30 FPS`**; **running FPS: `4–6 → 17 FPS`** (`Tick 2550 → 2558`); `consoleErrors: []`, `pageErrors: []`.
 - **Build & Test Receipts:** `tools/build_release_core.ps1` passed & staged `niu-core.exe`; `cargo test --manifest-path core/Cargo.toml --lib recipe` 2/2 pass; frontend `tsc=0`, `vitest=6/6`, `vite build=0`; `electron-builder --win --dir=0`.
+
+
+---
+
+## 2026-12-28 (v8): Fixed Frozen T-Posed NPCs, Interpolation Snap-Back, Animate Rest Pose, LeftDock Lag & Display Toolbar
+
+- **Root causes fixed:**
+  1. **All 200 human NPCs were frozen in T-pose** because Three.js `GLTFLoader` strips dots from bone names (`UpperLeg.L` → `UpperLegL`), so `extractHumanBones()` in `assetGeometryCache.ts` always returned `null`. Normalized matching (`replace(/[._\s-]/g, '').toLowerCase()`) now binds every human rig cleanly with exact bind-pose rest quaternions and character-space axes (`localRight`, `localFwd`, `localUp`).
+  2. **NPC stuttering/falling/snap-back** caused by `lastTickTimeRef = useRef(Date.now())` being compared against `performance.now()` with a hardcoded `16 ms` interval and linear Y interpolation. Fixed to monotonic `performance.now()` stamped on snapshot arrival with continuous terrain-height grounding per frame.
+  3. **Natural human walk cycle** verified visually up close (`v8_villager_closeup.png`): arms lowered cleanly at sides (`-1.18 / +1.18 rad`), opposite leg/arm stride, natural knee bend, elbow flex, breathing, and torso twist.
+  4. **Animate workspace defaults:** Reset bow-legged `Thigh_L`/`Thigh_R`/`Knee`/`Foot` default rotations to `[0, 0, 0]`, bumped `localStorage` key `niu-rig-v1` → `niu-rig-v2` with `playing: true`, replaced legacy amber `#F59E0B` fibers with `#7FB2E5` / `#C85A5A`.
+  5. **Performance & UI:** Bucketed `LeftDock.tsx` Scene Tree into collapsible categories (eliminating 1,518-row per-tick DOM thrashing), slowed snapshot poll `250 → 350 ms`, tightened LOD culling, collapsed secondary viewport toggles into a single **`Display ▾`** popover.
+- **Measured live Electron results (RTX 3050, `1,200×1,200 m` village, `verify-v8.cjs`):**
+  - Draw calls: `4,682 → 2,219 → 1,706` (**−64%**).
+  - Triangles: `2,256,883 → 1,112,605 → 908,807` (**−60%**).
+  - Idle FPS: `8–9 → 30 → 36–42 FPS`; Running FPS: `4–6 → 17 → 24–31 FPS` (`Tick 2550 → 2559`).
+  - `consoleErrors: []`, `pageErrors: []`, `tsc=0`, `vitest=6/6`, `vite build=0`, `electron-builder=0`.

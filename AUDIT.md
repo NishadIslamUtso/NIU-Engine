@@ -452,3 +452,6 @@ The following were removed to clean up the repository:
 | Animate clean bottom timeline | verified | Visual inspection of `v7_animate_clean.png` |
 | Live Electron FPS (RTX 3050, 1.2×1.2 km village) | verified | Idle `8–9 → 30 FPS`, Running `4–6 → 17 FPS`, calls `4,682 → 2,219`, tris `2.26M → 1.11M`, `Tick 2550 → 2558`, `consoleErrors: []`, `pageErrors: []` |
 | `tsc --noEmit` / `vitest run` / `vite build` / `electron-builder` | verified | `tsc=0`, `vitest=6/6`, `build=0`, `pkg=0` |
+
+| NPC T-pose & interpolation snap-back (v8) | verified | Dot-normalized `extractHumanBones()` + bind-pose quaternion walk + continuous terrain grounding; close-up screenshot `v8_villager_closeup.png` |
+| LeftDock bucketing & `Display ▾` popover (v8) | verified | Idle `36–42 FPS`, Running `24–31 FPS` (`1,706` calls, `908k` tris, `Tick 2550 → 2559`, `consoleErrors: []`) |
