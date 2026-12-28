@@ -545,3 +545,15 @@ The following were removed to clean up the repository:
 | Live Economy & Governance UI (`AgentBridgeWorkspace.tsx`) | verified | 1-click `Economy Stats`, `Politics Stats`, and `Hold Election` buttons added inside `AI Agent & Automation Bridge` |
 | Live Electron verification (`verify-v14.cjs`) | verified | `ok: true`, `pausedAgentCheck.frozenWhilePaused: true` (`dy: 0`), `runningFps: 39`, `Tick 2550 → 2559`, `economyLive: true`, `politicsLive: true`, `electionLive: true`, `consoleErrors: []`, `pageErrors: []`; visually inspected `v14_economy_politics.png` |
 | External-only limits | open | Optional native C++ Chrono/Cantera GPU SDKs, local LLM (`ollama`/`llama.cpp`), and bespoke AAA photogrammetry/Sifu-sculpted art packs (currently stylized CC0 Quaternius rigs + Sifu-inspired shaders) remain external user-supplied upgrades |
+
+---
+
+## 2026-12-28 — v15 Local LLM Auto-Supervised Inside Electron (`llama.cpp` + `Qwen2.5-1.5B-Instruct`)
+
+| Area | Status | Evidence |
+|------|--------|----------|
+| Reproducible local LLM installer (`tools/setup_local_llm.ps1`) | verified | Downloads `llama-b13751-bin-win-cpu-x64.zip` (`26.5 MB`) + `qwen2.5-1.5b-instruct-q4_k_m.gguf` (`1065.6 MB`) into gitignored `tools/llm/` (44s download) |
+| Electron lifecycle supervision (`shell/src/main/main.ts`) | verified | `startLocalLlmIfPresent()` auto-spawns `llama-server.exe` on `127.0.0.1:11435` (`-c 2048 -t 6 --log-disable`, `NIU_DISABLE_LLM=1` opt-out) and kills cleanly on `before-quit` |
+| NPC talk client (`frontend/src/utils/npcVoiceLlm.ts`) | verified | Default endpoint switched to `http://127.0.0.1:11435/v1/chat/completions` (`openai`, `qwen2.5-1.5b-instruct`, `15000 ms` timeout, graceful `Offline Cognitive` fallback) + Windows SAPI TTS |
+| Live Electron verification (`verify-v15.cjs`) | verified | `ok: true`, `llmHealth: true`, `replySource: "[Local LLM]"`, `replyIsLocalLlm: true`, `consoleErrors: []`, `pageErrors: []`; visually inspected `v15_local_llm_talk.png` |
+| Remaining external-only limits | open | **Native C++ Chrono/Cantera/Reaktoro GPU SDKs** were NOT installed because `cmake`, `conda`, `nvcc`, and MSVC Build Tools are absent on this machine and `C:` has only ~23 GB free (pure-Rust physics & `waken-chem` already run natively); **bespoke AAA/Sifu-sculpted art packs** remain user-supplied assets (currently stylized CC0 Quaternius rigs + Sifu-inspired shaders) |

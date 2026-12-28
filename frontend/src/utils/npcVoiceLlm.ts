@@ -41,7 +41,7 @@ export interface LlmConfig {
   ttsEnabled: boolean;
 }
 
-const STORAGE_KEY = 'niu.npcLlm.v1';
+const STORAGE_KEY = 'niu.npcLlm.v2';
 
 export function loadLlmConfig(): LlmConfig {
   try {
@@ -49,9 +49,9 @@ export function loadLlmConfig(): LlmConfig {
     if (raw) {
       const p = JSON.parse(raw) as Partial<LlmConfig>;
       return {
-        endpoint: p.endpoint || 'http://127.0.0.1:11434/api/chat',
-        model: p.model || 'llama3.2:3b',
-        mode: p.mode === 'openai' ? 'openai' : 'ollama',
+        endpoint: p.endpoint || 'http://127.0.0.1:11435/v1/chat/completions',
+        model: p.model || 'qwen2.5-1.5b-instruct',
+        mode: p.mode === 'ollama' ? 'ollama' : 'openai',
         ttsEnabled: p.ttsEnabled !== false,
       };
     }
@@ -59,9 +59,9 @@ export function loadLlmConfig(): LlmConfig {
     /* ignore storage errors */
   }
   return {
-    endpoint: 'http://127.0.0.1:11434/api/chat',
-    model: 'llama3.2:3b',
-    mode: 'ollama',
+    endpoint: 'http://127.0.0.1:11435/v1/chat/completions',
+    model: 'qwen2.5-1.5b-instruct',
+    mode: 'openai',
     ttsEnabled: true,
   };
 }
@@ -152,7 +152,7 @@ export async function talkToNpc(
 
   try {
     const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), 4000);
+    const timer = setTimeout(() => ac.abort(), 15000);
     if (cfg.mode === 'ollama') {
       const res = await fetch(cfg.endpoint, {
         method: 'POST',

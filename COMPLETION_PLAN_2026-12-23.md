@@ -304,3 +304,12 @@
 - Built frontend (`4.93s`), repackaged Electron, and verified live with `verify-v14.cjs`: `ok: true`, `pausedAgentCheck.frozenWhilePaused: true` (`dy: 0`), `runningFps: 39`, `Tick 2550 → 2559`, `economyLive: true`, `politicsLive: true`, `electionLive: true`, `consoleErrors: []`, `pageErrors: []`.
 - Visually inspected `v14_economy_politics.png`.
 - Remaining external-only items: optional native C++ Chrono/Cantera SDKs, local LLM server (`ollama`/`llama.cpp`), and bespoke AAA/Sifu-sculpted 3D asset packs.
+
+## v15 Completed & Verified (2026-12-28)
+- Added `tools/llm/` to `.gitignore` and created `tools/setup_local_llm.ps1`.
+- Downloaded `llama.cpp` `b13751` (`llama-server.exe`, `26.5 MB`) and `Qwen2.5-1.5B-Instruct-Q4_K_M.gguf` (`1065.6 MB`) into `tools/llm/`.
+- Added `startLocalLlmIfPresent()` / `stopLocalLlm()` in `shell/src/main/main.ts` (`127.0.0.1:11435`, auto-killed on `before-quit`).
+- Switched `frontend/src/utils/npcVoiceLlm.ts` defaults (`niu.npcLlm.v2`) to `http://127.0.0.1:11435/v1/chat/completions` (`openai`, `qwen2.5-1.5b-instruct`, `15000 ms` timeout) with graceful `Offline Cognitive` fallback.
+- Rebuilt shell & frontend, repackaged Electron, and verified live via `verify-v15.cjs`: `ok: true`, `llmHealth: true`, `replySource: "[Local LLM]"`, `consoleErrors: []`, `pageErrors: []`.
+- Visually inspected `v15_local_llm_talk.png`.
+- Honest external limits: native C++ Chrono/Cantera/Reaktoro GPU SDKs were NOT installed (no `cmake`/`conda`/`nvcc`/MSVC Build Tools on host, ~23 GB free on `C:`); bespoke AAA/Sifu-sculpted art packs remain external.

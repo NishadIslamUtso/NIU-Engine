@@ -680,6 +680,7 @@ const upsertIndex = (name: string, filePath: string, size: number): AssetIndexEn
     }
   });
   createWindow();
+  startLocalLlmIfPresent();
   // Autosave: every 2 minutes, snapshot via the core to userData (previous
   // autosave kept as .bak). Recovery is explicit (Open dialog on the
   // autosave file) — never a silent load on startup.
@@ -697,4 +698,59 @@ const upsertIndex = (name: string, filePath: string, size: number): AssetIndexEn
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
-app.on('before-quit', () => core.stop());
+let localLlmProc: ChildProcess | null = null;
+
+function findLocalLlmPaths(): { exe: string; model: string } | null {
+  const candidates = [
+    path.resolve(__dirname, '..', '..', '..', 'tools', 'llm'),
+    path.resolve(process.resourcesPath || '', '..', '..', '..', 'tools', 'llm'),
+    path.resolve(process.cwd(), 'tools', 'llm'),
+    'c:/hermes/Workspace/Waken World/engine/tools/llm',
+  ];
+  for (const dir of candidates) {
+    const exe = path.join(dir, 'bin', 'llama-server.exe');
+    const model = path.join(dir, 'models', 'qwen2.5-1.5b-instruct-q4_k_m.gguf');
+    if (fs.existsSync(exe) && fs.existsSync(model)) {
+      return { exe, model };
+    }
+  }
+  return null;
+}
+
+function startLocalLlmIfPresent(): void {
+  if (localLlmProc || process.env.NIU_DISABLE_LLM === '1') return;
+  const found = findLocalLlmPaths();
+  if (!found) {
+    console.log('[llm] Local llama-server/model not found; NPCs will use Offline Cognitive fallback.');
+    return;
+  }
+  try {
+    const child = spawn(
+      found.exe,
+      ['-m', found.model, '--host', '127.0.0.1', '--port', '11435', '-c', '2048', '-t', '6', '--log-disable'],
+      { stdio: 'ignore', windowsHide: true }
+    );
+    child.on('error', (err) => {
+      console.warn('[llm] Failed to start llama-server:', err.message);
+      if (localLlmProc === child) localLlmProc = null;
+    });
+    child.on('exit', () => {
+      if (localLlmProc === child) localLlmProc = null;
+    });
+    localLlmProc = child;
+    console.log('[llm] Started local llama-server on http://127.0.0.1:11435');
+  } catch (err) {
+    console.warn('[llm] Spawn error:', err);
+  }
+}
+
+function stopLocalLlm(): void {
+  if (!localLlmProc) return;
+  try { localLlmProc.kill(); } catch { /* noop */ }
+  localLlmProc = null;
+}
+
+app.on('before-quit', () => {
+  stopLocalLlm();
+  core.stop();
+});
