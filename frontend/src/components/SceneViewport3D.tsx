@@ -18,6 +18,7 @@ import {
   getMaterialColorHex,
 } from '../utils/meshFactory';
 import { parseAndCacheMeshAsset, onBundledGlbLoaded, HumanBoneBinding, ensureUv1ForAo, getArchPbr } from '../utils/assetGeometryCache';
+import { ensureUalLoaded, retargetUalClipsForRoot, pickUalClipName, getUalClipNames, UAL_ONE_SHOT_CLIPS } from '../utils/ualRetargeter';
 import { audioManager } from '../utils/audioManager';
 import { loadPhysicallyBasedDb } from '../utils/physicallyBasedDb';
 import {
@@ -223,6 +224,24 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       }
     >
   >(new Map());
+  const ualReadyRef = useRef<boolean>(false);
+  const humanMixersRef = useRef<
+    Map<
+      string,
+      {
+        mixer: THREE.AnimationMixer;
+        actions: Map<string, THREE.AnimationAction>;
+        availNames: Set<string>;
+        activeClip: string;
+        clipCount: number;
+      }
+    >
+  >(new Map());
+  useEffect(() => {
+    void ensureUalLoaded().then((src) => {
+      if (src) ualReadyRef.current = true;
+    });
+  }, []);
   const keysDownRef = useRef<Set<string>>(new Set());
   const camAnimRef = useRef<{
     startPos: THREE.Vector3;
@@ -870,7 +889,6 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envRT.texture;
-    pmrem.dispose();
 
     const perspCam = new THREE.PerspectiveCamera(46, width / height, 0.1, 450);
     perspCam.position.set(13, 10.5, 14.5);
@@ -1974,6 +1992,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         name: string;
         job: string;
         activity: string;
+        activeClip: string;
         speedMps: number;
         walkBlend: number;
         hipsWorld: [number, number, number];
@@ -2032,6 +2051,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               name: ent.name,
               job: ent.job ?? '',
               activity: String(grp.userData.entActivity || ent.activity || 'idle'),
+              activeClip: humanMixersRef.current.get(ent.id)?.activeClip ?? 'procedural',
               speedMps: Number((grp.userData.smoothSpeedMps ?? 0).toFixed(3)),
               walkBlend: Number((grp.userData.walkBlend ?? 0).toFixed(3)),
               hipsWorld: [Number(hipsW.x.toFixed(3)), Number(hipsW.y.toFixed(3)), Number(hipsW.z.toFixed(3))],
@@ -2043,7 +2063,22 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           }
         }
       }
-      return { sampleHeights, activityCounts, agents };
+      let animalCount = 0;
+      for (const ent of stNow.world.entities) {
+        const low = `${ent.name}`.toLowerCase();
+        if (ent.partKind === 'plant' && /(cow|sheep|horse|chicken|dog|cat|rat|grazer|predator|fish|fox|wolf|deer|snake|frog)/i.test(low)) {
+          animalCount++;
+        }
+      }
+      return {
+        ualClipsCount: getUalClipNames().length,
+        humanMixersCount: humanMixersRef.current.size,
+        animalMixersCount: mixersRef.current.size,
+        animalCount,
+        sampleHeights,
+        activityCounts,
+        agents,
+      };
     };
 
     let prevAnimMs = 0;
@@ -2362,31 +2397,38 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         const curr = currEntityStateRef.current.get(id);
         const pk = grp.userData.partKind as string | undefined;
         let speedXZ = 0;
+        const ddxPre = grp.position.x - camPos.x;
+        const ddyPre = grp.position.y - camPos.y;
+        const ddzPre = grp.position.z - camPos.z;
+        const distPreSq = ddxPre * ddxPre + ddyPre * ddyPre + ddzPre * ddzPre;
         if (!isGizmoTarget && prev && curr) {
-          // Interpolate X/Z smoothly; ground Y continuously to terrain so NPCs never sink or float on slopes
+          // Constant-velocity 1-tick linear snapshot buffering; only sample height for near moving entities
           const ix = prev.pos[0] + (curr.pos[0] - prev.pos[0]) * alpha;
           const iz = prev.pos[2] + (curr.pos[2] - prev.pos[2]) * alpha;
+          const dx = curr.pos[0] - prev.pos[0];
+          const dz = curr.pos[2] - prev.pos[2];
+          speedXZ = Math.hypot(dx, dz);
           const isGroundedMover =
             (pk === 'agent' || grp.userData?.hasSkin) &&
             hasTerrain &&
             !userElevatedIdsRef.current.has(id);
-          const iy = isGroundedMover
+          const iy = isGroundedMover && distPreSq < 90 * 90 && speedXZ > 0.005
             ? sampleTerrainHeight(stLoop.world.terrain, ix, iz)
             : prev.pos[1] + (curr.pos[1] - prev.pos[1]) * alpha;
           grp.position.set(ix, iy, iz);
 
-          const dx = curr.pos[0] - prev.pos[0];
-          const dz = curr.pos[2] - prev.pos[2];
-          speedXZ = Math.hypot(dx, dz);
-
-          // Face walk direction when moving; otherwise interpolate rotation
-          if (speedXZ > 0.04 && (grp.userData?.hasSkin || grp.userData?.humanBones)) {
-            const targetYaw = Math.atan2(dx, dz);
-            const curYaw = grp.rotation.y;
-            let diff = targetYaw - curYaw;
-            while (diff > Math.PI) diff -= Math.PI * 2;
-            while (diff < -Math.PI) diff += Math.PI * 2;
-            grp.rotation.y = curYaw + diff * 0.14;
+          // Face walk direction when moving; preserve lastYaw when stopped so NPCs never snap to 0 deg
+          if (grp.userData?.hasSkin || grp.userData?.humanBones) {
+            let curYaw = Number(grp.userData.lastYaw ?? grp.rotation.y);
+            if (isSimRunning && speedXZ > 0.04) {
+              const targetYaw = Math.atan2(dx, dz);
+              let diff = targetYaw - curYaw;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              curYaw = curYaw + diff * 0.16;
+              grp.userData.lastYaw = curYaw;
+            }
+            grp.rotation.y = curYaw;
           } else if (!grp.userData?.humanBones) {
             const rx = prev.rot[0] + (curr.rot[0] - prev.rot[0]) * alpha;
             const ry = prev.rot[1] + (curr.rot[1] - prev.rot[1]) * alpha;
@@ -2443,7 +2485,17 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         } else {
           const oh = Number(grp.userData.orgHeightM ?? 0);
           const dist = Math.sqrt(distSq);
-          if (grp.userData.isSmallProp) {
+          if (grp.userData.isMicroOrg) {
+            grp.visible = false;
+            return;
+          } else if (grp.userData.isTinyOrg) {
+            if (dist < 20) {
+              grp.visible = cullFrustum.intersectsSphere(cullSphere.set(grp.position, 2.5));
+            } else {
+              grp.visible = false;
+            }
+            if (!grp.visible) return;
+          } else if (grp.userData.isSmallProp) {
             // Tight close-detail cutoff for high-poly Poly Haven micro-props (lantern 34k, chair 20k, bed 19k, wardrobe 12k tris!)
             const propLimit = grp.userData.isLantern ? 20 : 24;
             if (dist < propLimit) {
@@ -2469,8 +2521,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               return;
             }
           } else if (pk === 'structure') {
-            if (grp.userData.skipBuildingLod) {
-              if (dist < 220) {
+            if (grp.userData.skipBuildingLod || grp.userData.isLandmark) {
+              if (dist < 290) {
                 const inView = cullFrustum.intersectsSphere(cullSphere.set(grp.position, 22));
                 grp.visible = inView;
                 if (!inView) return;
@@ -2478,7 +2530,16 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                 grp.visible = false;
                 return;
               }
-            } else if (dist < 88) {
+            } else if (grp.userData.isMarketStall) {
+              if (dist < 190) {
+                const inView = cullFrustum.intersectsSphere(cullSphere.set(grp.position, 12));
+                grp.visible = inView;
+                if (!inView) return;
+              } else {
+                grp.visible = false;
+                return;
+              }
+            } else if (dist < 62) {
               const inView = cullFrustum.intersectsSphere(cullSphere.set(grp.position, 18));
               grp.visible = inView;
               if (!inView) return;
@@ -2510,7 +2571,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               grp.visible = false;
               return;
             }
-          } else if (pk === 'plant' && oh >= 3.0) {
+          } else if (pk === 'plant' && oh >= 3.0 && !grp.userData.isTinyOrg && !grp.userData.isAnimal) {
             if (dist < 68) {
               const inView = cullFrustum.intersectsSphere(cullSphere.set(grp.position, 14));
               grp.visible = inView;
@@ -2557,6 +2618,13 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               grp.visible = false;
               return;
             }
+          } else if (grp.userData.isAnimal) {
+            if (dist < 72 && cullFrustum.intersectsSphere(cullSphere.set(grp.position, 4))) {
+              grp.visible = true;
+            } else {
+              grp.visible = false;
+              return;
+            }
           } else {
             const propLimit = grp.userData.isBuoyantBoat ? 260 : 24;
             const inView =
@@ -2571,8 +2639,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           }
         }
 
-        // Skip distant skeletal / mixer updates beyond 65 m from camera for smooth FPS
-        if (distSq > maxAnimDistSq) return;
+        // Skip distant skeletal / mixer updates beyond 42 m from camera for smooth FPS
+        if (distSq > 42 * 42) return;
 
         // Drive embedded GLB AnimationMixers (animals: Cow, Horse, Dog, Deer, Sheep, Snake, Fish, Rat, Frog)
         // Freeze cleanly when simulation is paused so animals never keep falling/moving while paused.
@@ -2595,10 +2663,87 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           }
         }
 
-        // Drive natural bind-pose-relative quaternion skeletal pose on rigged Human NPCs.
-        // Fix: apply pitch (localRight) FIRST, then T-pose drop (localFwd), so arms swing forward/backward
-        // in world space instead of twisting in place! Elbow/wrist hinge around localUp after drop.
+        // Drive retargeted 45-clip CC0 UAL AnimationMixer on rigged Human NPCs (falls back to procedural pose if UAL still loading)
         const hb = grp.userData?.humanBones as Record<string, HumanBoneBinding> | null | undefined;
+        if (hb && pk === 'agent') {
+          const isRunning = stLoop.simState === 'running';
+          const seedOff = Number(grp.userData?.animPhase ?? 0);
+          const tickSec = Math.max(0.08, tickIntervalRef.current / 1000);
+          const instSpeedMps = isRunning ? speedXZ / tickSec : 0;
+          const prevSpd = Number(grp.userData.smoothSpeedMps ?? 0);
+          const smoothSpeed = isRunning ? prevSpd + (instSpeedMps - prevSpd) * 0.22 : 0;
+          grp.userData.smoothSpeedMps = smoothSpeed;
+          const targetW = !isRunning ? 0.0 : smoothSpeed > 0.08 ? Math.min(1.0, smoothSpeed / 1.15) : 0.0;
+          const prevW = Number(grp.userData.walkBlend ?? 0);
+          grp.userData.walkBlend = isRunning ? prevW + (targetW - prevW) * 0.16 : 0.0;
+
+          if (ualReadyRef.current && !humanMixersRef.current.has(id) && grp.children[0]) {
+            // Reset to exact T-pose rest quaternions before computing rest matrices on first UAL bind
+            for (const e of Object.values(hb)) {
+              e.bone.quaternion.copy(e.rest);
+            }
+            grp.children[0].updateMatrixWorld(true);
+            const cKey = String(grp.userData.glbFile || grp.userData.visualKey || 'human');
+            const ualClips = retargetUalClipsForRoot(grp.children[0], cKey);
+            if (ualClips.length >= 20) {
+              const mixer = new THREE.AnimationMixer(grp.children[0]);
+              const actions = new Map<string, THREE.AnimationAction>();
+              const availNames = new Set<string>();
+              for (const clip of ualClips) {
+                const act = mixer.clipAction(clip);
+                if (UAL_ONE_SHOT_CLIPS.has(clip.name)) {
+                  act.setLoop(THREE.LoopOnce, 1);
+                  act.clampWhenFinished = true;
+                } else {
+                  act.setLoop(THREE.LoopRepeat, Infinity);
+                }
+                actions.set(clip.name, act);
+                availNames.add(clip.name);
+              }
+              const idleAct = actions.get('Idle') ?? actions.values().next().value;
+              if (idleAct) {
+                idleAct.time = seedOff % Math.max(0.1, idleAct.getClip().duration);
+                idleAct.play();
+                mixer.update(0);
+              }
+              humanMixersRef.current.set(id, {
+                mixer,
+                actions,
+                availNames,
+                activeClip: idleAct ? idleAct.getClip().name : 'Idle',
+                clipCount: ualClips.length,
+              });
+            }
+          }
+
+          const hm = humanMixersRef.current.get(id);
+          if (hm) {
+            if (isRunning) {
+              const wantClip = pickUalClipName(smoothSpeed, String(grp.userData?.entActivity ?? ''), hm.availNames);
+              if (wantClip !== hm.activeClip) {
+                const prevAct = hm.actions.get(hm.activeClip);
+                const nextAct = hm.actions.get(wantClip);
+                if (nextAct) {
+                  nextAct.reset().setEffectiveWeight(1).fadeIn(0.22).play();
+                  if (prevAct && prevAct !== nextAct) prevAct.fadeOut(0.22);
+                  hm.activeClip = wantClip;
+                }
+              }
+              const curAct = hm.actions.get(hm.activeClip);
+              if (curAct) {
+                if (hm.activeClip === 'Walk' || hm.activeClip === 'Push') {
+                  curAct.timeScale = Math.max(0.75, Math.min(1.65, 0.75 + smoothSpeed * 0.3));
+                } else if (hm.activeClip === 'Jog_Fwd' || hm.activeClip === 'Sprint') {
+                  curAct.timeScale = Math.max(0.85, Math.min(1.75, 0.85 + smoothSpeed * 0.14));
+                } else {
+                  curAct.timeScale = 1.0;
+                }
+              }
+              hm.mixer.update(Math.min(0.05, Math.max(0, frameDtSec)));
+            }
+            return;
+          }
+        }
         if (hb) {
           const isRunning = stLoop.simState === 'running';
           const seedOff = Number(grp.userData?.animPhase ?? 0);
@@ -2832,6 +2977,9 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       window.removeEventListener('keyup', onKeyUp);
       transform.removeEventListener('dragging-changed', onDraggingChanged);
       mixersRef.current.clear();
+      humanMixersRef.current.clear();
+      pmrem.dispose();
+      envRT.dispose();
 
       entityMap.forEach((g) => disposeObject3D(g));
       entityMap.clear();
@@ -3523,8 +3671,17 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
       // Fast incremental path: NEVER destroy/rebuild unchanged meshes on every sim tick!
       if (existing && existing.userData?.visualKey === visualKey) {
-        const prevCurr = currEntityStateRef.current.get(ent.id);
-        if (prevCurr) prevEntityStateRef.current.set(ent.id, { ...prevCurr });
+        // Start next constant-velocity segment from CURRENT visual position (zero leap/brake seam!)
+        const curVis = existing.position;
+        prevEntityStateRef.current.set(ent.id, {
+          pos: [curVis.x, curVis.y, curVis.z],
+          rot: [
+            THREE.MathUtils.radToDeg(existing.rotation.x),
+            THREE.MathUtils.radToDeg(existing.rotation.y),
+            THREE.MathUtils.radToDeg(existing.rotation.z),
+          ],
+          scale: [existing.scale.x, existing.scale.y, existing.scale.z],
+        });
         const scl: [number, number, number] = [ent.scale[0] || 1, ent.scale[1] || 1, ent.scale[2] || 1];
         currEntityStateRef.current.set(ent.id, {
           pos: [ent.position[0], posY, ent.position[2]],
@@ -3543,14 +3700,22 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         ctx.scene.remove(existing);
         disposeObject3D(existing);
         mixersRef.current.delete(ent.id);
+        humanMixersRef.current.delete(ent.id);
       }
 
       const group = useProxy
         ? buildProxyMeshGroup(ent, materialSpecs, isWire)
         : buildEntityMeshGroup(ent, materialSpecs, isWire, rigState.bones);
+      const entKeyLow = `${ent.name} ${ent.sourcePath ?? ''}`.toLowerCase();
+      const isBridgeOrDock = /(bridge|dock|pier)/i.test(entKeyLow);
+      const isBoatEnt = /(boat|barge|sailboat|vessel)/i.test(entKeyLow);
       if (world.terrain.hasTerrain && ent.placement !== 'Free' && !userElevatedIdsRef.current.has(ent.id)) {
         const gY = sampleTerrainHeight(world.terrain, ent.position[0], ent.position[2]);
-        if (group.userData?.isGlb && (ent.partKind === 'structure' || ent.partKind === 'prop' || ent.partKind === 'rock' || ent.partKind === 'plant' || ent.partKind === 'agent')) {
+        if (isBridgeOrDock) {
+          posY = Math.max(gY - 0.06, world.terrain.waterLevel - 0.15);
+        } else if (ent.partKind === 'structure' && !isBoatEnt) {
+          posY = gY - 0.06;
+        } else if (group.userData?.isGlb && (ent.partKind === 'prop' || ent.partKind === 'rock' || ent.partKind === 'plant' || ent.partKind === 'agent')) {
           posY = gY;
         } else if ((ent.partKind === 'plant' || ent.partKind === 'agent') && Math.abs(posY - gY) <= 1.5) {
           posY = gY;
@@ -3560,9 +3725,15 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       let phHash = 0;
       for (let i = 0; i < ent.id.length; i++) phHash = (phHash * 31 + ent.id.charCodeAt(i)) | 0;
       const animPhase = (Math.abs(phHash) % 628) / 100;
-      const isSmallProp = /(lantern|chair|bed|wardrobe|stove|pot|table|barrel|crate|bench|hay|fence|cart|bonfire|wood_log|rock|anvil|loom|waste_dump|compost_pit)/i.test(`${ent.name} ${ent.sourcePath ?? ''}`);
-      const skipBuildingLod = /(farm_plot|farmland|dock|bridge|boat|barge|pier|field|kiln|trash)/i.test(`${ent.name} ${ent.sourcePath ?? ''}`);
-      const isLantern = /lantern/i.test(`${ent.name} ${ent.sourcePath ?? ''}`);
+      const isSmallProp = /(lantern|chair|bed|wardrobe|stove|pot|table|barrel|crate|bench|hay|fence|cart|bonfire|wood_log|rock|anvil|loom|waste_dump|compost_pit)/i.test(entKeyLow);
+      const skipBuildingLod = /(farm_plot|farmland|dock|bridge|boat|barge|pier|field|kiln|trash)/i.test(entKeyLow);
+      const isMarketStall = ent.partKind === 'structure' && /stall|market_stall/i.test(entKeyLow);
+      const isLandmark = ent.partKind === 'structure' && !isMarketStall && /(market|town hall|townhall|courthouse|treasury|guild|mill|watchhouse|watchtower)/i.test(entKeyLow);
+      const isMicroOrg = ent.partKind === 'plant' && /(bacteria|virus|plankton)/i.test(entKeyLow);
+      const isTreeOrg = ent.partKind === 'plant' && /(tree|oak|pine|palm|birch|willow)/i.test(entKeyLow);
+      const isTinyOrg = ent.partKind === 'plant' && !isTreeOrg && !isMicroOrg && /(grass|plant|shrub|fungi|mushroom|fern|insect|ant|beetle|butterfly|frog|rat|bird|chicken)/i.test(entKeyLow);
+      const isAnimal = ent.partKind === 'plant' && !isTreeOrg && !isMicroOrg && !isTinyOrg;
+      const isLantern = /lantern/i.test(entKeyLow);
       let lodDims: [number, number, number] | undefined;
       if (ent.partKind === 'structure' && !isSmallProp && !skipBuildingLod) {
         const b = new THREE.Box3().setFromObject(group);
@@ -3578,14 +3749,20 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         partKind: ent.partKind,
         isSmallProp,
         skipBuildingLod,
+        isLandmark,
+        isMarketStall,
+        isMicroOrg,
+        isTinyOrg,
+        isAnimal,
         isLantern,
         lodDims,
+        lastYaw: THREE.MathUtils.degToRad(ent.rotation[1]),
         entJob: ent.job ?? '',
         entActivity: ent.activity ?? '',
         orgHeightM: ent.orgHeightM ?? 0,
       };
-      // Disable shadow-casting on plants & ALL small/high-poly micro-props (even when partKind === 'structure'!)
-      if (ent.partKind === 'plant' || isSmallProp) {
+      // Disable shadow-casting on plants, tiny organisms & ALL small/high-poly micro-props
+      if (ent.partKind === 'plant' || isSmallProp || isTinyOrg) {
         group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = false; });
       }
 
@@ -3670,6 +3847,9 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         disposeObject3D(grp);
         ctx.entityMap.delete(id);
         mixersRef.current.delete(id);
+        humanMixersRef.current.delete(id);
+        prevEntityStateRef.current.delete(id);
+        currEntityStateRef.current.delete(id);
         ctx.renderer.shadowMap.needsUpdate = true;
       }
     }

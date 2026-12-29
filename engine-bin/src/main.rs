@@ -860,6 +860,8 @@ struct SolverState {
     dem: Option<waken_dem::DemSession>,
     #[cfg(feature = "chrono")]
     dem_pile: Option<u64>,
+    #[cfg(feature = "chrono")]
+    dem_backend: String,
     #[cfg(feature = "sph")]
     sph: Option<waken_fsi::SphSession>,
     #[cfg(feature = "sph")]
@@ -976,32 +978,57 @@ impl MpState {
 
 impl SolverState {
     #[allow(dead_code)]
+    fn gri30_path() -> String {
+        let mut starts: Vec<std::path::PathBuf> = Vec::new();
+        if let Ok(cwd) = std::env::current_dir() { starts.push(cwd); }
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(p) = exe.parent() { starts.push(p.to_path_buf()); }
+        }
+        for s in starts {
+            let mut cur = s.as_path();
+            for _ in 0..6 {
+                let c0 = cur.join("build").join("cantera-install").join("data").join("gri30.yaml");
+                if c0.exists() { return c0.to_string_lossy().to_string(); }
+                let c1 = cur.join("tools").join("conda-envs").join("reaktoro-build").join("Lib").join("site-packages").join("cantera").join("data").join("gri30.yaml");
+                if c1.exists() { return c1.to_string_lossy().to_string(); }
+                let c2 = cur.join("shell").join("resources").join("core").join("gri30.yaml");
+                if c2.exists() { return c2.to_string_lossy().to_string(); }
+                match cur.parent() { Some(p) => cur = p, None => break }
+            }
+        }
+        "gri30.yaml".to_string()
+    }
+
+    #[allow(dead_code)]
     fn terrain_bounds(world: &World) -> (f64, f64, f64, f64, f64) {
-        // (centre_x, centre_z, span_x, span_z, min_ground)
+        // (centre_x, centre_z, span_x, span_z, mean_ground) in real SI meters
         let snap = world.terrain_snapshot();
         if snap.is_empty() {
-            return (0.5, 0.5, 1.0, 1.0, 0.0);
+            return (0.0, 0.0, 64.0, 64.0, 0.0);
         }
-        let (mut minx, mut maxx, mut minz, mut maxz, mut ming) = (
+        let cs = world.cell_size_m.max(1.0);
+        let (mut minx, mut maxx, mut minz, mut maxz, mut sumg) = (
             f64::INFINITY,
             f64::NEG_INFINITY,
             f64::INFINITY,
             f64::NEG_INFINITY,
-            f64::INFINITY,
+            0.0,
         );
         for c in &snap {
-            minx = minx.min(c.gx as f64);
-            maxx = maxx.max(c.gx as f64);
-            minz = minz.min(c.gz as f64);
-            maxz = maxz.max(c.gz as f64);
-            ming = ming.min(c.height);
+            let wx = (c.gx as f64 + 0.5) * cs;
+            let wz = (c.gz as f64 + 0.5) * cs;
+            minx = minx.min(wx);
+            maxx = maxx.max(wx);
+            minz = minz.min(wz);
+            maxz = maxz.max(wz);
+            sumg += c.height;
         }
         (
             (minx + maxx) * 0.5,
             (minz + maxz) * 0.5,
-            (maxx - minx) + 1.0,
-            (maxz - minz) + 1.0,
-            ming,
+            (maxx - minx + cs).max(8.0),
+            (maxz - minz + cs).max(8.0),
+            sumg / snap.len() as f64,
         )
     }
 
@@ -1041,8 +1068,9 @@ impl SolverState {
         #[cfg(feature = "sph")]
         {
             if let Some(s) = &mut self.sph {
-                // Step the SPH session
-                if let Err(e) = s.step(dt) {
+                // Cap SPH step to <= 4 ms to keep Windows WDDM well below 2 s GPU TDR timeout.
+                let sph_dt = dt.min(0.004);
+                if let Err(e) = s.step(sph_dt) {
                     if !self.sph_logged {
                         eprintln!("sph step failed (further errors suppressed): {}", e);
                         self.sph_logged = true;
@@ -1073,7 +1101,7 @@ impl SolverState {
     /// Returns Some(result) when `command` is a solver command.
     fn on_command(&mut self, world: &mut World, command: &str) -> Option<Result<String, String>> {
         let cmd = command.trim();
-        let is_solver = cmd.starts_with("chrono_") || cmd.starts_with("dem_") || cmd.starts_with("sph_");
+        let is_solver = cmd.starts_with("chrono_") || cmd.starts_with("dem_") || cmd.starts_with("sph_") || cmd == "chem_probe";
         if !is_solver {
             return None;
         }
@@ -1081,9 +1109,61 @@ impl SolverState {
     }
 
     fn dispatch(&mut self, world: &mut World, cmd: &str) -> Result<String, String> {
+        #[cfg(feature = "chem")]
+        if cmd == "chem_probe" {
+            let gri = Self::gri30_path();
+            let t0 = Instant::now();
+            let flame = waken_chem::equilibrate_hp_gas(&gri, 298.15, 101325.0, "CH4:1, O2:2, N2:7.52");
+            let gas = waken_chem::equilibrate_gas(&gri, 1200.0, 101325.0, "CH4:1, O2:2, N2:7.52");
+            let clean = waken_chem::equilibrate_aqueous_generic(25.0, 1.0, 1.0, 0.0, 0.0);
+            let co2 = waken_chem::equilibrate_aqueous_generic(25.0, 1.0, 1.0, 0.05, 0.0);
+            let acid = waken_chem::equilibrate_aqueous_generic(25.0, 1.0, 1.0, 0.0, 0.002);
+            let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            return match (flame, gas, clean, co2, acid) {
+                (Ok(fl), Ok(gs), Ok(cl), Ok(c2), Ok(ac)) => Ok(format!(
+                    "{{\"ok\":true,\"backend\":\"native_cpp_cantera_reaktoro\",\"elapsed_ms\":{:.2},\"adiabatic_flame_k\":{:.1},\"gas_rho\":{:.6},\"gas_species\":{},\"ph_clean\":{:.3},\"ph_co2\":{:.3},\"ph_acid\":{:.3},\"aq_species\":{}}}",
+                    elapsed_ms, fl.t, gs.rho, gs.n_species, cl.ph, c2.ph, ac.ph, cl.n_species
+                )),
+                (fl, gs, cl, c2, ac) => Err(format!(
+                    "chem_probe error: flame={:?} gas={:?} clean={:?} co2={:?} acid={:?}",
+                    fl.err(), gs.err(), cl.err(), c2.err(), ac.err()
+                )),
+            };
+        }
         #[cfg(feature = "chrono")]
         {
             match cmd {
+                "dem_probe" => {
+                    let t0 = Instant::now();
+                    let radius = 0.05;
+                    let mut s = waken_dem::DemSession::new(radius, 2500.0, [0.0, 0.75, 0.0], [1.0, 1.5, 1.0], 0.6, 5e-4)?;
+                    let backend = s.backend_name();
+                    self.dem_backend = backend.clone();
+                    let mut pts = Vec::with_capacity(48);
+                    for layer in 0..3 {
+                        for i in 0..16 {
+                            let gx = -0.24 + (i % 4) as f64 * 0.16;
+                            let gz = -0.24 + (i / 4) as f64 * 0.16;
+                            let gy = 0.45 + layer as f64 * 0.13;
+                            pts.push([gx, gy, gz]);
+                        }
+                    }
+                    s.set_particles(&pts)?;
+                    s.initialize()?;
+                    let mut ke_start = 0.0;
+                    for step in 0..6 {
+                        s.advance(0.025)?;
+                        if step == 0 {
+                            ke_start = s.kinetic_energy().unwrap_or(0.0);
+                        }
+                    }
+                    let ke_end = s.kinetic_energy().unwrap_or(0.0);
+                    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+                    return Ok(format!(
+                        "{{\"ok\":true,\"backend\":\"{}\",\"grains\":{},\"ke_start\":{:.4},\"ke_end\":{:.4},\"elapsed_ms\":{:.2}}}",
+                        backend, pts.len(), ke_start, ke_end, elapsed_ms
+                    ));
+                }
                 "chrono_on" => {
                     if self.chrono.is_some() {
                         return Ok(format!(
@@ -1128,7 +1208,8 @@ impl SolverState {
                 "dem_status" => {
                     return Ok(match &self.dem {
                         Some(d) => format!(
-                            "ok: dem active, {} grains, KE {:.4}",
+                            "ok: dem active ({}), {} grains, KE {:.4}",
+                            if self.dem_backend.is_empty() { d.backend_name() } else { self.dem_backend.clone() },
                             d.count().unwrap_or(0),
                             d.kinetic_energy().unwrap_or(0.0)
                         ),
@@ -1162,32 +1243,17 @@ impl SolverState {
             match cmd {
                 "sph_on" => {
                     if self.sph.is_some() {
-                        return Ok("ok: SPH already active".to_string());
+                        return Ok("ok: Chrono::FSI::SPH CUDA already active".to_string());
                     }
-                    let (cx, cz, sx, sz, gy) = Self::terrain_bounds(world);
-                    // spacing=0.05, max_velocity=4.0, step_size=2e-3
-                    let mut s = waken_fsi::SphSession::open(0.05, 2e-3, 4.0)?;
-                    // Create fluid block around terrain center
-                    s.construct([sx, 4.0, sz], [cx, gy, cz])?;
+                    // Safe WDDM pocket: 0.06 m spacing, 2e-4 s step, 0.72 x 0.72 x 0.42 m (~1,000 particles)
+                    // Keeps GPU execution well below Windows 2 s TDR timeout alongside Electron/WebGL!
+                    let mut s = waken_fsi::SphSession::open(0.06, 2e-4, 4.0)?;
+                    s.construct([0.72, 0.72, 0.42], [0.0, 0.0, 0.0])?;
                     s.initialize()?;
-                    // Seed existing core parcels that overlap the fluid domain
-                    let mut seeded = Vec::new();
-                    for (id, pos, p) in world.parcels() {
-                        if p.fixed { continue; }
-                        let chrono_pos = waken_fsi::SphSession::to_chrono_pos(pos);
-                        let chrono_quat = [1.0, 0.0, 0.0, 0.0]; // identity for now
-                        if s.add_box(id.0, chrono_pos, [p.size[0], p.size[1], p.size[2]], chrono_quat, p.mass).is_ok() {
-                            s.seed_box(id.0);
-                            seeded.push(id.0);
-                        }
-                    }
                     self.sph = Some(s);
-                    self.sph_seeded = seeded;
+                    self.sph_seeded.clear();
                     self.sph_logged = false;
-                    return Ok(format!(
-                        "ok: SPH active — {} parcels seeded, stepping inside tick",
-                        self.sph_seeded.len()
-                    ));
+                    return Ok("ok: Chrono::FSI::SPH CUDA active (safe 0.72m fluid pocket)".to_string());
                 }
                 "sph_off" => {
                     if let Some(s) = self.sph.take() {
@@ -1209,7 +1275,7 @@ impl SolverState {
                 }
                 "sph_status" => {
                     return Ok(match &self.sph {
-                        Some(s) => format!(
+                        Some(_s) => format!(
                             "ok: sph active, {} parcels seeded",
                             self.sph_seeded.len()
                         ),
@@ -1235,50 +1301,68 @@ impl SolverState {
     fn dem_on(&mut self, world: &mut World) -> Result<String, String> {
         if self.dem.is_some() {
             return Ok(format!(
-                "ok: DEM already active ({} grains)",
+                "ok: DEM already active ({}, {} grains)",
+                self.dem_backend,
                 self.dem.as_ref().unwrap().count().unwrap_or(0)
             ));
         }
-        let (cx, cz, sx, sz, gy) = Self::terrain_bounds(world);
+        // Gather real grain pile points FIRST so the enclosing DEM domain box
+        // is centered directly on the grains (fixes out-of-bounds NaN!).
+        let mut pts = world.grain_particle_positions(64);
+        let (cx, cz, _sx, _sz, gy) = Self::terrain_bounds(world);
         let grain_r = 0.05f64;
-        // Step 2e-3 tuned on this host: 8 substeps per 60 Hz tick,
-        // 320-grain pour settles (KE -> ~0) with no instability;
-        // 1e-4 cost ~20 s for the first 20 ticks, 1e-3 half the speed.
-        let mut s = waken_dem::DemSession::new(grain_r, 2500.0, [cx, gy + 2.0, cz], [sx, 4.0, sz], 0.5, 2e-3)?;
-        let piles = world.grain_piles();
-        let pile_raw = if !piles.is_empty() {
-            s.seed_from_world(world, 20000)?;
-            piles[0].0 .0
+        let (box_cx, box_cz, floor_y) = if !pts.is_empty() {
+            let mut sx = 0.0;
+            let mut sz = 0.0;
+            let mut min_y = f64::INFINITY;
+            for p in &pts {
+                if p[0].is_finite() && p[1].is_finite() && p[2].is_finite() {
+                    sx += p[0];
+                    sz += p[2];
+                    min_y = min_y.min(p[1]);
+                }
+            }
+            let inv = 1.0 / pts.len() as f64;
+            let bcx = sx * inv;
+            let bcz = sz * inv;
+            let fy = if min_y.is_finite() { min_y - 0.12 } else { gy };
+            for p in &mut pts {
+                p[0] = p[0].clamp(bcx - 0.95, bcx + 0.95);
+                p[2] = p[2].clamp(bcz - 0.95, bcz + 0.95);
+                p[1] = p[1].clamp(fy + 0.08, fy + 1.80);
+            }
+            (bcx, bcz, fy)
         } else {
-            // Synthetic pour above the terrain centre + a real grain
-            // pile parcel to write DEM positions back into.
-            let mut pos: Vec<[f64; 3]> = Vec::new();
             let spacing = grain_r * 2.3;
-            for layer in 0..5 {
-                for ix in 0..8 {
-                    for iz in 0..8 {
-                        pos.push([
-                            cx + (ix as f64 - 3.5) * spacing,
-                            gy + 1.5 + layer as f64 * spacing,
-                            cz + (iz as f64 - 3.5) * spacing,
+            for layer in 0..4 {
+                for ix in 0..4 {
+                    for iz in 0..4 {
+                        pts.push([
+                            cx + (ix as f64 - 1.5) * spacing,
+                            gy + 0.35 + layer as f64 * spacing,
+                            cz + (iz as f64 - 1.5) * spacing,
                         ]);
                     }
                 }
             }
-            s.set_particles(&pos)?;
-            world.spawn_grain_pile([cx, gy + 0.1, cz], 8.0, grain_r, 0.0)?.0
+            (cx, cz, gy)
         };
+        let mut s = waken_dem::DemSession::new(grain_r, 2500.0, [box_cx, floor_y + 1.0, box_cz], [2.4, 2.0, 2.4], 0.6, 5e-4)?;
+        let backend = s.backend_name();
+        s.set_particles(&pts)?;
         s.initialize()?;
-        // Warm-up advance: pays CUDA context/kernel-compile cost at
-        // activation instead of stalling the first tick for ~20 s.
-        let _ = s.advance(0.02);
+        let _ = s.advance(0.01);
         let n = s.count().unwrap_or(0);
+        let pile_raw = world.grain_piles().first().map(|p| p.0 .0).unwrap_or_else(|| {
+            world.spawn_grain_pile([box_cx, floor_y + 0.1, box_cz], 8.0, grain_r, 0.0).map(|id| id.0).unwrap_or(0)
+        });
+        self.dem_backend = backend.clone();
         self.dem = Some(s);
         self.dem_pile = Some(pile_raw);
         self.dem_logged = false;
         Ok(format!(
-            "ok: DEM active — {} grains seeded (pile {}), stepping inside tick",
-            n, pile_raw
+            "ok: DEM active ({}, {} grains, centered, pile {})",
+            backend, n, pile_raw
         ))
     }
 }
@@ -1845,7 +1929,12 @@ fn main() {
                     if result.is_err() {
                         eprintln!("Simulation thread panic in auto-tick, continuing...");
                     }
-                    next_tick_at = Instant::now() + interval;
+                    next_tick_at += interval;
+                    let after = Instant::now();
+                    let min_next = after + Duration::from_millis(55);
+                    if next_tick_at < min_next {
+                        next_tick_at = min_next;
+                    }
                 }
             } else {
                 next_tick_at = Instant::now();
@@ -2185,11 +2274,14 @@ fn main() {
                                 if net_host.is_some() {
                                     caps.push("multiplayer_host".to_string());
                                 }
+                                #[cfg(feature = "chem")]
+                                caps.push("chem_probe".to_string());
                                 #[cfg(feature = "chrono")]
                                 caps.extend([
                                     "chrono_on".to_string(),
                                     "chrono_off".to_string(),
                                     "chrono_status".to_string(),
+                                    "dem_probe".to_string(),
                                     "dem_on".to_string(),
                                     "dem_off".to_string(),
                                     "dem_status".to_string(),

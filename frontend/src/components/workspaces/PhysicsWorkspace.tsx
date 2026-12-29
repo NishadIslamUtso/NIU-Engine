@@ -43,6 +43,9 @@ export const PhysicsWorkspace: React.FC = () => {
   const [solverStatus, setSolverStatus] = useState<string>('solvers: analytic (core tick)');
   const [chronoOn, setChronoOn] = useState(false);
   const [demOn, setDemOn] = useState(false);
+  const [sphOn, setSphOn] = useState(false);
+  const [demBackend, setDemBackend] = useState<string>('CUDA sm_86');
+  const [chemSummary, setChemSummary] = useState<string>('Cantera 3.2 + Reaktoro 2.13 ready');
   const [jointA, setJointA] = useState<string>('');
   const [jointB, setJointB] = useState<string>('');
   const [jointStiffness, setJointStiffness] = useState(0.5);
@@ -90,18 +93,35 @@ export const PhysicsWorkspace: React.FC = () => {
     void refreshMuscles();
   };
 
-  const toggleSolver = async (which: 'chrono' | 'dem') => {
-    const on = which === 'chrono' ? chronoOn : demOn;
+  const toggleSolver = async (which: 'chrono' | 'dem' | 'sph') => {
+    const on = which === 'chrono' ? chronoOn : which === 'dem' ? demOn : sphOn;
     const res = await runBridgeCommands([`${which}_${on ? 'off' : 'on'}`]);
     const first = res[0];
     if (first?.ok) {
       if (which === 'chrono') setChronoOn(!on);
-      else setDemOn(!on);
+      else if (which === 'dem') {
+        setDemOn(!on);
+        if (first.output.includes('cuda_sm86')) setDemBackend('waken_dem_gpu_cuda_sm86');
+      } else setSphOn(!on);
       setSolverStatus(first.output);
       notify(first.output, 'success');
     } else {
       setSolverStatus(first?.output ?? 'solver command failed');
       notify(first?.output ?? 'Solver command failed (release core needed?)', 'warn');
+    }
+  };
+
+  const runProbe = async (which: 'chem_probe' | 'dem_probe') => {
+    const res = await runBridgeCommands([which]);
+    const first = res[0];
+    const msg = first?.output ?? 'probe failed';
+    setSolverStatus(msg);
+    if (first?.ok) {
+      if (which === 'chem_probe') setChemSummary(msg);
+      else if (msg.includes('cuda_sm86')) setDemBackend('waken_dem_gpu_cuda_sm86');
+      notify(msg, 'success');
+    } else {
+      notify(msg, 'warn');
     }
   };
 
@@ -465,8 +485,8 @@ export const PhysicsWorkspace: React.FC = () => {
 
         <section className="flex flex-col border-t border-outline-variant">
           <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between">
-            <span className="font-title text-title-sm text-on-surface">Chrono Solvers (in core tick)</span>
-            <span className="font-mono text-mono-sm text-on-surface-variant">NSC + DEM</span>
+            <span className="font-title text-title-sm text-on-surface">Native C++ / CUDA Solvers</span>
+            <span className="font-mono text-mono-sm text-on-surface-variant">NSC + DEM + SPH</span>
           </div>
           <div className="p-gutter-xs flex flex-col gap-gutter-2xs font-mono text-mono-sm">
             <button
@@ -474,14 +494,37 @@ export const PhysicsWorkspace: React.FC = () => {
               onClick={() => void toggleSolver('chrono')}
               className={`text-left px-gutter-sm py-gutter-xs rounded-xs ${chronoOn ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'}`}
             >
-              Chrono rigid bodies: {chronoOn ? 'ON (stepping in tick)' : 'OFF'}
+              Chrono NSC Rigid: {chronoOn ? 'ON (stepping in tick)' : 'OFF'}
+            </button>
+            <div className="flex gap-gutter-2xs">
+              <button
+                type="button"
+                onClick={() => void toggleSolver('dem')}
+                className={`flex-1 text-left px-gutter-sm py-gutter-xs rounded-xs ${demOn ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'}`}
+              >
+                CUDA sm_86 DEM: {demOn ? 'ON' : 'OFF'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void runProbe('dem_probe')}
+                className="px-gutter-sm py-gutter-xs rounded-xs border border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+              >
+                Probe
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => void toggleSolver('sph')}
+              className={`text-left px-gutter-sm py-gutter-xs rounded-xs ${sphOn ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'}`}
+            >
+              FSI-SPH CUDA (Safe 0.72m): {sphOn ? 'ON (stepping)' : 'OFF'}
             </button>
             <button
               type="button"
-              onClick={() => void toggleSolver('dem')}
-              className={`text-left px-gutter-sm py-gutter-xs rounded-xs ${demOn ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'}`}
+              onClick={() => void runProbe('chem_probe')}
+              className="text-left px-gutter-sm py-gutter-xs rounded-xs border border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
             >
-              DEM grains (GPU): {demOn ? 'ON (stepping in tick)' : 'OFF'}
+              Cantera 3.2 + Reaktoro 2.13 Probe
             </button>
             <div className="px-gutter-sm py-gutter-2xs text-on-surface-variant break-words">{solverStatus}</div>
           </div>
@@ -665,11 +708,19 @@ export const PhysicsWorkspace: React.FC = () => {
         <div className="p-gutter-sm flex flex-col gap-gutter-xs border-b border-outline-variant font-mono text-mono-sm">
           <div className="flex justify-between">
             <span className="text-on-surface-variant">Rigid Backend</span>
-            <span className="text-primary">Browser RK/Heightfield</span>
+            <span className="text-primary">{chronoOn ? 'Project Chrono NSC' : 'Native Rust / Analytic'}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-on-surface-variant">Granular Backend</span>
-            <span className="text-on-surface">{settings.granularBackend}</span>
+            <span className="text-on-surface">{demBackend}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-on-surface-variant">Fluid SPH</span>
+            <span className={sphOn ? 'text-success' : 'text-on-surface-variant'}>{sphOn ? 'CUDA Safe 0.72m ON' : 'CUDA Ready'}</span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-on-surface-variant shrink-0">Chemistry</span>
+            <span className="text-tertiary truncate" title={chemSummary}>Cantera + Reaktoro</span>
           </div>
           <div className="flex justify-between">
             <span className="text-on-surface-variant">DEM Substep</span>

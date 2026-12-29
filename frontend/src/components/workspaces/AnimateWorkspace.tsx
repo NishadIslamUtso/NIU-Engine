@@ -19,6 +19,7 @@ import {
   detectSkeletonType,
 } from '../../utils/skeletonPresets';
 import { SkeletonType } from '../../types/niu';
+import { ensureUalLoaded, getUalClipNames } from '../../utils/ualRetargeter';
 
 const TISSUE_OPTIONS: Array<{
   id: RigState['softTissuePreset'];
@@ -2002,6 +2003,14 @@ export const AnimateWorkspace: React.FC = () => {
     { label: 'Foot_L.Contact.Force', color: 'text-on-surface-variant' },
   ];
 
+  const [ualClips, setUalClips] = useState<string[]>([]);
+  const [selectedUalClip, setSelectedUalClip] = useState<string>('Idle');
+  useEffect(() => {
+    void ensureUalLoaded().then((src) => {
+      if (src) setUalClips(getUalClipNames());
+    });
+  }, []);
+
   return (
     <div className="flex h-full w-full min-h-0 bg-surface-dim select-none">
       {/* LEFT DOCK: SKELETON SWITCHER + HIERARCHY + ANIMATION CLIPS */}
@@ -2028,6 +2037,23 @@ export const AnimateWorkspace: React.FC = () => {
               <option key={k} value={k}>{SKELETON_LABELS[k]}</option>
             ))}
           </select>
+          {activeSkeletonType === 'humanoid' && ualClips.length > 0 && (
+            <div className="flex flex-col gap-0.5 pt-1">
+              <span className="font-mono text-mono-xs text-primary">
+                CC0 UAL Library · {ualClips.length} Clips (Live on Villagers)
+              </span>
+              <select
+                aria-label="UAL animation clip library"
+                value={selectedUalClip}
+                onChange={(e) => setSelectedUalClip(e.target.value)}
+                className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-0.5 font-mono text-mono-xs text-on-surface focus:border-primary focus:outline-none"
+              >
+                {ualClips.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
         {/* Skeleton Hierarchy */}
         <section className="flex min-h-0 shrink-0 flex-col overflow-hidden" style={{ height: skeletonHeight }}>

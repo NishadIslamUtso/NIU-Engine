@@ -9,6 +9,7 @@ waken-core = { path = "../core" }
 waken-chrono = { path = "../solvers/chrono", optional = true }
 waken-dem = { path = "../solvers/dem", optional = true }
 waken-fsi = { path = "../solvers/fsi", optional = true }
+waken-chem = { path = "../solvers/chem", optional = true }
 
 serde = { workspace = true }
 serde_json = "1"
@@ -36,7 +37,7 @@ sph = ["dep:waken-fsi"]
 
 # Exact gas/aqueous chemistry (Cantera/Reaktoro via waken-chem). Requires
 # local conda/Cantera headers and DLLs.
-chem = ["waken-core/chem"]
+chem = ["waken-core/chem", "dep:waken-chem"]
 
 [profile.release]
 lto = true

@@ -59,8 +59,11 @@ function resolveBundledGlbSpec(entity: EntityNode): { file: string; heightM: num
     else file = HUMAN_MODELS[h % HUMAN_MODELS.length];
     return { file, heightM: HEIGHT_BY_FILE[file] ?? 1.75 };
   }
-  // Tiny/microscopic species keep fast procedural silhouettes; buoyant boats & mines use custom geometry
-  if (/\b(bacteria|plankton|ant|butterfly|beetle|algae|lichen|moss|boat|vessel|barge|cave|mine|quarry)\b/.test(lower)) return null;
+  // Tiny/microscopic species keep fast procedural silhouettes; mines use custom geometry
+  if (/\b(bacteria|plankton|virus|ant|butterfly|beetle|algae|lichen|moss|cave|mine|quarry)\b/.test(lower)) return null;
+  if (/\b(sailboat)\b/.test(lower)) return { file: 'sailboat.glb', heightM: 4.5 };
+  if (/\b(barge)\b/.test(lower)) return { file: 'barge.glb', heightM: 2.6 };
+  if (/\b(boat|vessel)\b/.test(lower)) return { file: 'boat.glb', heightM: 1.65 };
 
   if (lower.includes('school')) return { file: 'school.glb', heightM: 8.6 };
   if (lower.includes('clinic')) return { file: 'clinic.glb', heightM: 6.6 };
@@ -88,7 +91,7 @@ function resolveBundledGlbSpec(entity: EntityNode): { file: string; heightM: num
   if (lower.includes('horse') || lower.includes('donkey')) return { file: lower.includes('donkey') ? 'donkey.glb' : 'horse.glb', heightM: 1.68 };
   if (lower.includes('sheep')) return { file: 'sheep.glb', heightM: 0.92 };
   if (lower.includes('dog')) return { file: h % 2 === 0 ? 'dog.glb' : 'dog_shiba.glb', heightM: 0.62 };
-  if (lower.includes('fox')) return { file: 'fox.glb', heightM: 0.48 };
+  if (lower.includes('fox') || lower.includes('cat')) return { file: 'fox.glb', heightM: 0.48 };
   if (lower.includes('wolf') || lower.includes('predator')) return { file: 'wolf.glb', heightM: 0.82 };
   if (lower.includes('deer') || lower.includes('grazer')) return { file: 'deer.glb', heightM: 1.45 };
   if (lower.includes('fish')) return { file: h % 2 === 0 ? 'fish.glb' : 'fish_2.glb', heightM: 0.24 };

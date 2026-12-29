@@ -49,28 +49,35 @@ sophisticated level. It is production-ready for simulation-style games
 - `niu-godot\` — fresh **Rust GDExtension** (`godot = "0.5.6"`, `api-4-4`, `--features chem,chrono,dem,sph`) running `waken-core` + native C++/CUDA solvers (**Cantera 3.2.0**, **Reaktoro 2.13.0**, **Project Chrono NSC**, **Explicit-`cudaMalloc` CUDA `sm_86` Hertz-Mindlin GPU DEM** on Windows WDDM RTX 3050 / Chrono::DEM on TCC / Chrono NSC fallback, **Chrono::FSI::SPH CUDA `sm_86`**) on a dedicated background Rust simulation thread (`niu-sim-worker`) with immutable double-buffered `Arc<WorldSnapshot>` snapshots, plus a local **AI Agent HTTP/JSON RPC bridge** at `http://127.0.0.1:19420`.
 - `godot-editor\` — clean-slate **Godot 4.4.1 Vulkan Forward+** frontend (`project.godot`, `scenes/Main.tscn`, 3 Vulkan shaders incl. weight-guarded slope-rock strata & PBR roughness splatting, 8 GDScript modules w/ cached dielectric triplanar PBR mapping, textured MultiMesh LODs, rig-agnostic Z-up/Y-up `CharacterAnimator`, `addons/niu_editor_plugin/`). Shares zero-copy NTFS junctions `godot-editor/assets/{3d,textures,pbr}` → `frontend/public/assets/{3d,textures,pbr}` (incl. Poly Haven CC0 photogrammetry `barrel`, `crate`, `bench`, `rat`, `bush`, `rock`, `fern`, `lantern`, `stove`, `pot`, furniture & 13 1K PBR texture sets; drop any custom rigged `.glb` into `godot-editor/assets/3d/` for instant auto-scaling and auto-rigging). Replaces the deleted legacy `godot-viewer\`. Electron (`shell\` + `frontend\`) remains preserved as a secondary/legacy path.
 
-## Run NIU Engine (Original Godot 4.4.1 Editor — Single App, v29)
+## Run NIU Engine Studio (Electron/React — Single Unified App, v30)
 
-One standalone app (`NIU-Engine.bat`, one Desktop shortcut: **`NIU Engine.lnk`**) launching the **original Godot 4.4.1 Editor** directly on `scenes/Main.tscn` with `@tool` live 3D village preview, native Godot Scene Tree / Inspector / Project & Editor Settings, direct 3D viewport brush editing (`_forward_3d_gui_input`), and the **complete 11-tab native `NIU Studio` bottom panel** (`NiuBottomDock.gd`) covering all 19 previous Electron frontend workspaces (incl. `Scoop Terrain -> Item` / `Place Terrain Item`, UAL clip category filter & `Focus` camera, 200-human NPC picker & `Display Rule` input, `Treat`/`Infect`, `Craft Selected Recipe`, dynamic `plugins/` scanner + preset scripts, and opt-in Editor AI Bridge `:19420`).
+One standalone app (`NIU-Engine.bat`, one Desktop shortcut: **`NIU Engine.lnk`**) launching your full **Electron 32 + React/Stitch v2 Studio** (`shell\dist\win-unpacked\NIU Engine.exe`) backed by the upgraded native MSVC **`niu-core.exe`** (`--features chem,chrono,sph`). All **19 resizable workspaces** are back in the single primary app (`3D`, `Shaders` + Material Maker `.ptex`, `Animate` w/ skeleton switcher + BVH/IK + **45-clip CC0 UAL Library**, `Visual Scripting`, `Script`, `AssetLib` w/ 30 ambientCG sets + 122 `physicallybased.info` materials, `Physics`, `SoftTissue`, `Particles`, `VoxelWorkshop`, `Items`, `Audio`, `Medical`, `Emotion`, `Bodily`, `Agent`, `Plugins`, `Debug`, `Settings`), now powered by every genuine engine upgrade from v23–v29:
 
-Press **`F5`** inside Godot to launch standalone Play mode (with the compact runtime `WorldHud`).
+- **Native C++ / CUDA `sm_86` solvers in `niu-core.exe` & `PhysicsWorkspace`:** `Cantera 3.2.0` + `Reaktoro 2.13.0` (`chem_probe`, bundled `data/gri30.yaml`), `Project Chrono NSC` (`531` parcels), **explicit-`cudaMalloc` `waken_dem_gpu_cuda_sm86` DEM** (`dem_probe` + centered `dem_on`, zero WDDM crash), and **safe-pocket `Chrono::FSI::SPH CUDA`** (`0.72×0.72×0.42 m`, `sph_dt <= 0.004 s`, zero TDR crash).
+- **45 real retargeted CC0 UAL animations in Three.js (`ualRetargeter.ts`):** Exact similarity-conjugation retargeting handling `GLTFLoader`-sanitized bone names and `_Loop` suffixes onto all `human_*.glb` villagers, with T-pose reset on first bind, zero XZ root drift, and live `AnimationMixer` playback.
+- **Thriving animal ecology & fixed 12× roam teleport:** Shared `core/src/lib.rs` fix (`animal_roam_uses_cell_center_on_scaled_grid` + large-world biome forage supplement → **`210` thriving animals**, `168` animated mixers).
+- **Smooth constant-velocity motion, grounding, landmarks & culling:** Fixed tick cadence double-wait (`55 ms` breather floor), 1-tick constant-velocity snapshot buffering starting from current visual position, preserved `lastYaw`, deferred `pmrem`/`envRT` disposal, unconditional building grounding, water-cleared bridges/docks, real landmark pavilions/watchtowers/market stalls in Overview, wooden boat GLBs (`boat`/`barge`/`sailboat`), `cat → fox.glb`, microscopic organism culling, and distance-gated animation/terrain sampling.
 
-Verified on RTX 3050 Laptop (4 GB VRAM, Windows 11): **`68 FPS` Overview** (`354` calls, real landmark pavilions/watchtowers/market stalls visible), **`57 FPS` Plaza Idle**, **`46 FPS` dense Plaza Live Running** (`1,390` calls, `518.5 MB` RAM, `555.7 MB` VRAM), **`30 FPS` Meadow Live / `39 FPS` River Harbor** (with `150` thriving animated animals + landmarks), **`164` native Rust unit tests passing** (`waken-core` incl. `animal_roam_uses_cell_center_on_scaled_grid`), **`6/6` modified GDScripts & Editor headless smoke test `EXIT=0`**, **`350` active rigged animators** (`200` humans running all **45 real retargeted CC0 Quaternius Universal Animation Library clips** w/ `0.658 m` hand / `1.38 m` foot swing arcs + **`150` thriving animals** surviving 50+ ticks without extinction!), **seamless 1-tick constant-velocity linear snapshot buffering**, **zero floating buildings**, **water-cleared bridges/docks**, and **crash-free live solvers** (`Cantera + Reaktoro`, `Chrono NSC`, centered `CUDA sm_86 GPU DEM`, safe `0.72 m` `Chrono::FSI::SPH CUDA` pocket at `30.17 ms`).
+Verified live inside packaged `NIU Engine.exe` (`node tools/verify-v30.cjs` on RTX 3050 Laptop, 4 GB VRAM, Windows 11): **`consoleErrors: []`, `pageErrors: []`**, **`overviewFps: 32–53 FPS`**, **`liveAnim.fps: 33–35 FPS` (`40 FPS` HUD paused/settled)**, **`ualClipsCount: 45`**, **`humanMixersCount: 11`**, **`animalMixersCount: 168`**, **`animalCount: 210`**, **`maxHandSwingArcM: 1.169 m`**, **`maxFootSwingArcM: 0.649 m`**, `hasUalDropdown: true`, `chemProbe` (`2224.6 K`, `53` gas species, pH `6.997 → 3.902 → 2.699`), `demProbe` (`waken_dem_gpu_cuda_sm86`), `demOn`/`demStep`/`demOff`, `sphOn`/`sphStep`/`sphOff`, `chronoOn`/`chronoStep`/`chronoOff` all **`success: true`**. Visually inspected all screenshots (confirmed anatomically clean UAL lunge/arm/knee retargeting, zero T-pose, grounded cottages, crisp landmarks & market stalls).
 
-*Honest asset/runtime boundaries:* photorealistic AAA-scanned rigged humans / bespoke medieval towns are not available as free zero-auth CC0 GLB packs; base characters/buildings use cohesive CC0 Quaternius models paired with Poly Haven CC0 photogrammetry props, real extracted cottage/oak LODs, wooden boat GLBs, anti-tiling PBR terrain, and depth-aware reflective water. Caching all 45 retargeted UAL clips per archetype uses `~518 MB` static RAM (up from `~237 MB` in v28, comfortable on 8 GB RAM). Drop any custom rigged `.glb` (Mixamo/MetaHuman/Blender) into `godot-editor/assets/3d/` to swap them in directly.
+*Honest limits:* Electron/Chromium runs at `33–53 FPS` vs Godot Vulkan's `46–68 FPS` (see optional `godot-editor/` kept in-repo as a secondary path); base character/building silhouettes remain stylized CC0 Quaternius models paired with Poly Haven CC0 photogrammetry props.
 
 Desktop shortcut (`C:\Users\Nishad Islam Utso\Desktop`):
-- **NIU Engine.lnk** — launches the **original Godot 4.4.1 Editor** (`NIU-Engine.bat` → `-e --path godot-editor scenes/Main.tscn --maximized`).
+- **NIU Engine.lnk** — launches **`NIU-Engine.bat`** → `shell\dist\win-unpacked\NIU Engine.exe`.
 
 ```powershell
-# 1. Build niu_godot.dll and stage lean runtime DLLs into godot-editor\bin\
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_godot_ext.ps1
+# 1. Build native MSVC niu-core.exe (chem,chrono,sph) & stage DLLs
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_release_core.ps1
 
-# 2. Launch NIU Engine (original Godot 4.4.1 Editor + 11-tab NIU Studio)
+# 2. Build frontend, shell & unpackaged Windows Electron app
+npm --prefix frontend run build; npm --prefix shell run build:main
+cmd /c "cd /d shell && npx electron-builder --win --dir"
+
+# 3. Launch NIU Engine Studio
 .\NIU-Engine.bat
 
-# 3. Run exhaustive automated Vulkan + AI RPC + solver stress test
-node tools\verify_godot.mjs
+# 4. Run zero-dep CDP live Electron verification suite
+node tools\verify-v30.cjs
 ```
 
 **AI Agent RPC Bridge:** When running, `niu-godot` serves `http://127.0.0.1:19420` with `/health`, `/capabilities`, `/status`, `/physics_audit`, `/entities`, `/events`, `/command`, `/control`, and `/screenshot`.
