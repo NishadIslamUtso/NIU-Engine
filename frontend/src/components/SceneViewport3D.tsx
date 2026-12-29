@@ -19,6 +19,19 @@ import {
 } from '../utils/meshFactory';
 import { parseAndCacheMeshAsset, onBundledGlbLoaded, HumanBoneBinding } from '../utils/assetGeometryCache';
 import { audioManager } from '../utils/audioManager';
+import {
+  evalGerstnerWave,
+  buildGerstnerGlslVertex,
+  generateLSystemTree,
+  generateMarchingCubesCave,
+  bakeVillageLightAndAoMap,
+  createTrackDeformationBuffer,
+  TrackDeformationBuffer,
+  VoronoiFractureManager,
+  buildInteriorMappedWindows,
+  buildCrepuscularGodRays,
+  buildHorizonClipmapSkirt,
+} from '../utils/proceduralEngine';
 import { OrientationCompass } from './OrientationCompass';
 
 const OBJECT_TOOLS: Array<{ id: ObjectTool; label: string; keyHint: string }> = [
@@ -416,12 +429,14 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [showViewMenu, setShowViewMenu] = useState(false);
   const [showDisplayPopover, setShowDisplayPopover] = useState(false);
+  const [showFxPopover, setShowFxPopover] = useState(false);
   const [showExpandMenu, setShowExpandMenu] = useState(false);
   const [showSunPopover, setShowSunPopover] = useState(false);
   const [showCameraPopover, setShowCameraPopover] = useState(false);
   const closeAllPopovers = () => {
     setShowViewMenu(false);
     setShowDisplayPopover(false);
+    setShowFxPopover(false);
     setShowExpandMenu(false);
     setShowSunPopover(false);
     setShowCameraPopover(false);
@@ -695,6 +710,24 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     leafSeeds: Float32Array;
     waterUniforms: { uWaterTime: { value: number }; uSunDir: { value: THREE.Vector3 } };
     windUniforms: { uWindTime: { value: number }; uWindStrength: { value: number } };
+    vfxUniforms: {
+      uPomStrength: { value: number };
+      uSnowAmount: { value: number };
+      uNightFactor: { value: number };
+      uWorldOrigin: { value: THREE.Vector2 };
+      uWorldSize: { value: THREE.Vector2 };
+      uTrackCenter: { value: THREE.Vector2 };
+      uTrackSpan: { value: number };
+      uBakedLightMap: { value: THREE.Texture | null };
+      uTrackMap: { value: THREE.Texture | null };
+    };
+    fractureMgr: VoronoiFractureManager;
+    trackBuf: TrackDeformationBuffer;
+    extraProceduralGroup: THREE.Group;
+    godRaysGroup: THREE.Group;
+    horizonClipmap: THREE.Group | null;
+    interiorWindows: THREE.InstancedMesh | null;
+    bakedLightTex: THREE.CanvasTexture | null;
     animTimeSec: number;
     sceneParticles: THREE.Points;
     selectionHelper: THREE.BoxHelper;
@@ -703,6 +736,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     envTexture: THREE.Texture | null;
     isDraggingGizmo: boolean;
     isSculpting: boolean;
+    lastOccludedCount: number;
   } | null>(null);
   // Last terrain height the camera was framed on; terrain that sinks
   // or rises far from it re-frames vertically (x/z user pan preserved).
@@ -902,7 +936,34 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     });
     const terrainGraph = installGraphShader(terrainMat);
     terrainGraph.uMicroDetail.value = 1;
-    // Inject real 6-element world-space PBR splat blending (anti-tiled dual-scale UVs)
+    // Shared uniforms for Gerstner waves, wind, POM, Snow/SSS, Baked Lightmap/AO & Track Deformation
+    const waterUniforms = {
+      uWaterTime: { value: 0 },
+      uSunDir: { value: new THREE.Vector3(0.45, 0.72, 0.52).normalize() },
+    };
+    const windUniforms = {
+      uWindTime: { value: 0 },
+      uWindStrength: { value: 0.42 },
+    };
+    const trackBuf = createTrackDeformationBuffer(534, 606, 220);
+    const vfxUniforms = {
+      uPomStrength: { value: 0.045 },
+      uSnowAmount: { value: displayFlags.snowMode ? 1.0 : 0.0 },
+      uNightFactor: { value: 0.0 },
+      uWorldOrigin: { value: new THREE.Vector2(0, 0) },
+      uWorldSize: { value: new THREE.Vector2(1200, 1200) },
+      uTrackCenter: { value: new THREE.Vector2(534, 606) },
+      uTrackSpan: { value: 220.0 },
+      uBakedLightMap: { value: null as THREE.Texture | null },
+      uTrackMap: { value: trackBuf.texture as THREE.Texture | null },
+    };
+    // 1x1 white fallback texture so samplers are always bound
+    const dummyWhiteData = new Uint8Array([0, 0, 0, 255]);
+    const dummyLightTex = new THREE.DataTexture(dummyWhiteData, 1, 1);
+    dummyLightTex.needsUpdate = true;
+    vfxUniforms.uBakedLightMap.value = dummyLightTex;
+
+    // Inject 6-element PBR splat + 4-step POM + per-material roughness + baked AO/light + snow SSS + tracks
     const baseTerrainCompile = terrainMat.onBeforeCompile;
     terrainMat.onBeforeCompile = (shader, r) => {
       baseTerrainCompile.call(terrainMat, shader, r);
@@ -913,6 +974,16 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       shader.uniforms.uTexSand = { value: pbrSets.sand.map };
       shader.uniforms.uTexCobble = { value: pbrSets.cobble.map };
       shader.uniforms.uSplatOn = { value: 1 };
+      shader.uniforms.uSunDir = waterUniforms.uSunDir;
+      shader.uniforms.uPomStrength = vfxUniforms.uPomStrength;
+      shader.uniforms.uSnowAmount = vfxUniforms.uSnowAmount;
+      shader.uniforms.uNightFactor = vfxUniforms.uNightFactor;
+      shader.uniforms.uWorldOrigin = vfxUniforms.uWorldOrigin;
+      shader.uniforms.uWorldSize = vfxUniforms.uWorldSize;
+      shader.uniforms.uTrackCenter = vfxUniforms.uTrackCenter;
+      shader.uniforms.uTrackSpan = vfxUniforms.uTrackSpan;
+      shader.uniforms.uBakedLightMap = vfxUniforms.uBakedLightMap;
+      shader.uniforms.uTrackMap = vfxUniforms.uTrackMap;
       shader.vertexShader =
         'attribute vec4 aSplatA;\nattribute vec2 aSplatB;\nvarying vec4 vSplatA;\nvarying vec2 vSplatB;\n' +
         shader.vertexShader.replace(
@@ -922,32 +993,102 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       shader.fragmentShader =
         'uniform sampler2D uTexGrass;\nuniform sampler2D uTexDirt;\nuniform sampler2D uTexMud;\n' +
         'uniform sampler2D uTexRock;\nuniform sampler2D uTexSand;\nuniform sampler2D uTexCobble;\n' +
+        'uniform sampler2D uBakedLightMap;\nuniform sampler2D uTrackMap;\n' +
+        'uniform vec3 uSunDir;\nuniform vec2 uWorldOrigin;\nuniform vec2 uWorldSize;\n' +
+        'uniform vec2 uTrackCenter;\nuniform float uTrackSpan;\n' +
+        'uniform float uPomStrength;\nuniform float uSnowAmount;\nuniform float uNightFactor;\n' +
         'uniform float uSplatOn;\nvarying vec4 vSplatA;\nvarying vec2 vSplatB;\n' +
-        shader.fragmentShader.replace(
-          '#include <map_fragment>',
-          [
-            '#ifdef USE_MAP',
-            '  if (uSplatOn > 0.5) {',
-            '    vec2 uvFine = vNiuWP.xz * 0.24;',
-            '    vec2 uvMacro = vNiuWP.xz * 0.042 + vec2(0.37, 0.71);',
-            '    vec3 cG = mix(texture2D(uTexGrass, uvFine).rgb, texture2D(uTexGrass, uvMacro).rgb, 0.30);',
-            '    vec3 cD = mix(texture2D(uTexDirt, uvFine).rgb, texture2D(uTexDirt, uvMacro).rgb, 0.30);',
-            '    vec3 cM = mix(texture2D(uTexMud, uvFine).rgb, texture2D(uTexMud, uvMacro).rgb, 0.28);',
-            '    vec3 cR = mix(texture2D(uTexRock, uvFine * 0.85).rgb, texture2D(uTexRock, uvMacro).rgb, 0.35);',
-            '    vec3 cS = mix(texture2D(uTexSand, uvFine * 1.1).rgb, texture2D(uTexSand, uvMacro).rgb, 0.30);',
-            '    vec3 cC = texture2D(uTexCobble, vNiuWP.xz * 0.34).rgb;',
-            '    float wSum = max(0.0001, vSplatA.x + vSplatA.y + vSplatA.z + vSplatA.w + vSplatB.x + vSplatB.y);',
-            '    vec3 splat = (cG * vSplatA.x + cD * vSplatA.y + cM * vSplatA.z + cR * vSplatA.w + cS * vSplatB.x + cC * vSplatB.y) / wSum;',
-            '    diffuseColor.rgb *= mix(vec3(1.0), splat * 1.48, 0.90);',
-            '  } else {',
-            '    vec4 sampledDiffuseColor = texture2D( map, vMapUv );',
-            '    diffuseColor *= sampledDiffuseColor;',
-            '  }',
-            '#endif',
-          ].join('\n')
-        );
+        shader.fragmentShader
+          .replace(
+            '#include <map_fragment>',
+            [
+              '#ifdef USE_MAP',
+              '  float niuTrackD = 0.0;',
+              '  vec2 trUv = (vNiuWP.xz - (uTrackCenter - vec2(uTrackSpan * 0.5))) / max(1.0, uTrackSpan);',
+              '  if (trUv.x > 0.0 && trUv.x < 1.0 && trUv.y > 0.0 && trUv.y < 1.0) {',
+              '    niuTrackD = clamp(texture2D(uTrackMap, trUv).r, 0.0, 1.0);',
+              '  }',
+              '  if (uSplatOn > 0.5) {',
+              '    vec3 vViewDirT = normalize(cameraPosition - vNiuWP);',
+              '    // 4-step Parallax Occlusion Mapping (POM) relief on cobble/mud/rock',
+              '    vec2 uvFine = vNiuWP.xz * 0.24;',
+              '    float pomMask = clamp(vSplatA.z + vSplatA.w + vSplatB.y, 0.0, 1.0);',
+              '    vec2 pStep = vViewDirT.xz * (uPomStrength * pomMask * 0.14);',
+              '    vec2 pUv = uvFine;',
+              '    float hBest = 0.5;',
+              '    for (int pi = 0; pi < 4; pi++) {',
+              '      float hC = dot(texture2D(uTexCobble, pUv * 1.4).rgb, vec3(0.333));',
+              '      float hM = dot(texture2D(uTexMud, pUv).rgb, vec3(0.333));',
+              '      float hS = mix(hM, hC, clamp(vSplatB.y, 0.0, 1.0));',
+              '      pUv -= pStep * (1.0 - hS);',
+              '      hBest = hS;',
+              '    }',
+              '    uvFine = pUv;',
+              '    vec2 uvMacro = vNiuWP.xz * 0.042 + vec2(0.37, 0.71);',
+              '    vec3 cG = mix(texture2D(uTexGrass, uvFine).rgb, texture2D(uTexGrass, uvMacro).rgb, 0.30);',
+              '    vec3 cD = mix(texture2D(uTexDirt, uvFine).rgb, texture2D(uTexDirt, uvMacro).rgb, 0.30);',
+              '    vec3 cM = mix(texture2D(uTexMud, uvFine).rgb, texture2D(uTexMud, uvMacro).rgb, 0.28);',
+              '    vec3 cR = mix(texture2D(uTexRock, uvFine * 0.85).rgb, texture2D(uTexRock, uvMacro).rgb, 0.35);',
+              '    vec3 cS = mix(texture2D(uTexSand, uvFine * 1.1).rgb, texture2D(uTexSand, uvMacro).rgb, 0.30);',
+              '    vec3 cC = texture2D(uTexCobble, uvFine * 1.42).rgb;',
+              '    float wSum = max(0.0001, vSplatA.x + vSplatA.y + vSplatA.z + vSplatA.w + vSplatB.x + vSplatB.y);',
+              '    vec3 splat = (cG * vSplatA.x + cD * vSplatA.y + cM * vSplatA.z + cR * vSplatA.w + cS * vSplatB.x + cC * vSplatB.y) / wSum;',
+              '    // Self-shadow micro-occlusion inside POM crevices & carved mud tracks',
+              '    float pomAo = 0.84 + 0.16 * hBest;',
+              '    diffuseColor.rgb *= mix(vec3(1.0), splat * 1.22 * pomAo, 0.90);',
+              '    diffuseColor.rgb *= (1.0 - niuTrackD * 0.34);',
+              '    // Baked contact AO under village buildings',
+              '    vec2 lmUv = (vNiuWP.xz - uWorldOrigin) / max(vec2(1.0), uWorldSize);',
+              '    vec4 lm = (lmUv.x > 0.0 && lmUv.x < 1.0 && lmUv.y > 0.0 && lmUv.y < 1.0) ? texture2D(uBakedLightMap, lmUv) : vec4(0.0, 0.0, 0.0, 1.0);',
+              '    diffuseColor.rgb *= mix(0.62, 1.0, lm.a);',
+              '    // Winter Snow Mode: sculpted drift tint, sky-blue shadows, warm SSS ridges & carved tracks',
+              '    if (uSnowAmount > 0.01) {',
+              '      float upN = clamp(normalize(vNiuWN).y, 0.0, 1.0);',
+              '      float drift = 0.5 + 0.5 * sin(vNiuWP.x * 0.055 + cos(vNiuWP.z * 0.048) * 1.6);',
+              '      float snowMask = clamp((smoothstep(0.42, 0.85, upN) * 0.90 + drift * 0.14) * uSnowAmount * (1.0 - niuTrackD * 0.72), 0.0, 1.0);',
+              '      float ndl = max(dot(normalize(vNiuWN), normalize(uSunDir)), 0.0);',
+              '      vec3 snowShadow = vec3(0.26, 0.42, 0.66);',
+              '      vec3 snowLit = vec3(0.76, 0.82, 0.90);',
+              '      vec3 snowCol = mix(snowShadow, snowLit, smoothstep(0.12, 0.72, ndl));',
+              '      float sssRim = pow(clamp(dot(vViewDirT, -normalize(uSunDir)), 0.0, 1.0), 3.0) * smoothstep(0.2, 0.7, drift);',
+              '      snowCol += vec3(0.95, 0.64, 0.40) * sssRim * 0.24;',
+              '      diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, snowMask);',
+              '      // Subtle ice-blue track wall edge',
+              '      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.34, 0.52), smoothstep(0.25, 0.75, niuTrackD) * uSnowAmount * 0.48);',
+              '    }',
+              '  } else {',
+              '    vec4 sampledDiffuseColor = texture2D( map, vMapUv );',
+              '    diffuseColor *= sampledDiffuseColor;',
+              '  }',
+              '#endif',
+            ].join('\n')
+          )
+          .replace(
+            '#include <roughnessmap_fragment>',
+            [
+              '#include <roughnessmap_fragment>',
+              'if (uSplatOn > 0.5) {',
+              '  float wSumR = max(0.0001, vSplatA.x + vSplatA.y + vSplatA.z + vSplatA.w + vSplatB.x + vSplatB.y);',
+              '  float rMat = (0.94 * vSplatA.x + 0.86 * vSplatA.y + 0.34 * vSplatA.z + 0.76 * vSplatA.w + 0.84 * vSplatB.x + 0.62 * vSplatB.y) / wSumR;',
+              '  roughnessFactor = mix(rMat, 0.46, uSnowAmount * 0.82);',
+              '}',
+            ].join('\n')
+          )
+          .replace(
+            '#include <dithering_fragment>',
+            [
+              '{',
+              '  vec2 lmUvE = (vNiuWP.xz - uWorldOrigin) / max(vec2(1.0), uWorldSize);',
+              '  if (lmUvE.x > 0.0 && lmUvE.x < 1.0 && lmUvE.y > 0.0 && lmUvE.y < 1.0) {',
+              '    vec3 bakedGlow = texture2D(uBakedLightMap, lmUvE).rgb;',
+              '    gl_FragColor.rgb += bakedGlow * (0.10 + 1.05 * uNightFactor);',
+              '  }',
+              '}',
+              '#include <dithering_fragment>',
+            ].join('\n')
+          );
     };
-    terrainMat.customProgramCacheKey = () => 'niu-terrain-splat-v17';
+    terrainMat.customProgramCacheKey = () => 'niu-terrain-splat-v18';
     const terrainMesh = new THREE.Mesh(new THREE.BufferGeometry(), terrainMat);
     terrainMesh.receiveShadow = true;
     terrainMesh.castShadow = false;
@@ -969,15 +1110,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     sunDiscMesh.name = 'niu_sun_disc';
     scene.add(sunDiscMesh);
 
-    // Animated realistic water shader (dual scrolling ripples, Schlick Fresnel, depth tint, sun glints)
-    const waterUniforms = {
-      uWaterTime: { value: 0 },
-      uSunDir: { value: new THREE.Vector3(0.45, 0.72, 0.52).normalize() },
-    };
-    const windUniforms = {
-      uWindTime: { value: 0 },
-      uWindStrength: { value: 0.42 },
-    };
+    // Gerstner-wave realistic water shader (real rolling vertex waves + Fresnel + glints + foam)
     const waterMat = new THREE.MeshStandardMaterial({
       color: '#19647A',
       roughness: 0.11,
@@ -991,10 +1124,17 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     const waterGraph = installGraphShader(waterMat);
     waterGraph.uMossOn.value = 0;
     const baseWaterCompile = waterMat.onBeforeCompile;
+    const gerstnerVertGlsl = buildGerstnerGlslVertex();
     waterMat.onBeforeCompile = (shader, r) => {
       baseWaterCompile.call(waterMat, shader, r);
       shader.uniforms.uWaterTime = waterUniforms.uWaterTime;
       shader.uniforms.uSunDir = waterUniforms.uSunDir;
+      shader.vertexShader =
+        'uniform float uWaterTime;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>\n${gerstnerVertGlsl}`
+        );
       shader.fragmentShader =
         'uniform float uWaterTime;\nuniform vec3 uSunDir;\n' +
         shader.fragmentShader.replace(
@@ -1005,7 +1145,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             '  float w1 = sin(wp.x * 0.48 + uWaterTime * 1.45 + cos(wp.y * 0.34 - uWaterTime * 0.9));',
             '  float w2 = cos(wp.y * 0.62 - uWaterTime * 1.15 + sin(wp.x * 0.29 + uWaterTime * 0.7));',
             '  float w3 = sin((wp.x + wp.y) * 1.15 + uWaterTime * 2.2) * 0.45;',
-            '  vec3 wN = normalize(vec3((w1 + w3) * 0.085, 1.0, (w2 - w3) * 0.085));',
+            '  vec3 wN = normalize(vec3((w1 + w3) * 0.11, 1.0, (w2 - w3) * 0.11));',
             '  vec3 wV = normalize(cameraPosition - vNiuWP);',
             '  float fres = pow(clamp(1.0 - max(dot(wN, wV), 0.0), 0.0, 1.0), 3.2);',
             '  vec3 deepCol = vec3(0.055, 0.29, 0.36);',
@@ -1015,15 +1155,16 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             '  wCol = mix(wCol, skyCol, clamp(fres * 0.78, 0.0, 0.82));',
             '  vec3 wH = normalize(uSunDir + wV);',
             '  float spec = pow(max(dot(wN, wH), 0.0), 96.0) * 1.45;',
-            '  float foam = smoothstep(1.18, 1.55, w1 + w2 * 0.6) * 0.16;',
+            '  float crestFoam = smoothstep(0.18, 0.44, vNiuWP.y - (-0.4)) * 0.28;',
+            '  float foam = smoothstep(1.18, 1.55, w1 + w2 * 0.6) * 0.16 + crestFoam;',
             '  gl_FragColor.rgb = mix(gl_FragColor.rgb, wCol, 0.68) + vec3(1.0, 0.93, 0.78) * spec + vec3(0.82, 0.92, 0.95) * foam;',
             '}',
             '#include <dithering_fragment>',
           ].join('\n')
         );
     };
-    waterMat.customProgramCacheKey = () => 'niu-water-shader-v12';
-    const waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), waterMat);
+    waterMat.customProgramCacheKey = () => 'niu-water-shader-v18';
+    const waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 96, 96), waterMat);
     waterMesh.rotation.x = -Math.PI / 2;
     waterMesh.receiveShadow = true;
     waterMesh.name = 'niu_water_mesh';
@@ -1185,8 +1326,9 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       cm.onBeforeCompile = (shader) => {
         shader.uniforms.uWindTime = windUniforms.uWindTime;
         shader.uniforms.uWindStrength = windUniforms.uWindStrength;
+        shader.uniforms.uSunDir = waterUniforms.uSunDir;
         shader.vertexShader =
-          'uniform float uWindTime;\nuniform float uWindStrength;\n' +
+          'uniform float uWindTime;\nuniform float uWindStrength;\nvarying vec3 vClothWP;\n' +
           shader.vertexShader.replace(
             '#include <begin_vertex>',
             [
@@ -1196,10 +1338,25 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               '  float ripple = cos(uWindTime * 5.2 + transformed.y * 4.1 - transformed.x * 2.5) * 0.45;',
               '  transformed.z += (wave + ripple) * hang * hang * (0.28 + uWindStrength * 0.45);',
               '  transformed.x += sin(uWindTime * 2.4 + transformed.y * 1.8) * hang * 0.08;',
+              '  vClothWP = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+            ].join('\n')
+          );
+        shader.fragmentShader =
+          'uniform vec3 uSunDir;\nvarying vec3 vClothWP;\n' +
+          shader.fragmentShader.replace(
+            '#include <dithering_fragment>',
+            [
+              '{',
+              '  // Backlit subsurface scattering through waving cloth fabric',
+              '  vec3 cV = normalize(cameraPosition - vClothWP);',
+              '  float cSss = pow(clamp(dot(cV, -normalize(uSunDir)), 0.0, 1.0), 2.6);',
+              '  gl_FragColor.rgb += gl_FragColor.rgb * vec3(1.15, 0.92, 0.62) * cSss * 0.72;',
+              '}',
+              '#include <dithering_fragment>',
             ].join('\n')
           );
       };
-      cm.customProgramCacheKey = () => `niu-cloth-banner-v17-${hex}`;
+      cm.customProgramCacheKey = () => `niu-cloth-banner-v18-${hex}`;
       return cm;
     };
     for (const [bx, bz, hex] of bannerSpots) {
@@ -1212,6 +1369,34 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       clothGroup.add(bp);
     }
     scene.add(clothGroup);
+
+    // Extra procedural & hero landmark group (L-System trees, Marching-Cubes caves, Voronoi shards)
+    const extraProceduralGroup = new THREE.Group();
+    extraProceduralGroup.name = 'niu_procedural_landmarks';
+    const heroTreeSpots: Array<[number, number, number, number]> = [
+      [500, 566, 12.2, 101], // North-West Civic Plaza approach
+      [584, 562, 11.4, 202], // East of Courthouse / Shrine
+      [620, 412, 12.6, 303], // Village Orchard hero tree
+    ];
+    for (const [tx, tz, th, tseed] of heroTreeSpots) {
+      const ht = generateLSystemTree(tseed, 3, th, waterUniforms.uSunDir);
+      ht.position.set(tx, 5.2, tz);
+      extraProceduralGroup.add(ht);
+    }
+    // Hide cave from distant LOD replacement? No, keep it in extraProceduralGroup cleanly anchored
+    // Volumetric 3D Marching-Cubes cave slightly east of the Northern Iron Mine entrance
+    const heroCave = generateMarchingCubesCave(26, 15, 28, 707);
+    heroCave.position.set(344, 15.8, 342);
+    extraProceduralGroup.add(heroCave);
+    scene.add(extraProceduralGroup);
+
+    // Volumetric Crepuscular God-Rays shafts
+    const godRaysGroup = buildCrepuscularGodRays(534, 606);
+    godRaysGroup.visible = displayFlags.godRays !== false;
+    scene.add(godRaysGroup);
+
+    // Voronoi Fracture + 10-frame hit-stop + shockwave manager
+    const fractureMgr = new VoronoiFractureManager();
 
     // Coastal Particle Emitter synced with Particles workspace
     const pCount = settings.maxParticles;
@@ -1277,6 +1462,14 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       leafSeeds,
       waterUniforms,
       windUniforms,
+      vfxUniforms,
+      fractureMgr,
+      trackBuf,
+      extraProceduralGroup,
+      godRaysGroup,
+      horizonClipmap: null,
+      interiorWindows: null,
+      bakedLightTex: null,
       animTimeSec: 0,
       sceneParticles,
       selectionHelper,
@@ -1285,6 +1478,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       envTexture: envRT.texture,
       isDraggingGizmo: false,
       isSculpting: false,
+      lastOccludedCount: 0,
     };
 
     // TransformControls drag handler
@@ -1563,7 +1757,49 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       totalGroups: entityMap.size,
       visibleGroups: Array.from(entityMap.values()).filter((g) => g.visible).length,
       lodCounts: { ...lodCounts },
+      occludedCount: threeRef.current?.lastOccludedCount ?? 0,
     });
+    (window as unknown as { __niuTriggerFracture?: () => unknown }).__niuTriggerFracture = () => {
+      const ctxNow = threeRef.current;
+      if (!ctxNow) return { ok: false };
+      let target: THREE.Object3D | null = null;
+      const selId = stateRef.current.world.selectedId;
+      if (selId && ctxNow.entityMap.has(selId)) {
+        const cand = ctxNow.entityMap.get(selId)!;
+        if (cand.userData.partKind === 'prop' || cand.userData.partKind === 'rock') target = cand;
+      }
+      if (!target) {
+        // Prefer nearest visible market stall / crate / barrel / prop right in front of the camera target!
+        const t = ctxNow.controls.target;
+        let bestD = Infinity;
+        ctxNow.entityMap.forEach((grp) => {
+          if (!grp.visible || grp.userData.partKind === 'agent' || grp.userData.partKind === 'plant') return;
+          const d = Math.hypot(grp.position.x - t.x, grp.position.z - t.z);
+          if (d < bestD && d > 1.0 && d < 32) { bestD = d; target = grp; }
+        });
+      }
+      if (!target) return { ok: false, reason: 'no target' };
+      const gY = stateRef.current.world.terrain.hasTerrain
+        ? sampleTerrainHeight(stateRef.current.world.terrain, target.position.x, target.position.z)
+        : target.position.y;
+      const shards = ctxNow.fractureMgr.fractureObject(target, ctxNow.scene, gY, false);
+      return { ok: true, shards, hitStopFrames: ctxNow.fractureMgr.hitStopFrames, pos: [target.position.x, gY, target.position.z] };
+    };
+    (window as unknown as { __niuSetDisplayFlag?: (k: string, v: boolean) => void }).__niuSetDisplayFlag = (k, v) => {
+      setDisplayFlags((prev) => ({ ...prev, [k]: v }));
+    };
+    (window as unknown as { __niuOpenWorkspace?: (ws: string) => void }).__niuOpenWorkspace = (ws) => {
+      setActiveWorkspace(ws as never);
+    };
+    (window as unknown as { __niuRunCoreCmd?: (cmd: string) => Promise<string> }).__niuRunCoreCmd = async (cmd) => {
+      const api = (window as unknown as { niu?: { executeCli?: (c: string) => Promise<unknown> } }).niu;
+      if (api?.executeCli) {
+        const res = await api.executeCli(cmd);
+        return typeof res === 'string' ? res : JSON.stringify(res);
+      }
+      await runBridgeCommands([cmd]);
+      return 'dispatched';
+    };
     (window as unknown as { __niuFocusAgent?: () => unknown }).__niuFocusAgent = () => {
       const ctxNow = threeRef.current;
       if (!ctxNow) return null;
@@ -1640,21 +1876,27 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
       ctx.controls.update();
 
-      // Gentle animated water shimmer, wind waves, drifting leaves & procedural soundscape
+      // Gentle animated Gerstner wave water, wind waves, drifting leaves, Voronoi hit-stop & soundscape
       const tSec = timeMs * 0.001;
       const stLoop = stateRef.current;
       const isSimRunning = stLoop.simState === 'running';
-      if (isSimRunning) {
+      const hitStopped = ctx.fractureMgr.update(frameDtSec, ctx.scene);
+      if (isSimRunning && !hitStopped) {
         ctx.animTimeSec += Math.min(0.05, Math.max(0.0, frameDtSec));
         ctx.waterUniforms.uWaterTime.value = ctx.animTimeSec;
         ctx.windUniforms.uWindTime.value = ctx.animTimeSec;
+        ctx.trackBuf.refill(frameDtSec);
       }
       ctx.waterUniforms.uSunDir.value
         .copy(ctx.dirLight.position)
         .sub(ctx.dirLight.target.position)
         .normalize();
-      ctx.waterMesh.position.y =
-        stLoop.world.terrain.waterLevel + Math.sin(ctx.animTimeSec * 1.3) * 0.025;
+      ctx.waterMesh.position.y = stLoop.world.terrain.waterLevel;
+      ctx.godRaysGroup.visible = stLoop.displayFlags.godRays !== false && stLoop.viewMode !== 'wireframe';
+      ctx.vfxUniforms.uSnowAmount.value = stLoop.displayFlags.snowMode ? 1.0 : 0.0;
+      if (ctx.interiorWindows) {
+        ctx.interiorWindows.visible = stLoop.displayFlags.interiorWindows !== false && stLoop.viewMode !== 'wireframe';
+      }
 
       // Update drifting falling leaves only when simulation is running
       if (isSimRunning) {
@@ -1861,6 +2103,34 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       let lodB = 0;
       let lodT = 0;
       let lodA = 0;
+      let occludedCount = 0;
+      // Angular building-shadow occlusion culling list (up to 12 nearest close large buildings)
+      const occluders: Array<{ dx: number; dy: number; dz: number; dist: number; halfAng: number }> = [];
+      if (stLoop.displayFlags.occlusionCulling !== false) {
+        ctx.entityMap.forEach((grp) => {
+          if (occluders.length >= 12 || grp.userData.partKind !== 'structure' || !grp.visible) return;
+          const bdx = grp.position.x - camPos.x;
+          const bdz = grp.position.z - camPos.z;
+          const bdist = Math.hypot(bdx, bdz);
+          if (bdist < 8 || bdist > 68) return;
+          const bdy = grp.position.y + 3.5 - camPos.y;
+          occluders.push({ dx: bdx / bdist, dy: bdy / bdist, dz: bdz / bdist, dist: bdist, halfAng: Math.atan2(3.8, bdist) * 0.85 });
+        });
+      }
+      const isOccludedByBuilding = (gx: number, gy: number, gz: number, dist: number): boolean => {
+        if (occluders.length === 0) return false;
+        const inv = 1 / Math.max(0.001, dist);
+        const vx = (gx - camPos.x) * inv;
+        const vy = (gy + 1.1 - camPos.y) * inv;
+        const vz = (gz - camPos.z) * inv;
+        for (let i = 0; i < occluders.length; i++) {
+          const o = occluders[i];
+          if (dist <= o.dist + 5.5) continue;
+          const dot = vx * o.dx + vy * o.dy + vz * o.dz;
+          if (dot > Math.cos(o.halfAng)) return true;
+        }
+        return false;
+      };
       const hashId = (s: string) => {
         let h = 2166136261;
         for (let i = 0; i < s.length; i++) {
@@ -1917,6 +2187,27 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           const sy = prev.scale[1] + (curr.scale[1] - prev.scale[1]) * alpha;
           const sz = prev.scale[2] + (curr.scale[2] - prev.scale[2]) * alpha;
           grp.scale.set(Math.max(0.05, sx), Math.max(0.05, sy), Math.max(0.05, sz));
+        }
+
+        // Real multi-point Gerstner wave buoyancy for wooden boats & river barges
+        if (grp.userData.isBuoyantBoat) {
+          const bx = grp.position.x;
+          const bz = grp.position.z;
+          const wL = stLoop.world.terrain.waterLevel;
+          const tW = ctx.animTimeSec;
+          const wBow = evalGerstnerWave(bx, bz + 2.4, tW);
+          const wStern = evalGerstnerWave(bx, bz - 2.4, tW);
+          const wPort = evalGerstnerWave(bx - 1.1, bz, tW);
+          const wStbd = evalGerstnerWave(bx + 1.1, bz, tW);
+          const avgY = (wBow.y + wStern.y + wPort.y + wStbd.y) * 0.25;
+          grp.position.y = wL + avgY - 0.14;
+          grp.rotation.x = Math.atan2(wStern.y - wBow.y, 4.8) * 0.9;
+          grp.rotation.z = Math.atan2(wPort.y - wStbd.y, 2.2) * 0.7;
+        }
+
+        // Stamp moving villagers into dynamic track deformation buffer (mud/snow footprints)
+        if (isSimRunning && !hitStopped && pk === 'agent' && speedXZ > 0.08) {
+          ctx.trackBuf.stamp(grp.position.x, grp.position.z, 1.35, 0.22);
         }
 
         // Respect user visibility flag first
@@ -1984,8 +2275,13 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           } else if (pk === 'agent') {
             if (dist < 40) {
               const inView = cullFrustum.intersectsSphere(cullSphere.set(grp.position, 4));
-              grp.visible = inView;
-              if (!inView) return;
+              if (!inView) { grp.visible = false; return; }
+              if (isOccludedByBuilding(grp.position.x, grp.position.y, grp.position.z, dist)) {
+                grp.visible = false;
+                occludedCount++;
+                return;
+              }
+              grp.visible = true;
             } else if (dist <= 300 && lodA < 400 && cullFrustum.intersectsSphere(cullSphere.set(grp.position, 4))) {
               grp.visible = false;
               lodPos.copy(grp.position);
@@ -2002,10 +2298,16 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               return;
             }
           } else {
+            const propLimit = grp.userData.isBuoyantBoat ? 260 : 24;
             const inView =
-              dist < 32 && cullFrustum.intersectsSphere(cullSphere.set(grp.position, 3));
-            grp.visible = inView;
-            if (!inView) return;
+              dist < propLimit && cullFrustum.intersectsSphere(cullSphere.set(grp.position, grp.userData.isBuoyantBoat ? 6 : 3));
+            if (!inView) { grp.visible = false; return; }
+            if (!grp.userData.isBuoyantBoat && isOccludedByBuilding(grp.position.x, grp.position.y, grp.position.z, dist)) {
+              grp.visible = false;
+              occludedCount++;
+              return;
+            }
+            grp.visible = true;
           }
         }
 
@@ -2150,6 +2452,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       ctx.lodAgentsIM.instanceMatrix.needsUpdate = true;
       if (ctx.lodAgentsIM.instanceColor) ctx.lodAgentsIM.instanceColor.needsUpdate = true;
       lodCounts = { buildings: lodB, trees: lodT, agents: lodA };
+      ctx.lastOccludedCount = occludedCount;
 
       if ((ctx.isDraggingGizmo && timeMs - lastShadowTick > 200) || (stLoop.simState === 'running' && timeMs - lastShadowTick > 1500)) {
         lastShadowTick = timeMs;
@@ -2232,6 +2535,9 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       lodTreeMat.dispose();
       lodAgentGeo.dispose();
       lodAgentMat.dispose();
+      fractureMgr.dispose(scene);
+      trackBuf.dispose();
+      dummyLightTex.dispose();
       particleGeo.dispose();
       particleMat.dispose();
       envRT.dispose();
@@ -2339,7 +2645,45 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     if (shouldRebuildTerrain) {
       terrainBuildSigRef.current = nextTerrainSig;
       ctx.waterMesh.geometry.dispose();
-      ctx.waterMesh.geometry = new THREE.PlaneGeometry(wSpan, dSpan);
+      ctx.waterMesh.geometry = new THREE.PlaneGeometry(wSpan, dSpan, 96, 96);
+      ctx.vfxUniforms.uWorldOrigin.value.set(t.originX * csM, t.originZ * csM);
+      ctx.vfxUniforms.uWorldSize.value.set(worldW, worldD);
+      // Rebuild horizon clipmap skirt, baked light/AO map & interior-mapped windows
+      if (ctx.horizonClipmap) {
+        ctx.scene.remove(ctx.horizonClipmap);
+        disposeObject3D(ctx.horizonClipmap);
+      }
+      ctx.horizonClipmap = buildHorizonClipmapSkirt(centerX, centerZ, t.waterLevel);
+      ctx.scene.add(ctx.horizonClipmap);
+      // Ground hero L-System trees & Marching-Cubes cave onto exact eroded terrain height
+      if (t.hasTerrain) {
+        ctx.extraProceduralGroup.children.forEach((child) => {
+          const gY = sampleTerrainHeight(t, child.position.x, child.position.z);
+          if (child.name === 'niu_mc_cave') {
+            child.position.y = gY + 0.5;
+          } else if (child.name.startsWith('niu_lsystem_tree_')) {
+            child.position.y = gY - 0.15;
+          }
+        });
+      }
+      if (world.entities.length > 0) {
+        if (ctx.bakedLightTex) ctx.bakedLightTex.dispose();
+        ctx.bakedLightTex = bakeVillageLightAndAoMap(t.originX * csM, t.originZ * csM, worldW, worldD, world.entities);
+        ctx.vfxUniforms.uBakedLightMap.value = ctx.bakedLightTex;
+        if (ctx.interiorWindows) {
+          ctx.scene.remove(ctx.interiorWindows);
+          ctx.interiorWindows.geometry.dispose();
+          (ctx.interiorWindows.material as THREE.Material).dispose();
+        }
+        ctx.interiorWindows = buildInteriorMappedWindows(
+          world.entities,
+          t,
+          sampleTerrainHeight,
+          ctx.vfxUniforms.uNightFactor
+        );
+        ctx.interiorWindows.visible = displayFlags.interiorWindows !== false && viewMode !== 'wireframe';
+        ctx.scene.add(ctx.interiorWindows);
+      }
       ctx.renderer.shadowMap.needsUpdate = true;
     }
 
@@ -2840,7 +3184,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       // Disable shadow-casting on plants & tiny decorative props to keep drag & frame times snappy
       if (
         ent.partKind === 'plant' ||
-        (ent.partKind === 'prop' && /pot|lantern|chair|table|bed|wardrobe|stove|crate|barrel|hay|bench/i.test(`${ent.name} ${ent.modelPath ?? ''}`))
+        (ent.partKind === 'prop' && /pot|lantern|chair|table|bed|wardrobe|stove|crate|barrel|hay|bench/i.test(`${ent.name} ${ent.sourcePath ?? ''}`))
       ) {
         group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = false; });
       }
@@ -3078,6 +3422,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     ctx.hemiLight.groundColor.set(isNight ? '#191D24' : '#2A231E');
     ctx.hemiLight.intensity = isNight ? 0.36 : realistic ? 0.68 : 0.58;
     ctx.dirLight.intensity = isNight ? 0.55 : isTwilight ? 1.85 : realistic ? 2.25 : 1.95;
+    ctx.vfxUniforms.uNightFactor.value = isNight ? 1.0 : isTwilight ? 0.58 : 0.0;
 
     ctx.transform.setTranslationSnap(settings.snapEnabled ? settings.snapStepM : null);
     ctx.transform.setRotationSnap(
@@ -3648,13 +3993,17 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                     ['chunkGrid', 'Chunk Grid'],
                     ['proxies', 'Distance Proxies'],
                     ['postBloom', 'Bloom Glow'],
+                    ['godRays', 'God Rays (Crepuscular)'],
+                    ['interiorWindows', 'Interior Windows'],
+                    ['snowMode', 'Snow / Winter Mode'],
+                    ['occlusionCulling', 'Occlusion Culling'],
                   ] as const
                 ).map(([key, label]) => (
                   <label key={key} className="flex cursor-pointer items-center justify-between text-on-surface">
                     <span>{label}</span>
                     <input
                       type="checkbox"
-                      checked={Boolean(displayFlags[key])}
+                      checked={key === 'godRays' || key === 'interiorWindows' || key === 'occlusionCulling' ? displayFlags[key] !== false : Boolean(displayFlags[key])}
                       onChange={() => toggleDisplayFlag(key)}
                       className="accent-primary"
                     />
@@ -3678,6 +4027,82 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                   className="mt-0.5 rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-1 text-left font-mono text-mono-xs text-on-surface-variant hover:border-primary disabled:opacity-50"
                 >
                   Renderer: {rendererBackend === 'webgpu' ? 'WebGPU' : 'WebGL'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showFxPopover;
+                closeAllPopovers();
+                setShowFxPopover(next);
+              }}
+              className="whitespace-nowrap rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-gutter-2xs font-label text-label-sm text-on-surface-variant hover:border-primary hover:text-on-surface"
+            >
+              FX ▾
+            </button>
+            {showFxPopover && (
+              <div className="absolute left-0 top-full z-40 mt-1 flex w-60 flex-col gap-1.5 rounded-xs border border-outline-variant bg-surface-container-high p-gutter-sm font-label text-label-sm shadow-xl">
+                <div className="flex items-center justify-between border-b border-outline-variant pb-1 font-title text-title-sm text-on-surface">
+                  <span>Procedural &amp; Physics FX</span>
+                  <button type="button" onClick={() => setShowFxPopover(false)} className="text-on-surface-variant hover:text-on-surface">×</button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    (window as unknown as { __niuTriggerFracture?: () => unknown }).__niuTriggerFracture?.();
+                    setShowFxPopover(false);
+                  }}
+                  className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-1 text-left text-on-surface hover:border-primary"
+                >
+                  Voronoi Fracture Selected
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ctx = threeRef.current;
+                    if (ctx) {
+                      const t = ctx.controls.target;
+                      const gY = world.terrain.hasTerrain ? sampleTerrainHeight(world.terrain, t.x, t.z) : t.y;
+                      const tree = generateLSystemTree(Math.floor(Math.random() * 99999), 3, 11.2, ctx.waterUniforms.uSunDir);
+                      tree.position.set(t.x, gY, t.z);
+                      ctx.extraProceduralGroup.add(tree);
+                    }
+                    setShowFxPopover(false);
+                  }}
+                  className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-1 text-left text-on-surface hover:border-primary"
+                >
+                  Spawn L-System Tree
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ctx = threeRef.current;
+                    if (ctx) {
+                      const t = ctx.controls.target;
+                      const gY = world.terrain.hasTerrain ? sampleTerrainHeight(world.terrain, t.x, t.z) : t.y;
+                      const cave = generateMarchingCubesCave(22, 13, 24, Math.floor(Math.random() * 99999));
+                      cave.position.set(t.x, gY + 1.0, t.z);
+                      ctx.extraProceduralGroup.add(cave);
+                    }
+                    setShowFxPopover(false);
+                  }}
+                  className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-1 text-left text-on-surface hover:border-primary"
+                >
+                  Carve Marching-Cubes Cave
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void runBridgeCommands(['apply_editor_command erode_hydraulic 400']);
+                    setShowFxPopover(false);
+                  }}
+                  className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-1 text-left text-on-surface hover:border-primary"
+                >
+                  Hydraulic Erosion (Core)
                 </button>
               </div>
             )}

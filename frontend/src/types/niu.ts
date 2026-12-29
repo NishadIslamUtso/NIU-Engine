@@ -331,6 +331,14 @@ export interface DisplayFlags {
   secondView?: 'top' | 'front' | 'side' | '2dTop';
   /** Post-processing bloom (Perspective panes only; off by default for low-end editors). */
   postBloom?: boolean;
+  /** Volumetric crepuscular sun shafts (god rays). */
+  godRays?: boolean;
+  /** Single-draw-call interior-mapped building windows. */
+  interiorWindows?: boolean;
+  /** Winter snow accumulation with blue skylight shadows, SSS ridges & carved tracks. */
+  snowMode?: boolean;
+  /** Angular building-shadow occlusion culling for props/agents behind close buildings. */
+  occlusionCulling?: boolean;
 }
 
 export interface CausalEvent {

@@ -688,6 +688,51 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
             >
               + WaveDisplacement
             </button>
+            <div className="text-mono-xs text-on-surface-variant uppercase tracking-wider px-1 pt-1">
+              Cinematic &amp; Surface FX
+            </div>
+            <button
+              type="button"
+              onClick={() => addShaderNode('ParallaxOcclusion', 'FX NODE', '#E5B26B')}
+              className="text-left px-gutter-xs py-1 rounded-xs bg-surface-container border border-outline-variant hover:border-primary text-on-surface"
+            >
+              + ParallaxOcclusion
+            </button>
+            <button
+              type="button"
+              onClick={() => addShaderNode('SubsurfaceScatter', 'FX NODE', '#E5B26B')}
+              className="text-left px-gutter-xs py-1 rounded-xs bg-surface-container border border-outline-variant hover:border-primary text-on-surface"
+            >
+              + SubsurfaceScatter
+            </button>
+            <button
+              type="button"
+              onClick={() => addShaderNode('InteriorMapping', 'FX NODE', '#E5B26B')}
+              className="text-left px-gutter-xs py-1 rounded-xs bg-surface-container border border-outline-variant hover:border-primary text-on-surface"
+            >
+              + InteriorMapping
+            </button>
+            <button
+              type="button"
+              onClick={() => addShaderNode('GerstnerWaves', 'FX NODE', '#7FB2E5')}
+              className="text-left px-gutter-xs py-1 rounded-xs bg-surface-container border border-outline-variant hover:border-primary text-on-surface"
+            >
+              + GerstnerWaves
+            </button>
+            <button
+              type="button"
+              onClick={() => addShaderNode('SnowAccumulation', 'FX NODE', '#9ECAFF')}
+              className="text-left px-gutter-xs py-1 rounded-xs bg-surface-container border border-outline-variant hover:border-primary text-on-surface"
+            >
+              + SnowAccumulation
+            </button>
+            <button
+              type="button"
+              onClick={() => addShaderNode('CrepuscularRays', 'FX NODE', '#FFE09A')}
+              className="text-left px-gutter-xs py-1 rounded-xs bg-surface-container border border-outline-variant hover:border-primary text-on-surface"
+            >
+              + CrepuscularRays
+            </button>
             <button
               type="button"
               onClick={() => addShaderNode('ProceduralDeformation', 'FX NODE', '#7FB2E5')}

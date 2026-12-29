@@ -106,8 +106,88 @@ const paths = [];
 for (let gz = 0; gz < GRID; gz++) {
   const row = [];
   for (let gx = 0; gx < GRID; gx++) {
-    const h = heightAt(gx, gz);
-    row.push(h);
+    row.push(heightAt(gx, gz));
+  }
+  heights.push(row);
+}
+
+// Deterministic hydraulic erosion pass (4,500 droplets) carving natural gullies
+// on elevated north/west/east hills while protecting the town square, river & bay.
+{
+  const isProtected = (gx, gz) => {
+    const dt = Math.hypot(gx - 44, gz - 50);
+    const rx = riverCenterX(gz);
+    return dt < 14 || gz >= 82 || Math.abs(gx - rx) <= 2.4;
+  };
+  let erodedCells = 0;
+  const touched = new Set();
+  for (let d = 0; d < 4500; d++) {
+    let gx = Math.floor(rng() * GRID);
+    let gz = Math.floor(rng() * GRID);
+    if (!(gz < 34 || gx < 24 || gx > 78)) {
+      gz = Math.floor(rng() * 32);
+    }
+    if (isProtected(gx, gz) || heights[gz][gx] <= 3.5) continue;
+    let sediment = 0;
+    let waterV = 1.0;
+    for (let s = 0; s < 24; s++) {
+      const curH = heights[gz][gx];
+      let bestGx = gx;
+      let bestGz = gz;
+      let bestH = curH;
+      for (const [dx, dz] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]) {
+        const nx = gx + dx;
+        const nz = gz + dz;
+        if (nx < 0 || nx >= GRID || nz < 0 || nz >= GRID) continue;
+        if (heights[nz][nx] < bestH) {
+          bestH = heights[nz][nx];
+          bestGx = nx;
+          bestGz = nz;
+        }
+      }
+      if (bestGx === gx && bestGz === gz) {
+        if (sediment > 0.002 && !isProtected(gx, gz) && heights[gz][gx] >= 2.2) {
+          heights[gz][gx] += sediment;
+          touched.add(`${gx},${gz}`);
+        }
+        break;
+      }
+      const dh = Math.min(4.0, curH - bestH);
+      const cap = Math.max(0.015, dh * waterV * 0.42);
+      if (!isProtected(gx, gz) && heights[gz][gx] > 2.2) {
+        if (sediment < cap) {
+          const take = Math.min((cap - sediment) * 0.24, dh * 0.35, heights[gz][gx] - 2.2);
+          if (take > 0.001) {
+            heights[gz][gx] -= take;
+            sediment += take;
+            touched.add(`${gx},${gz}`);
+          }
+        } else {
+          const dep = (sediment - cap) * 0.35;
+          if (dep > 0.001) {
+            heights[gz][gx] += dep;
+            sediment -= dep;
+            touched.add(`${gx},${gz}`);
+          }
+        }
+      }
+      waterV *= 0.94;
+      gx = bestGx;
+      gz = bestGz;
+    }
+  }
+  erodedCells = touched.size;
+  for (let gz = 0; gz < GRID; gz++) {
+    for (let gx = 0; gx < GRID; gx++) {
+      heights[gz][gx] = Number(heights[gz][gx].toFixed(2));
+    }
+  }
+  console.log(`  hydraulic erosion: 4500 droplets carved ${erodedCells} hillside cells`);
+}
+
+for (let gz = 0; gz < GRID; gz++) {
+  for (let gx = 0; gx < GRID; gx++) {
+    const h = heights[gz][gx];
     const rx = riverCenterX(gz);
     const distRiver = Math.abs(gx - rx);
     if (h < -0.4) {
@@ -126,7 +206,6 @@ for (let gz = 0; gz < GRID; gz++) {
       else mud.push([gx, gz]);
     }
   }
-  heights.push(row);
 }
 
 // Potter's clay pit near east meadow by river
@@ -208,13 +287,14 @@ addStruct('inn', TOWN_X + 32, TOWN_Z + 12, 'Crossroads Inn', 'inn.glb');
 addStruct('inn', TOWN_X - 66, TOWN_Z + 44, 'Millbrook Bakery & Inn', 'inn.glb');
 addStruct('inn', TOWN_X + 98, TOWN_Z + 96, 'Harbor Tavern', 'inn.glb');
 
-// 8 Market Stalls framing the Central Plaza
+// 8 Market Stalls arranged in two clean flanking rows so the central plaza avenue stays open
 for (let i = 0; i < 8; i++) {
-  const ang = (i / 8) * Math.PI * 2;
+  const side = i < 4 ? -1 : 1;
+  const row = i % 4;
   addStruct(
     'market_stall',
-    TOWN_X + Math.cos(ang) * 18,
-    TOWN_Z + 10 + Math.sin(ang) * 14,
+    TOWN_X + side * 22,
+    TOWN_Z - 6 + row * 10,
     `Market Stall ${i + 1}`,
     i % 2 === 0 ? 'market_stall_1.glb' : 'market_stall_2.glb'
   );
@@ -271,6 +351,45 @@ for (let i = 0; i < 4; i++) {
 for (let i = 0; i < 4; i++) {
   const gx = 34 + i * 8;
   addStruct('dock', gx * CELL_M + CELL_M * 0.5, 81 * CELL_M + CELL_M * 0.5, `Harbor Dock ${i + 1}`, 'dock.glb');
+}
+// 6 Buoyant Harbor & River Boats (pitch/roll/heave live on Gerstner waves)
+for (let i = 0; i < 4; i++) {
+  const gx = 34 + i * 8;
+  const gz = 86.4 + (i % 2) * 1.1;
+  addStruct('boat', gx * CELL_M + CELL_M * 0.5 + 3.0, gz * CELL_M + CELL_M * 0.5, `Harbor Boat ${i + 1}`, '');
+}
+for (const [idx, gz] of [[1, 46], [2, 66]]) {
+  addStruct('boat', riverCenterX(gz) * CELL_M + 6.0, gz * CELL_M + CELL_M * 0.5, `River Barge ${idx}`, '');
+}
+// North Gatehouse & palisade approaches + West/South approach palisade with lanterns
+addStruct('watchtower', TOWN_X - 9, TOWN_Z - 118, 'North Gate Tower W', 'watchtower.glb');
+addStruct('watchtower', TOWN_X + 9, TOWN_Z - 118, 'North Gate Tower E', 'watchtower.glb');
+addStruct('lantern', TOWN_X - 6.5, TOWN_Z - 112, 'North Gate Lantern W', 'lantern.glb');
+addStruct('lantern', TOWN_X + 6.5, TOWN_Z - 112, 'North Gate Lantern E', 'lantern.glb');
+for (let i = 0; i < 4; i++) {
+  addStruct('fence', TOWN_X - 18 - i * 7, TOWN_Z - 118, `North Palisade W${i + 1}`, 'fence.glb');
+  addStruct('fence', TOWN_X + 18 + i * 7, TOWN_Z - 118, `North Palisade E${i + 1}`, 'fence.glb');
+}
+for (let i = 0; i < 4; i++) {
+  addStruct('fence', TOWN_X - 118, TOWN_Z - 18 - i * 7, `West Palisade N${i + 1}`, 'fence.glb');
+  addStruct('fence', TOWN_X - 118, TOWN_Z + 18 + i * 7, `West Palisade S${i + 1}`, 'fence.glb');
+}
+addStruct('lantern', TOWN_X - 112, TOWN_Z - 6, 'West Approach Lantern N', 'lantern.glb');
+addStruct('lantern', TOWN_X - 112, TOWN_Z + 6, 'West Approach Lantern S', 'lantern.glb');
+addStruct('lantern', TOWN_X - 8, TOWN_Z + 146, 'South Approach Lantern W', 'lantern.glb');
+addStruct('lantern', TOWN_X + 8, TOWN_Z + 146, 'South Approach Lantern E', 'lantern.glb');
+addStruct('fence', TOWN_X - 18, TOWN_Z + 148, 'South Approach Palisade W', 'fence.glb');
+addStruct('fence', TOWN_X + 18, TOWN_Z + 148, 'South Approach Palisade E', 'fence.glb');
+// Potter's Kiln & Clay Workshop beside the clay pit (gx = 57, gz = 56)
+{
+  const px = 57 * CELL_M + CELL_M * 0.5;
+  const pz = 56 * CELL_M + CELL_M * 0.5;
+  addStruct('stove', px, pz, "Potter's Kiln", 'stove.glb');
+  addStruct('table', px + 4.0, pz + 1.5, 'Clay Shaping Table', 'table.glb');
+  addStruct('pot', px - 2.4, pz + 2.2, 'Kiln Pot 1', 'pot.glb');
+  addStruct('pot', px - 1.2, pz + 2.8, 'Kiln Pot 2', 'pot.glb');
+  addStruct('pot', px + 2.4, pz - 1.8, 'Kiln Pot 3', 'pot.glb');
+  addStruct('pot', px + 3.4, pz - 1.2, 'Kiln Pot 4', 'pot.glb');
 }
 // Bridges across the winding river
 for (let i = 0; i < 2; i++) {
@@ -400,12 +519,14 @@ for (let i = 0; i < 8; i++) {
   addStruct('bench', TOWN_X + Math.cos(ang) * 11, TOWN_Z - 7 + Math.sin(ang) * 9, `Plaza Bench ${i + 1}`, 'bench.glb');
 }
 for (let i = 0; i < 12; i++) {
-  const ang = (i / 12) * Math.PI * 2;
-  addStruct('barrel', TOWN_X + Math.cos(ang) * 23, TOWN_Z + 10 + Math.sin(ang) * 18, `Barrel ${i + 1}`, 'barrel.glb');
+  const side = i < 6 ? -1 : 1;
+  const row = i % 6;
+  addStruct('barrel', TOWN_X + side * 27.5, TOWN_Z - 8 + row * 7.2, `Barrel ${i + 1}`, 'barrel.glb');
 }
 for (let i = 0; i < 12; i++) {
-  const ang = (i / 12) * Math.PI * 2 + 0.14;
-  addStruct('crate', TOWN_X + Math.cos(ang) * 24.5, TOWN_Z + 10 + Math.sin(ang) * 19.5, `Crate ${i + 1}`, 'crate.glb');
+  const side = i < 6 ? -1 : 1;
+  const row = i % 6;
+  addStruct('crate', TOWN_X + side * 29.5, TOWN_Z - 7 + row * 7.2, `Crate ${i + 1}`, 'crate.glb');
 }
 for (let i = 0; i < 8; i++) {
   addStruct('cart', TOWN_X + (i - 3.5) * 15, TOWN_Z + (i % 2 === 0 ? -15 : 24), `Cargo Cart ${i + 1}`, 'cart.glb');
@@ -421,10 +542,58 @@ for (let i = 0; i < 10; i++) {
 for (let i = 0; i < 8; i++) {
   addStruct('wood_log', TOWN_X - 165 + (i % 4) * 12, TOWN_Z - 135 + Math.floor(i / 4) * 10, `Timber Stack ${i + 1}`, 'wood_log.glb');
 }
+// Spatial Collision Validator ("No Tree In The Road" — Ali's Reel 11)
+const roadSet = new Set();
+for (const [gx, gz] of paths) roadSet.add(`${gx},${gz}`);
+for (const [gx, gz] of dirt) roadSet.add(`${gx},${gz}`);
+const majorKinds = new Set([
+  'hall', 'courthouse', 'jail', 'guild_hall', 'treasury', 'market', 'market_stall',
+  'school', 'clinic', 'inn', 'house', 'cottage', 'hut', 'barn', 'smithy', 'mill',
+  'lumbermill', 'granary', 'shrine', 'watchtower', 'dock', 'bridge', 'well',
+]);
+const footprintRadius = {
+  hall: 10, courthouse: 9, guild_hall: 10, market: 10, school: 8, inn: 9, barn: 9,
+  smithy: 8, lumbermill: 8, clinic: 8, mill: 7, granary: 8, dock: 9, bridge: 9,
+  house: 7, cottage: 6, hut: 5.5, watchtower: 6.5, shrine: 7, jail: 6.5, treasury: 6.5,
+  market_stall: 4.5, well: 3.5,
+};
+const buildingBounds = structures
+  .filter((s) => majorKinds.has(s.kind))
+  .map((s) => ({ x: s.x, z: s.z, r: footprintRadius[s.kind] ?? 6.5 }));
+const isClearForNatural = (x, z, clearanceM = 4.0) => {
+  const gx = Math.floor(x / CELL_M);
+  const gz = Math.floor(z / CELL_M);
+  if (gz >= 81 || Math.abs(gx - riverCenterX(gz)) < 4.2) return false;
+  // Check road/plaza cells & distance to road centerlines >= 7.5 m
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (!roadSet.has(`${gx + dx},${gz + dz}`)) continue;
+      const rcx = (gx + dx + 0.5) * CELL_M;
+      const rcz = (gz + dz + 0.5) * CELL_M;
+      if (Math.hypot(x - rcx, z - rcz) < 7.5) return false;
+    }
+  }
+  for (const b of buildingBounds) {
+    if (Math.hypot(x - b.x, z - b.z) < b.r + clearanceM) return false;
+  }
+  return true;
+};
+
+let blockedFieldRocks = 0;
 for (let i = 0; i < 12; i++) {
-  const ang = rng() * Math.PI * 2;
-  const dist = range(42, 220);
-  addStruct('rock', TOWN_X + Math.cos(ang) * dist, TOWN_Z + Math.sin(ang) * dist, `Field Boulder ${i + 1}`, i % 2 === 0 ? 'rock.glb' : 'rock_moss.glb');
+  let placed = false;
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const ang = rng() * Math.PI * 2;
+    const dist = range(42, 220);
+    const rx = TOWN_X + Math.cos(ang) * dist;
+    const rz = TOWN_Z + Math.sin(ang) * dist;
+    if (isClearForNatural(rx, rz, 3.5)) {
+      addStruct('rock', rx, rz, `Field Boulder ${i + 1}`, i % 2 === 0 ? 'rock.glb' : 'rock_moss.glb');
+      placed = true;
+      break;
+    }
+  }
+  if (!placed) blockedFieldRocks++;
 }
 
 // Markets (economy nodes)
@@ -598,54 +767,66 @@ const pushOrg = (species, x, z, biomass, energy) => {
   });
 };
 
-// Keep river channel clear of terrestrial trees
-const landPoint = (minD, maxD, attempt = 0) => {
-  const ang = rng() * Math.PI * 2;
-  const dist = range(minD, maxD);
-  const x = TOWN_X + Math.cos(ang) * dist;
-  const z = TOWN_Z + Math.sin(ang) * dist;
-  const gx = x / CELL_M;
-  const gz = z / CELL_M;
-  if (attempt < 6 && (gz > 80 || Math.abs(gx - riverCenterX(gz)) < 4.5)) {
-    return landPoint(minD, maxD, attempt + 1);
+// Keep river channel, roads & building footprints clear of terrestrial natural objects
+let blockedByRoadOrBuilding = 0;
+const landPoint = (minD, maxD, clearanceM = 4.0) => {
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const ang = rng() * Math.PI * 2;
+    const dist = range(minD, maxD);
+    const x = TOWN_X + Math.cos(ang) * dist;
+    const z = TOWN_Z + Math.sin(ang) * dist;
+    if (isClearForNatural(x, z, clearanceM)) {
+      return [x, z];
+    }
   }
-  return [x, z];
+  blockedByRoadOrBuilding++;
+  return null;
 };
 
 // Lush forest rings framing town, farms & northern hills (260 trees & bushes!)
 const treeSpecies = ['tree_oak', 'tree_pine', 'tree_oak', 'tree_pine', 'tree_palm', 'shrub'];
 for (let i = 0; i < 60; i++) {
-  const [x, z] = landPoint(32, 85);
-  pushOrg(treeSpecies[i % 5], x, z, range(4.5, 11.0), range(1.0, 2.2));
+  const pt = landPoint(32, 85, 4.5);
+  if (!pt) continue;
+  pushOrg(treeSpecies[i % 5], pt[0], pt[1], range(4.5, 11.0), range(1.0, 2.2));
 }
 for (let i = 0; i < 140; i++) {
-  const [x, z] = landPoint(85, 290);
-  pushOrg(treeSpecies[i % treeSpecies.length], x, z, range(3.5, 12.0), range(0.9, 2.4));
+  const pt = landPoint(85, 290, 4.5);
+  if (!pt) continue;
+  pushOrg(treeSpecies[i % treeSpecies.length], pt[0], pt[1], range(3.5, 12.0), range(0.9, 2.4));
 }
 for (let i = 0; i < 65; i++) {
   const gx = range(10, 90);
   const gz = range(8, 30);
-  if (Math.abs(gx - riverCenterX(gz)) < 5) continue;
-  pushOrg(i % 2 === 0 ? 'tree_pine' : 'tree_oak', gx * CELL_M, gz * CELL_M, range(6.0, 12.5), 1.6);
+  const x = gx * CELL_M;
+  const z = gz * CELL_M;
+  if (!isClearForNatural(x, z, 4.0)) continue;
+  pushOrg(i % 2 === 0 ? 'tree_pine' : 'tree_oak', x, z, range(6.0, 12.5), 1.6);
 }
 
 // Crops, grass, wildflowers & fungi (150+)
 for (const fz of farmZones) {
   for (let i = 0; i < 14; i++) {
-    pushOrg('grass', range(fz.x0 + 0.5, fz.x1 + 0.5) * CELL_M, range(fz.z0 + 0.5, fz.z1 + 0.5) * CELL_M, 2.6, 0.9);
+    const x = range(fz.x0 + 0.5, fz.x1 + 0.5) * CELL_M;
+    const z = range(fz.z0 + 0.5, fz.z1 + 0.5) * CELL_M;
+    if (!isClearForNatural(x, z, 1.5)) continue;
+    pushOrg('grass', x, z, 2.6, 0.9);
   }
 }
 for (let i = 0; i < 55; i++) {
-  const [x, z] = landPoint(26, 170);
-  pushOrg('plant', x, z, 1.3, 0.6);
+  const pt = landPoint(26, 170, 2.5);
+  if (!pt) continue;
+  pushOrg('plant', pt[0], pt[1], 1.3, 0.6);
 }
 for (let i = 0; i < 36; i++) {
-  const [x, z] = landPoint(35, 180);
-  pushOrg('fungi', x, z, 1.1, 0.4);
+  const pt = landPoint(35, 180, 2.5);
+  if (!pt) continue;
+  pushOrg('fungi', pt[0], pt[1], 1.1, 0.4);
 }
 for (let i = 0; i < 24; i++) {
-  const [x, z] = landPoint(30, 140);
-  pushOrg('shrub', x, z, 2.2, 0.8);
+  const pt = landPoint(30, 140, 3.0);
+  if (!pt) continue;
+  pushOrg('shrub', pt[0], pt[1], 2.2, 0.8);
 }
 
 // Village Orchard near east farmland (fruit-bearing trees & berry shrubs)
@@ -681,7 +862,7 @@ for (let i = 0; i < 16; i++) {
 }
 
 // Wildlife, reptiles, birds, insects, microbes & aquatic life
-for (let i = 0; i < 18; i++) { const [x, z] = landPoint(20, 160); pushOrg('bird', x, z, 1.2, 0.5); }
+for (let i = 0; i < 18; i++) { const pt = landPoint(20, 160, 2.0); if (pt) pushOrg('bird', pt[0], pt[1], 1.2, 0.5); }
 for (let i = 0; i < 16; i++) {
   const gx = range(10, 58);
   const gz = range(10, 32);
@@ -693,7 +874,7 @@ for (let i = 0; i < 12; i++) {
   const rx = riverCenterX(gz) * CELL_M + CELL_M * 0.5;
   pushOrg('snake', rx + (i % 2 === 0 ? -38 : 38) + range(-12, 12), gz * CELL_M, 1.8, 0.6);
 }
-for (let i = 0; i < 14; i++) { const [x, z] = landPoint(16, 100); pushOrg('butterfly', x, z, 0.3, 0.2); }
+for (let i = 0; i < 14; i++) { const pt = landPoint(16, 100, 1.5); if (pt) pushOrg('butterfly', pt[0], pt[1], 0.3, 0.2); }
 for (let i = 0; i < 12; i++) pushOrg('beetle', DUMP_X + range(-26, 26), DUMP_Z + range(-22, 22), 0.5, 0.25);
 for (let i = 0; i < 14; i++) pushOrg('ant', DUMP_X + range(-24, 24), DUMP_Z + range(-20, 20), 0.4, 0.2);
 for (let i = 0; i < 12; i++) pushOrg('insect', DUMP_X + range(-22, 22), DUMP_Z + range(-20, 20), 0.35, 0.15);
@@ -761,4 +942,29 @@ const kb = (fs.statSync(outPath).size / 1024).toFixed(1);
 console.log(`Generated ${path.relative(rootDir, outPath)}: ${GRID}x${GRID} cells * ${CELL_M}m = ${WORLD_M}m x ${WORLD_M}m (${((WORLD_M * WORLD_M) / 1_000_000).toFixed(2)} km²)`);
 console.log(`  clock: ${DAY_LENGTH_IRL_SEC}s IRL (30 min/day), ${TICKS_PER_DAY} ticks/day (${((DAY_LENGTH_IRL_SEC / TICKS_PER_DAY) * 1000).toFixed(1)} ms/tick), start tick=${INITIAL_TICK} (08:30)`);
 console.log(`  structures+props=${structures.length}, agents=${agents.length}, organisms=${organisms.length}, waterCells=${water.length}, size=${kb} KB`);
+const minDryH = (() => {
+  let m = Infinity;
+  for (let gz = 0; gz < 82; gz++) {
+    for (let gx = 0; gx < GRID; gx++) {
+      if (Math.abs(gx - riverCenterX(gz)) > 2.5 && heights[gz][gx] < m) m = heights[gz][gx];
+    }
+  }
+  return m;
+})();
+const maxWaterBedH = (() => {
+  let m = -Infinity;
+  for (const w of water) {
+    if (heights[w.gz][w.gx] > m) m = heights[w.gz][w.gx];
+  }
+  return m;
+})();
 console.log(`  terrain elements: stone=${stone.length} mud=${mud.length} sand=${sand.length} gravel=${gravel.length} clay=${clay.length} dirt=${dirt.length} farmland=${farmland.length} cobble=${paths.length}`);
+console.log(`  spatial QA: dryMin=${minDryH.toFixed(2)}m waterBedMax=${maxWaterBedH.toFixed(2)}m blockedByRoadOrBuilding=${blockedByRoadOrBuilding} blockedFieldRocks=${blockedFieldRocks}`);
+// Post-check: verify zero tree/bush/rock organisms sit directly on roads or inside buildings
+const naturalSpecies = new Set(['tree_oak', 'tree_pine', 'tree_palm', 'shrub', 'plant', 'fungi']);
+let postOverlaps = 0;
+for (const o of organisms) {
+  if (!naturalSpecies.has(o.species)) continue;
+  if (!isClearForNatural(o.x, o.z, 0.5)) postOverlaps++;
+}
+console.log(`  post-check overlaps (trees/shrubs/plants on roads/buildings): ${postOverlaps}`);

@@ -604,6 +604,10 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     realisticPbr: true,
     splitView: false,
     secondView: '2dTop',
+    godRays: true,
+    interiorWindows: true,
+    snowMode: false,
+    occlusionCulling: true,
   });
 
   const [modules, setModules] = useState<EngineModules>({

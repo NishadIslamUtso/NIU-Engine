@@ -58,8 +58,8 @@ function resolveBundledGlbSpec(entity: EntityNode): { file: string; heightM: num
     else file = HUMAN_MODELS[h % HUMAN_MODELS.length];
     return { file, heightM: HEIGHT_BY_FILE[file] ?? 1.75 };
   }
-  // Tiny/microscopic species keep fast procedural silhouettes
-  if (/\b(bacteria|plankton|ant|butterfly|beetle|algae|lichen|moss)\b/.test(lower)) return null;
+  // Tiny/microscopic species keep fast procedural silhouettes; buoyant boats & mines use custom geometry
+  if (/\b(bacteria|plankton|ant|butterfly|beetle|algae|lichen|moss|boat|vessel|barge|cave|mine|quarry)\b/.test(lower)) return null;
 
   if (lower.includes('school')) return { file: 'school.glb', heightM: 12 };
   if (lower.includes('clinic')) return { file: 'clinic.glb', heightM: 7.6 };
@@ -424,6 +424,125 @@ export function buildEntityMeshGroup(
     }
     group.add(bundledClone);
     group.userData = { ...group.userData, isGlb: true, glbFile: glbSpec!.file };
+  } else if (/\b(boat|vessel|barge)\b/i.test(`${entity.name} ${entity.assetId}`)) {
+    const hullMat = makeMat(0x5b3c25, 0.72, 0.06);
+    const deckMat = makeMat(0x7c5737, 0.84, 0.04);
+    const trimMat = makeMat(0x3f2a1b, 0.65, 0.08);
+    const mastMat = makeMat(0x6e4e31, 0.82, 0.03);
+    const sailMat = new THREE.MeshStandardMaterial({
+      color: 0xede2c9,
+      roughness: 0.88,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+    });
+    // Backlit subsurface scattering on billowing canvas sail
+    sailMat.onBeforeCompile = (shader) => {
+      shader.vertexShader =
+        'varying vec3 vBoatWP;\n' +
+        shader.vertexShader.replace(
+          '#include <worldpos_vertex>',
+          '#include <worldpos_vertex>\nvBoatWP = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+        );
+      shader.fragmentShader =
+        'varying vec3 vBoatWP;\n' +
+        shader.fragmentShader.replace(
+          '#include <dithering_fragment>',
+          '{ vec3 bV = normalize(cameraPosition - vBoatWP); float bSss = pow(clamp(dot(bV, -normalize(vec3(0.45, 0.55, 0.5))), 0.0, 1.0), 2.8); gl_FragColor.rgb += vec3(1.0, 0.85, 0.58) * bSss * 0.35; }\n#include <dithering_fragment>'
+        );
+    };
+    sailMat.customProgramCacheKey = () => 'niu-sail-sss-v18';
+
+    // Keel & curved hull body
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.72, 5.4), hullMat);
+    hull.position.set(0, 0.36, 0);
+    group.add(hull);
+    const bow = new THREE.Mesh(new THREE.ConeGeometry(1.45, 2.1, 4), hullMat);
+    bow.rotation.x = Math.PI / 2;
+    bow.rotation.y = Math.PI / 4;
+    bow.scale.set(0.95, 0.65, 1.0);
+    bow.position.set(0, 0.52, 3.65);
+    group.add(bow);
+    const stern = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.85, 0.9), trimMat);
+    stern.position.set(0, 0.54, -2.95);
+    group.add(stern);
+    // Deck & cross benches
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.14, 4.9), deckMat);
+    deck.position.set(0, 0.74, 0);
+    group.add(deck);
+    for (const bz of [-1.4, 0.0, 1.4]) {
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.12, 0.42), trimMat);
+      bench.position.set(0, 0.94, bz);
+      group.add(bench);
+    }
+    // Side gunwales
+    for (const gx of [-1.12, 1.12]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.34, 5.5), trimMat);
+      rail.position.set(gx, 0.88, 0);
+      group.add(rail);
+    }
+    // Tall timber mast, yardarm & curved canvas sail
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 5.2, 8), mastMat);
+    mast.position.set(0, 3.25, 0.3);
+    group.add(mast);
+    const yard = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.3, 6), mastMat);
+    yard.rotation.z = Math.PI / 2;
+    yard.position.set(0, 4.85, 0.3);
+    group.add(yard);
+    const sailGeo = new THREE.PlaneGeometry(3.0, 3.1, 6, 8);
+    const sp = sailGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < sp.count; i++) {
+      const u = sp.getX(i) / 1.5;
+      const v = sp.getY(i) / 1.55;
+      sp.setZ(i, Math.cos(u * 1.15) * Math.cos(v * 1.15) * 0.42);
+    }
+    sailGeo.computeVertexNormals();
+    const sail = new THREE.Mesh(sailGeo, sailMat);
+    sail.position.set(0, 3.25, 0.46);
+    group.add(sail);
+    // Warm bow lantern mounted on a small upright bow post
+    const bowPost = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.15, 6), mastMat);
+    bowPost.position.set(0, 1.25, 3.85);
+    group.add(bowPost);
+    const bowLantern = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.16, 0),
+      makeMat(0xffd27d, 0.3, 0.1, 0xffaa44, 0.9)
+    );
+    bowLantern.position.set(0, 1.88, 3.85);
+    group.add(bowLantern);
+    // Rigging stay lines from mast top to bow & stern
+    const ropeMat = makeMat(0x4b3b2a, 0.95, 0.0);
+    const frontStay = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 4.9, 4), ropeMat);
+    frontStay.position.set(0, 3.4, 2.05);
+    frontStay.rotation.x = 0.72;
+    group.add(frontStay);
+    const backStay = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 4.9, 4), ropeMat);
+    backStay.position.set(0, 3.4, -1.35);
+    backStay.rotation.x = -0.64;
+    group.add(backStay);
+    for (const ox of [-1.24, 1.24]) {
+      const oar = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 3.1, 5), mastMat);
+      oar.rotation.x = Math.PI / 2;
+      oar.position.set(ox, 1.04, -0.3);
+      group.add(oar);
+    }
+    group.userData = { ...group.userData, isBuoyantBoat: true };
+  } else if (/\b(mine|quarry)\b/i.test(`${entity.name} ${entity.assetId}`)) {
+    const stoneM = makeMat(0x52565c, 0.94, 0.05);
+    const beamM = makeMat(0x5b3f28, 0.9, 0.04);
+    for (const [rx, ry, rz, s] of [[-2.6, 0.8, 0.4, 1.5], [2.4, 0.9, -0.3, 1.6], [0.2, 0.5, -1.8, 1.4], [-1.5, 0.4, 2.1, 0.9]]) {
+      const boulder = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), stoneM);
+      boulder.position.set(rx, ry, rz);
+      boulder.scale.set(1.2, 0.82, 1.1);
+      group.add(boulder);
+    }
+    for (const bx of [-1.3, 1.3]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.6, 0.28), beamM);
+      p.position.set(bx, 1.3, 0.8);
+      group.add(p);
+    }
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.34, 0.36), beamM);
+    lintel.position.set(0, 2.6, 0.8);
+    group.add(lintel);
   } else if (entity.partKind === 'structure') {
     const stoneMat = makeMat(0x5d646d, 0.9, 0.04);
     const woodMat = makeMat(baseColor.getHex(), spec.roughness, spec.metalness);

@@ -11503,6 +11503,99 @@ pub fn tick_agents(&mut self, dt: f64) {
         }
     }
 
+    /// Deterministic particle-based hydraulic erosion using SplitMix64 droplets.
+    /// Carves natural gullies on elevated dry slopes while protecting cobblestone
+    /// (`MAT_PATH`) roads and submerged beds (`ground_h < 0.0`).
+    pub fn erode_hydraulic(&mut self, droplets: usize, seed: u64) -> usize {
+        let count = droplets.clamp(1, 2000);
+        let cells = self.cells();
+        if cells.is_empty() { return 0; }
+        let mut by_pos: BTreeMap<(i32, i32), (EntityId, TerrainCell)> = BTreeMap::new();
+        let mut elevated: Vec<(i32, i32)> = Vec::new();
+        for (id, c) in cells {
+            by_pos.insert((c.gx, c.gz), (id, c));
+            if c.ground_h > 3.5 && c.material != MAT_PATH {
+                elevated.push((c.gx, c.gz));
+            }
+        }
+        if elevated.is_empty() { return 0; }
+        let mut dirty: std::collections::BTreeSet<(i32, i32)> = std::collections::BTreeSet::new();
+        let mut rng_state = seed ^ 0x9E37_79B9_7F4A_7C15;
+        let next_u64 = |st: &mut u64| -> u64 {
+            *st = st.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = *st;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        };
+        for _ in 0..count {
+            let start_idx = (next_u64(&mut rng_state) as usize) % elevated.len();
+            let (mut gx, mut gz) = elevated[start_idx];
+            let mut sediment = 0.0_f64;
+            let mut water_v = 1.0_f64;
+            for _step in 0..24 {
+                let cur_h = match by_pos.get(&(gx, gz)) {
+                    Some((_, c)) if c.ground_h >= 0.0 => c.ground_h,
+                    _ => break,
+                };
+                let mut best: Option<((i32, i32), f64)> = None;
+                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)] {
+                    let np = (gx + dx, gz + dz);
+                    if let Some((_, nc)) = by_pos.get(&np) {
+                        if nc.ground_h < cur_h && best.map(|(_, bh)| nc.ground_h < bh).unwrap_or(true) {
+                            best = Some((np, nc.ground_h));
+                        }
+                    }
+                }
+                let Some(((nx, nz), nh)) = best else {
+                    if sediment > 0.001 {
+                        if let Some((_, c)) = by_pos.get_mut(&(gx, gz)) {
+                            if c.material != MAT_PATH && c.ground_h >= 0.0 {
+                                c.ground_h += sediment;
+                                dirty.insert((gx, gz));
+                            }
+                        }
+                    }
+                    break;
+                };
+                let dh = (cur_h - nh).min(4.0);
+                let capacity = (dh * water_v * 0.42).max(0.01);
+                if let Some((_, c)) = by_pos.get_mut(&(gx, gz)) {
+                    if c.material != MAT_PATH && c.ground_h > 2.2 {
+                        if sediment < capacity {
+                            let erod = self.erodibility(c.material).max(0.25);
+                            let take = ((capacity - sediment) * 0.22 * erod)
+                                .min(dh * 0.35)
+                                .min((c.ground_h - 2.2).max(0.0));
+                            if take > 0.0005 {
+                                c.ground_h -= take;
+                                sediment += take;
+                                dirty.insert((gx, gz));
+                            }
+                        } else {
+                            let dep = (sediment - capacity) * 0.35;
+                            if dep > 0.0005 {
+                                c.ground_h += dep;
+                                sediment -= dep;
+                                dirty.insert((gx, gz));
+                            }
+                        }
+                    }
+                }
+                water_v *= 0.94;
+                gx = nx;
+                gz = nz;
+            }
+        }
+        let modified = dirty.len();
+        for pos in dirty {
+            if let Some((id, c)) = by_pos.get(&pos) {
+                self.set_cell(*id, *c);
+            }
+        }
+        modified
+    }
+
     /// Landslide check: a cell whose slope to its lowest neighbour exceeds
     /// its material's stable slope — reduced by standing water (wet soil
     /// is weaker) — slumps material onto that neighbour. The failure event
@@ -13191,6 +13284,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                     "pot" => "pot.glb",
                     "shed" => "hut.glb",
                     "forest" => "tree_oak.glb",
+                    "boat" | "vessel" | "cave" => "",
                     _ => "",
                 }
             };
@@ -13240,6 +13334,8 @@ pub fn tick_agents(&mut self, dt: f64) {
                         "lantern" => (0.45, 0.65, 0.45, 6.0, 0.5),
                         "stove" => (0.85, 1.25, 0.85, 110.0, 6.0),
                         "pot" => (0.45, 0.55, 0.45, 14.0, 0.0),
+                        "boat" | "vessel" => (6.2, 2.4, 2.4, 950.0, 12.0),
+                        "cave" => (14.0, 9.0, 14.0, 0.0, 0.0),
                         _ => (8.5, 7.5, 8.0, 26000.0, 12.0),
                     };
                     let mut p = Parcel::box_([sx, sy, sz], mass, 0.85);
@@ -14301,6 +14397,15 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
     if cmd == "economy_stats" {
         return Ok(serde_json::to_string(&world.economy).unwrap_or_else(|_| "{}".into()));
     }
+    if cmd == "erode_hydraulic" {
+        let drops = if a.len() >= 2 {
+            a[1].parse::<usize>().unwrap_or(400).clamp(1, 2000)
+        } else {
+            400
+        };
+        let n = world.erode_hydraulic(drops, world.seed ^ world.clock.tick);
+        return Ok(format!("ok: hydraulic erosion drops={} modified_cells={}", drops, n));
+    }
     if cmd == "politics_stats" {
         return Ok(serde_json::to_string(&world.governance).unwrap_or_else(|_| "{}".into()));
     }
@@ -15171,6 +15276,8 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
                     "lantern" => ([0.45, 0.65, 0.45], 6.0, 0.5, "lantern.glb"),
                     "stove" => ([0.85, 1.25, 0.85], 110.0, 6.0, "stove.glb"),
                     "pot" => ([0.45, 0.55, 0.45], 14.0, 0.0, "pot.glb"),
+                    "boat" | "vessel" => ([6.2, 2.4, 2.4], 950.0, 12.0, ""),
+                    "cave" => ([14.0, 9.0, 14.0], 0.0, 0.0, ""),
                     _ => ([1.0, 1.0, 1.0], 20.0, 0.0, ""),
                 };
                 let mut parcel = Parcel::box_(default_sz, mass, 0.85);
@@ -19229,6 +19336,30 @@ mod tests {
         }
         let y_after = w.position(p).unwrap()[1];
         assert!(y_after < 7.0, "dropped parcel must fall under gravity (y={y_after})");
+    }
+
+    #[test]
+    fn hydraulic_erosion_command_carves_terrain_channels() {
+        let mut w = World::new(2103);
+        let mut road_id = EntityId(0);
+        let mut slope_before = 0.0;
+        let mut slope_id = EntityId(0);
+        for gz in 0..8 {
+            for gx in 0..8 {
+                let h = 3.0 + (7 - gz) as f64 * 1.4;
+                let mat = if gx == 3 && gz == 2 { MAT_PATH } else { MAT_DIRT };
+                let cid = w.spawn_cell(gx, gz, h, mat);
+                if gx == 3 && gz == 2 { road_id = cid; }
+                if gx == 4 && gz == 1 { slope_id = cid; slope_before = h; }
+            }
+        }
+        let road_before = w.cell(road_id).unwrap().ground_h;
+        let msg = apply_editor_command(&mut w, "erode_hydraulic 200").unwrap();
+        assert!(msg.starts_with("ok: hydraulic erosion drops=200 modified_cells="), "unexpected: {msg}");
+        let road_after = w.cell(road_id).unwrap().ground_h;
+        let slope_after = w.cell(slope_id).unwrap().ground_h;
+        assert!((road_after - road_before).abs() < 1e-9, "cobblestone road must stay protected");
+        assert!(slope_after != slope_before || msg.contains("modified_cells=") && !msg.ends_with("modified_cells=0"), "expected erosion to modify slope cells");
     }
 
     #[test]
