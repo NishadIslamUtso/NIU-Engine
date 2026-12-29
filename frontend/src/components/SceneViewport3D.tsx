@@ -17,8 +17,9 @@ import {
   disposeObject3D,
   getMaterialColorHex,
 } from '../utils/meshFactory';
-import { parseAndCacheMeshAsset, onBundledGlbLoaded, HumanBoneBinding } from '../utils/assetGeometryCache';
+import { parseAndCacheMeshAsset, onBundledGlbLoaded, HumanBoneBinding, ensureUv1ForAo } from '../utils/assetGeometryCache';
 import { audioManager } from '../utils/audioManager';
+import { loadPhysicallyBasedDb } from '../utils/physicallyBasedDb';
 import {
   evalGerstnerWave,
   buildGerstnerGlslVertex,
@@ -198,6 +199,18 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
   const [autoSun, setAutoSun] = useState(true);
   const [webgpuSupported, setWebgpuSupported] = useState(false);
+  const [pbLights, setPbLights] = useState<Array<{ name?: string; color?: Array<{ colorSpace: string; color: [number, number, number] }>; intensity?: number; [k: string]: unknown }>>([]);
+  const [pbCameras, setPbCameras] = useState<Array<{ name?: string; focalLength?: number; sensorSize?: number[]; [k: string]: unknown }>>([]);
+  const [selectedPbLight, setSelectedPbLight] = useState('');
+  const [selectedPbCamera, setSelectedPbCamera] = useState('');
+  useEffect(() => {
+    loadPhysicallyBasedDb()
+      .then((db) => {
+        setPbLights((db.lightsources ?? []).filter((l) => l?.name));
+        setPbCameras((db.cameras ?? []).filter((c) => c?.name));
+      })
+      .catch(() => {});
+  }, []);
   const userElevatedIdsRef = useRef<Set<string>>(new Set());
   const mixersRef = useRef<
     Map<
@@ -220,7 +233,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     durMs: number;
   } | null>(null);
   const terrainTexLoaderRef = useRef<THREE.TextureLoader | null>(null);
-  const terrainPbrRef = useRef<Record<string, { map: THREE.Texture; nor: THREE.Texture }> | null>(null);
+  const terrainPbrRef = useRef<Record<string, { map: THREE.Texture; nor: THREE.Texture; rough?: THREE.Texture; disp?: THREE.Texture }> | null>(null);
   const [rendererBackend, setRendererBackend] = useState<'webgl' | 'webgpu'>('webgl');
   const [rendererNote, setRendererNote] = useState<string | null>(null);
   const rendererBackendRef = useRef<'webgl' | 'webgpu'>('webgl');
@@ -654,10 +667,11 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       roughnessMap: roughTex ?? undefined,
       metalnessMap: metalTex ?? undefined,
       aoMap: aoTex ?? undefined,
-      roughness: phys ? phys.roughness : roughTex ? 1.0 : 0.85,
+      roughness: phys ? (roughTex ? 1.0 : phys.roughness) : roughTex ? 1.0 : 0.85,
       metalness: phys ? phys.metalness : metalTex ? 1.0 : 0.05,
       ior: phys?.ior ?? 1.5,
       transmission: phys?.transmission ?? 0,
+      aoMapIntensity: aoTex ? 0.78 : 0.0,
     });
     textureMatCacheRef.current.set(cacheKey, mat);
     return mat;
@@ -720,6 +734,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     lodBuildingRoofsIM: THREE.InstancedMesh;
     lodTreesIM: THREE.InstancedMesh;
     lodAgentsIM: THREE.InstancedMesh;
+    lodLanternsIM: THREE.InstancedMesh;
     leavesInstanced: THREE.InstancedMesh;
     leafSeeds: Float32Array;
     waterUniforms: { uWaterTime: { value: number }; uSunDir: { value: THREE.Vector3 } };
@@ -933,7 +948,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       mud: { map: loadRepTex('./assets/textures/mud_diff.jpg', true), nor: loadRepTex('./assets/textures/mud_nor.jpg', false) },
       rock: { map: loadRepTex('./assets/textures/rock_diff.jpg', true), nor: loadRepTex('./assets/textures/rock_nor.jpg', false) },
       sand: { map: loadRepTex('./assets/textures/sand_diff.jpg', true), nor: loadRepTex('./assets/textures/sand_nor.jpg', false) },
-      cobble: { map: loadRepTex('./assets/textures/cobble_diff.jpg', true), nor: loadRepTex('./assets/textures/cobble_nor.jpg', false) },
+      cobble: { map: loadRepTex('./assets/textures/cobble_diff.jpg', true), nor: loadRepTex('./assets/textures/cobble_nor.jpg', false), disp: loadRepTex('./assets/textures/cobble_disp.jpg', false) },
       snow: { map: loadRepTex('./assets/textures/snow_diff.jpg', true), nor: loadRepTex('./assets/textures/snow_nor.jpg', false), rough: loadRepTex('./assets/textures/snow_rough.jpg', false) },
     };
     terrainPbrRef.current = pbrSets;
@@ -942,8 +957,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       vertexColors: true,
       map: pbrSets.grass.map,
       normalMap: pbrSets.grass.nor,
-      normalScale: new THREE.Vector2(1.3, 1.3),
-      roughnessMap: pbrSets.grass.rough,
+      normalScale: new THREE.Vector2(1.15, 1.15),
       roughness: 0.94,
       metalness: 0.02,
       envMapIntensity: 0.22,
@@ -988,6 +1002,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       shader.uniforms.uTexRock = { value: pbrSets.rock.map };
       shader.uniforms.uTexSand = { value: pbrSets.sand.map };
       shader.uniforms.uTexCobble = { value: pbrSets.cobble.map };
+      shader.uniforms.uTexCobbleDisp = { value: pbrSets.cobble.disp };
       shader.uniforms.uTexSnow = { value: pbrSets.snow.map };
       shader.uniforms.uSplatOn = { value: 1 };
       shader.uniforms.uSunDir = waterUniforms.uSunDir;
@@ -1009,6 +1024,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       shader.fragmentShader =
         'uniform sampler2D uTexGrass;\nuniform sampler2D uTexDirt;\nuniform sampler2D uTexMud;\n' +
         'uniform sampler2D uTexRock;\nuniform sampler2D uTexSand;\nuniform sampler2D uTexCobble;\nuniform sampler2D uTexSnow;\n' +
+        'uniform sampler2D uTexCobbleDisp;\n' +
         'uniform sampler2D uBakedLightMap;\nuniform sampler2D uTrackMap;\n' +
         'uniform vec3 uSunDir;\nuniform vec2 uWorldOrigin;\nuniform vec2 uWorldSize;\n' +
         'uniform vec2 uTrackCenter;\nuniform float uTrackSpan;\n' +
@@ -1026,16 +1042,17 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               '  }',
               '  if (uSplatOn > 0.5) {',
               '    vec3 vViewDirT = normalize(cameraPosition - vNiuWP);',
-              '    // 4-step Parallax Occlusion Mapping (POM) relief on cobble/mud/rock',
-              '    vec2 uvFine = vNiuWP.xz * 0.24;',
+              '    // 4-step Parallax Occlusion Mapping (POM) driven by real ambientCG _disp.jpg heightmaps',
+              '    vec2 uvFine = vNiuWP.xz * 0.22;',
               '    float pomMask = clamp(vSplatA.z + vSplatA.w + vSplatB.y, 0.0, 1.0);',
-              '    vec2 pStep = vViewDirT.xz * (uPomStrength * pomMask * 0.14);',
+              '    vec2 pStep = vViewDirT.xz * (uPomStrength * pomMask * 0.16);',
               '    vec2 pUv = uvFine;',
               '    float hBest = 0.5;',
               '    for (int pi = 0; pi < 4; pi++) {',
-              '      float hC = dot(texture2D(uTexCobble, pUv * 1.4).rgb, vec3(0.333));',
+              '      float hC = texture2D(uTexCobbleDisp, pUv).r;',
               '      float hM = dot(texture2D(uTexMud, pUv).rgb, vec3(0.333));',
-              '      float hS = mix(hM, hC, clamp(vSplatB.y, 0.0, 1.0));',
+              '      float hR = dot(texture2D(uTexRock, pUv * 0.85).rgb, vec3(0.333));',
+              '      float hS = mix(mix(hM, hR, clamp(vSplatA.w, 0.0, 1.0)), hC, clamp(vSplatB.y, 0.0, 1.0));',
               '      pUv -= pStep * (1.0 - hS);',
               '      hBest = hS;',
               '    }',
@@ -1046,7 +1063,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               '    vec3 cM = mix(texture2D(uTexMud, uvFine).rgb, texture2D(uTexMud, uvMacro).rgb, 0.28);',
               '    vec3 cR = mix(texture2D(uTexRock, uvFine * 0.85).rgb, texture2D(uTexRock, uvMacro).rgb, 0.35);',
               '    vec3 cS = mix(texture2D(uTexSand, uvFine * 1.1).rgb, texture2D(uTexSand, uvMacro).rgb, 0.30);',
-              '    vec3 cC = texture2D(uTexCobble, uvFine * 1.42).rgb;',
+              '    vec3 cC = texture2D(uTexCobble, uvFine).rgb;',
               '    float wSum = max(0.0001, vSplatA.x + vSplatA.y + vSplatA.z + vSplatA.w + vSplatB.x + vSplatB.y);',
               '    vec3 splat = (cG * vSplatA.x + cD * vSplatA.y + cM * vSplatA.z + cR * vSplatA.w + cS * vSplatB.x + cC * vSplatB.y) / wSum;',
               '    // Self-shadow micro-occlusion inside POM crevices & carved mud tracks',
@@ -1105,7 +1122,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             ].join('\n')
           );
     };
-    terrainMat.customProgramCacheKey = () => 'niu-terrain-splat-v19';
+    terrainMat.customProgramCacheKey = () => 'niu-terrain-splat-v20b';
     const terrainMesh = new THREE.Mesh(new THREE.BufferGeometry(), terrainMat);
     terrainMesh.receiveShadow = true;
     terrainMesh.castShadow = false;
@@ -1279,6 +1296,15 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     lodAgentsIM.frustumCulled = false;
     lodAgentsIM.count = 0;
     scene.add(lodAgentsIM);
+
+    // 1-draw-call glowing lantern proxy layer for distant street/plaza/dock lanterns (replaces 34k-tri GLBs!)
+    const lodLanternGeo = new THREE.CylinderGeometry(0.14, 0.16, 0.48, 6);
+    lodLanternGeo.translate(0, 0.34, 0);
+    const lodLanternMat = new THREE.MeshBasicMaterial({ color: '#FFD47F' });
+    const lodLanternsIM = new THREE.InstancedMesh(lodLanternGeo, lodLanternMat, 120);
+    lodLanternsIM.frustumCulled = false;
+    lodLanternsIM.count = 0;
+    scene.add(lodLanternsIM);
 
     // GPU-instanced drifting falling leaves (Sifu golden olive & amber canopy drift)
     const LEAF_COUNT = 340;
@@ -1476,6 +1502,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       lodBuildingRoofsIM,
       lodTreesIM,
       lodAgentsIM,
+      lodLanternsIM,
       leavesInstanced,
       leafSeeds,
       waterUniforms,
@@ -2121,6 +2148,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       let lodB = 0;
       let lodT = 0;
       let lodA = 0;
+      let lodL = 0;
       let occludedCount = 0;
       // Angular building-shadow occlusion culling list (up to 12 nearest close large buildings)
       const occluders: Array<{ dx: number; dy: number; dz: number; dist: number; halfAng: number }> = [];
@@ -2245,7 +2273,32 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         } else {
           const oh = Number(grp.userData.orgHeightM ?? 0);
           const dist = Math.sqrt(distSq);
-          if (pk === 'structure') {
+          if (grp.userData.isSmallProp) {
+            // Tight close-detail cutoff for high-poly Poly Haven micro-props (lantern 34k, chair 20k, bed 19k, wardrobe 12k tris!)
+            const propLimit = grp.userData.isLantern ? 20 : 24;
+            if (dist < propLimit) {
+              const inView = cullFrustum.intersectsSphere(cullSphere.set(grp.position, 2.5));
+              if (!inView) { grp.visible = false; return; }
+              if (isOccludedByBuilding(grp.position.x, grp.position.y, grp.position.z, dist)) {
+                grp.visible = false;
+                occludedCount++;
+                return;
+              }
+              grp.visible = true;
+            } else if (grp.userData.isLantern && dist <= 190 && lodL < 120 && cullFrustum.intersectsSphere(cullSphere.set(grp.position, 2.5))) {
+              grp.visible = false;
+              lodPos.copy(grp.position);
+              lodQuat.identity();
+              lodScale.set(1, 1, 1);
+              lodMatrix.compose(lodPos, lodQuat, lodScale);
+              ctx.lodLanternsIM.setMatrixAt(lodL, lodMatrix);
+              lodL++;
+              return;
+            } else {
+              grp.visible = false;
+              return;
+            }
+          } else if (pk === 'structure') {
             if (dist < 105) {
               const inView = cullFrustum.intersectsSphere(cullSphere.set(grp.position, 18));
               grp.visible = inView;
@@ -2469,6 +2522,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       ctx.lodAgentsIM.count = lodA;
       ctx.lodAgentsIM.instanceMatrix.needsUpdate = true;
       if (ctx.lodAgentsIM.instanceColor) ctx.lodAgentsIM.instanceColor.needsUpdate = true;
+      ctx.lodLanternsIM.count = lodL;
+      ctx.lodLanternsIM.instanceMatrix.needsUpdate = true;
       lodCounts = { buildings: lodB, trees: lodT, agents: lodA };
       ctx.lastOccludedCount = occludedCount;
 
@@ -2553,6 +2608,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       lodTreeMat.dispose();
       lodAgentGeo.dispose();
       lodAgentMat.dispose();
+      lodLanternGeo.dispose();
+      lodLanternMat.dispose();
       fractureMgr.dispose(scene);
       trackBuf.dispose();
       dummyLightTex.dispose();
@@ -3194,20 +3251,21 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       let phHash = 0;
       for (let i = 0; i < ent.id.length; i++) phHash = (phHash * 31 + ent.id.charCodeAt(i)) | 0;
       const animPhase = (Math.abs(phHash) % 628) / 100;
+      const isSmallProp = /(lantern|chair|bed|wardrobe|stove|pot|table|barrel|crate|bench|hay|fence|cart|bonfire|wood_log|rock|anvil|loom|waste_dump|compost_pit)/i.test(`${ent.name} ${ent.sourcePath ?? ''}`);
+      const isLantern = /lantern/i.test(`${ent.name} ${ent.sourcePath ?? ''}`);
       group.userData = {
         ...group.userData,
         visualKey,
         animPhase,
         entVisible: ent.visible,
         partKind: ent.partKind,
+        isSmallProp,
+        isLantern,
         entJob: ent.job ?? '',
         orgHeightM: ent.orgHeightM ?? 0,
       };
-      // Disable shadow-casting on plants & tiny decorative props to keep drag & frame times snappy
-      if (
-        ent.partKind === 'plant' ||
-        (ent.partKind === 'prop' && /pot|lantern|chair|table|bed|wardrobe|stove|crate|barrel|hay|bench/i.test(`${ent.name} ${ent.sourcePath ?? ''}`))
-      ) {
+      // Disable shadow-casting on plants & ALL small/high-poly micro-props (even when partKind === 'structure'!)
+      if (ent.partKind === 'plant' || isSmallProp) {
         group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = false; });
       }
 
@@ -3269,7 +3327,11 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         const texMat = materialForEntityTextures(ent.id);
         if (texMat) {
           group.traverse((o) => {
-            if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = texMat;
+            const m = o as THREE.Mesh;
+            if (m.isMesh) {
+              ensureUv1ForAo(m.geometry);
+              m.material = texMat;
+            }
           });
         }
       }
@@ -4219,6 +4281,32 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                     className="accent-primary"
                   />
                 </label>
+                <div className="flex flex-col gap-1 border-t border-outline-variant pt-1.5">
+                  <span className="font-mono text-mono-xs text-on-surface-variant">Camera Lens (physicallybased.info · {pbCameras.length})</span>
+                  <select
+                    aria-label="physicallybased.info Camera"
+                    value={selectedPbCamera}
+                    onChange={(e) => {
+                      const name = e.target.value;
+                      setSelectedPbCamera(name);
+                      const camSpec = pbCameras.find((c) => c.name === name);
+                      const ctx = threeRef.current;
+                      if (camSpec && ctx) {
+                        const fl = typeof camSpec.focalLength === 'number' ? camSpec.focalLength : 35;
+                        const sh = Array.isArray(camSpec.sensorSize) && camSpec.sensorSize[1] ? camSpec.sensorSize[1] : 24;
+                        const fov = Math.max(20, Math.min(85, Math.round((2 * Math.atan(sh / (2 * fl)) * 180) / Math.PI)));
+                        ctx.perspCam.fov = fov;
+                        ctx.perspCam.updateProjectionMatrix();
+                      }
+                    }}
+                    className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 font-mono text-mono-xs text-on-surface"
+                  >
+                    <option value="">Default (45° FOV)</option>
+                    {pbCameras.slice(0, 40).map((c) => (
+                      <option key={c.name} value={c.name}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
                 <div className="flex items-center justify-between border-t border-outline-variant pt-1.5">
                   <button
                     type="button"
@@ -4303,6 +4391,36 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                     className="accent-primary"
                   />
                 </label>
+                <div className="flex flex-col gap-1 border-t border-outline-variant pt-1.5">
+                  <span className="font-mono text-mono-xs text-on-surface-variant">Light Source (physicallybased.info · {pbLights.length})</span>
+                  <select
+                    aria-label="physicallybased.info Light Source"
+                    value={selectedPbLight}
+                    onChange={(e) => {
+                      const name = e.target.value;
+                      setSelectedPbLight(name);
+                      const ls = pbLights.find((l) => l.name === name);
+                      const ctx = threeRef.current;
+                      if (ls && ctx) {
+                        const rgb = ls.color?.find((c) => c.colorSpace === 'srgb-linear')?.color;
+                        if (rgb) {
+                          setAutoSun(false);
+                          ctx.dirLight.color.setRGB(
+                            Math.min(1, Math.max(0.05, rgb[0])),
+                            Math.min(1, Math.max(0.05, rgb[1])),
+                            Math.min(1, Math.max(0.05, rgb[2]))
+                          );
+                        }
+                      }
+                    }}
+                    className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 font-mono text-mono-xs text-on-surface"
+                  >
+                    <option value="">Auto Solar Arc</option>
+                    {pbLights.map((l) => (
+                      <option key={l.name} value={l.name}>{l.name}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
             )}
           </div>

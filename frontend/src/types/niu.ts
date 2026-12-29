@@ -70,6 +70,12 @@ export interface AssemblyPart {
   position: [number, number, number];
   rotation: [number, number, number];
   scale: [number, number, number];
+  /** Optional explicit ambientCG PBR texture set id (e.g. 'bricks', 'copper_metal'). */
+  pbrTextureId?: string;
+  /** Optional explicit physicallybased.info measured material name (e.g. 'Copper', 'Marble'). */
+  pbMaterialName?: string;
+  /** Optional explicit Material Maker `.ptex` preset id (e.g. 'Bricks_Masonry'). */
+  ptexPresetId?: string;
 }
 
 export interface ColonizationState {

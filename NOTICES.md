@@ -15,7 +15,7 @@ commits are pinned in `vendor/README.md`.
 | CUDA toolkit 12.8 | Extracted (not installed) under `tools/cuda-root` for Chrono::DEM nvcc builds | NVIDIA CUDA toolkit licence (see `tools/cuda-root`) |
 | Kenney CC0 audio packs (kenney.nl / opengameart.org) | 5 CC0 audio packs for engine audio system (Master/Music/SFX/Ambience mixer) | CC0 1.0 Universal, `vendor-external/kenney-audio/LICENSE` |
 | physicallybased.info (`AntonPalmqvist/physically-based-api` v2) | 122 measured materials, 25 lightsources, and 125 cameras (`data/physically_based_db.json`, `frontend/public/assets/pbr/physically_based_db.json`) | CC0 1.0 Universal |
-| ambientCG (ambientcg.com) | 20 essential 1K-JPG PBR texture sets bundled in `frontend/public/assets/textures/` (`manifest.json`) alongside 3 kept Poly Haven CC0 sets (`clay`, `farmland`, `stonewall`) | CC0 1.0 Universal |
+| ambientCG (ambientcg.com) | 27 distinct 1K-JPG PBR texture sets (with displacement maps, `duplicates: 0`) bundled in `frontend/public/assets/textures/` (`manifest.json`, `123.48 MB` total) alongside 3 kept Poly Haven CC0 sets (`clay`, `farmland`, `stonewall`) = 30 default texture sets | CC0 1.0 Universal |
 | Material Maker `.ptex` format compatibility (RodZill4/material-maker) | Built-in `.ptex` JSON graph import/export & procedural PBR synthesizer (`frontend/src/utils/materialMakerEngine.ts`; original TypeScript implementation, no Godot/upstream code copied) | MIT (format reference) |
 || three-mesh-bvh | BVH acceleration for ray-tracing in WebGPU viewport | MIT, `vendor-external/three-mesh-bvh/LICENSE` ||
 

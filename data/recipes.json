@@ -1,162 +1,32 @@
 {
   "recipes": [
-    {
-      "name": "feast",
-      "goods_cost": 1.0,
-      "output_food": 4.0,
-      "parcel_mass": 0.0
-    },
-    {
-      "name": "herbal_remedy",
-      "goods_cost": 1.0,
-      "skill": "herbal",
-      "heal": 25.0,
-      "parcel_mass": 0.0
-    },
-    {
-      "name": "bake_bread",
-      "goods_cost": 0.4,
-      "output_food": 2.2,
-      "parcel_mass": 0.0
-    },
-    {
-      "name": "mill_flour",
-      "goods_cost": 0.5,
-      "output_food": 1.4,
-      "output_goods": 0.3,
-      "parcel_mass": 0.0
-    },
-    {
-      "name": "smoke_fish",
-      "goods_cost": 0.35,
-      "output_food": 1.8,
-      "parcel_mass": 0.0
-    },
-    {
-      "name": "brew_ale",
-      "goods_cost": 0.6,
-      "output_food": 1.1,
-      "output_goods": 0.45,
-      "parcel_mass": 0.0
-    },
-    {
-      "name": "burn_charcoal",
-      "goods_cost": 2.0,
-      "skill": "charcoal",
-      "parcel_fuel": 1.8,
-      "parcel_mass": 1.0
-    },
-    {
-      "name": "knap_stone_tool",
-      "goods_cost": 1.0,
-      "skill": "tool",
-      "output_goods": 0.6,
-      "parcel_mass": 1.0
-    },
-    {
-      "name": "forge_iron_tool",
-      "goods_cost": 1.8,
-      "skill": "tool",
-      "output_goods": 2.4,
-      "parcel_mass": 1.5
-    },
-    {
-      "name": "saw_timber",
-      "goods_cost": 0.8,
-      "output_goods": 1.25,
-      "parcel_fuel": 0.6,
-      "parcel_mass": 2.0
-    },
-    {
-      "name": "hew_masonry",
-      "goods_cost": 0.9,
-      "output_goods": 1.35,
-      "parcel_mass": 3.5
-    },
-    {
-      "name": "weave_cloth",
-      "goods_cost": 0.7,
-      "output_goods": 1.2,
-      "parcel_mass": 0.4
-    },
-    {
-      "name": "fire_pottery",
-      "goods_cost": 0.6,
-      "output_goods": 1.1,
-      "parcel_mass": 1.2
-    },
-    {
-      "name": "twist_rope",
-      "goods_cost": 0.3,
-      "output_goods": 0.55,
-      "parcel_mass": 0.35
-    },
-    {
-      "name": "tan_leather",
-      "goods_cost": 0.85,
-      "output_goods": 1.45,
-      "parcel_mass": 0.9
-    },
-    {
-      "name": "render_candle",
-      "goods_cost": 0.25,
-      "output_goods": 0.4,
-      "parcel_fuel": 0.35,
-      "parcel_mass": 0.2
-    },
-    {
-      "name": "herbal_tea",
-      "goods_cost": 0.4,
-      "skill": "herbal",
-      "heal": 15.0,
-      "parcel_mass": 0.2
-    },
-    {
-      "name": "antiviral",
-      "goods_cost": 1.2,
-      "skill": "herbal",
-      "heal": 35.0,
-      "parcel_mass": 0.15
-    },
-    {
-      "name": "poultice",
-      "goods_cost": 0.5,
-      "skill": "herbal",
-      "heal": 20.0,
-      "parcel_mass": 0.3
-    },
-    {
-      "name": "painkiller",
-      "goods_cost": 0.7,
-      "skill": "herbal",
-      "heal": 18.0,
-      "parcel_mass": 0.1
-    },
-    {
-      "name": "salve",
-      "goods_cost": 0.6,
-      "skill": "herbal",
-      "heal": 22.0,
-      "parcel_mass": 0.25
-    },
-    {
-      "name": "mud_brick",
-      "goods_cost": 0.2,
-      "output_goods": 1.0,
-      "parcel_mass": 2.2
-    },
-    {
-      "name": "furniture_wardrobe",
-      "goods_cost": 1.6,
-      "skill": "tool",
-      "output_goods": 2.0,
-      "parcel_mass": 12.0
-    },
-    {
-      "name": "hearth_stove",
-      "goods_cost": 1.4,
-      "output_goods": 1.6,
-      "parcel_mass": 15.0
-    }
+    { "name": "feast", "goods_cost": 1.0, "output_food": 4.0, "parcel_mass": 0.0, "pbr_texture": "wood", "physicallybased_ref": "Cooking Oil" },
+    { "name": "herbal_remedy", "goods_cost": 1.0, "skill": "herbal", "heal": 25.0, "parcel_mass": 0.0, "pbr_texture": "foliage", "physicallybased_ref": "Grass" },
+    { "name": "bake_bread", "goods_cost": 0.4, "output_food": 2.2, "parcel_mass": 0.0, "pbr_texture": "bricks", "physicallybased_ref": "Terracotta" },
+    { "name": "mill_flour", "goods_cost": 0.5, "output_food": 1.4, "output_goods": 0.3, "parcel_mass": 0.0, "pbr_texture": "stonewall", "physicallybased_ref": "Concrete" },
+    { "name": "smoke_fish", "goods_cost": 0.35, "output_food": 1.8, "parcel_mass": 0.0, "pbr_texture": "wood", "physicallybased_ref": "Charcoal" },
+    { "name": "brew_ale", "goods_cost": 0.6, "output_food": 1.1, "output_goods": 0.45, "parcel_mass": 0.0, "pbr_texture": "wood", "physicallybased_ref": "Beer (Pale Lager)" },
+    { "name": "burn_charcoal", "goods_cost": 2.0, "skill": "charcoal", "parcel_fuel": 1.8, "parcel_mass": 1.0, "pbr_texture": "bark", "physicallybased_ref": "Charcoal" },
+    { "name": "knap_stone_tool", "goods_cost": 1.0, "skill": "tool", "output_goods": 0.6, "parcel_mass": 1.0, "pbr_texture": "rock", "physicallybased_ref": "Quartz" },
+    { "name": "forge_iron_tool", "goods_cost": 1.8, "skill": "tool", "output_goods": 2.4, "parcel_mass": 1.5, "pbr_texture": "metal", "physicallybased_ref": "Iron" },
+    { "name": "saw_timber", "goods_cost": 0.8, "output_goods": 1.25, "parcel_fuel": 0.6, "parcel_mass": 2.0, "pbr_texture": "wood", "physicallybased_ref": "Cardboard" },
+    { "name": "hew_masonry", "goods_cost": 0.9, "output_goods": 1.35, "parcel_mass": 3.5, "pbr_texture": "stonewall", "physicallybased_ref": "Marble" },
+    { "name": "weave_cloth", "goods_cost": 0.7, "output_goods": 1.2, "parcel_mass": 0.4, "pbr_texture": "fabric", "physicallybased_ref": "Office Paper" },
+    { "name": "fire_pottery", "goods_cost": 0.6, "output_goods": 1.1, "parcel_mass": 1.2, "pbr_texture": "clay", "physicallybased_ref": "Terracotta" },
+    { "name": "twist_rope", "goods_cost": 0.3, "output_goods": 0.55, "parcel_mass": 0.35, "pbr_texture": "thatch", "physicallybased_ref": "Cardboard" },
+    { "name": "tan_leather", "goods_cost": 0.85, "output_goods": 1.45, "parcel_mass": 0.9, "pbr_texture": "leather", "physicallybased_ref": "Skin III" },
+    { "name": "render_candle", "goods_cost": 0.25, "output_goods": 0.4, "parcel_fuel": 0.35, "parcel_mass": 0.2, "pbr_texture": "plaster", "physicallybased_ref": "Cream" },
+    { "name": "herbal_tea", "goods_cost": 0.4, "skill": "herbal", "heal": 15.0, "parcel_mass": 0.2, "pbr_texture": "foliage", "physicallybased_ref": "Coffee" },
+    { "name": "antiviral", "goods_cost": 1.2, "skill": "herbal", "heal": 35.0, "parcel_mass": 0.15, "pbr_texture": "moss", "physicallybased_ref": "Glass (Borosilicate)" },
+    { "name": "poultice", "goods_cost": 0.5, "skill": "herbal", "heal": 20.0, "parcel_mass": 0.3, "pbr_texture": "moss", "physicallybased_ref": "Clay" },
+    { "name": "painkiller", "goods_cost": 0.7, "skill": "herbal", "heal": 18.0, "parcel_mass": 0.1, "pbr_texture": "foliage", "physicallybased_ref": "Honey (Liquid)" },
+    { "name": "salve", "goods_cost": 0.6, "skill": "herbal", "heal": 22.0, "parcel_mass": 0.25, "pbr_texture": "mud", "physicallybased_ref": "Honey (Crystallized)" },
+    { "name": "mud_brick", "goods_cost": 0.2, "output_goods": 1.0, "parcel_mass": 2.2, "pbr_texture": "bricks", "physicallybased_ref": "Brick" },
+    { "name": "furniture_wardrobe", "goods_cost": 1.6, "skill": "tool", "output_goods": 2.0, "parcel_mass": 12.0, "pbr_texture": "wood", "physicallybased_ref": "Cardboard" },
+    { "name": "hearth_stove", "goods_cost": 1.4, "output_goods": 1.6, "parcel_mass": 15.0, "pbr_texture": "rust", "physicallybased_ref": "Cast Iron" },
+    { "name": "fire_clay_brick", "goods_cost": 0.35, "output_goods": 1.4, "parcel_mass": 2.4, "pbr_texture": "bricks", "physicallybased_ref": "Brick" },
+    { "name": "mix_concrete", "goods_cost": 0.55, "output_goods": 1.6, "parcel_mass": 4.5, "pbr_texture": "concrete", "physicallybased_ref": "Concrete" },
+    { "name": "smelt_copper_ingot", "goods_cost": 1.2, "skill": "tool", "output_goods": 1.8, "parcel_mass": 2.0, "pbr_texture": "copper_metal", "physicallybased_ref": "Copper" },
+    { "name": "blow_glass_pane", "goods_cost": 0.75, "output_goods": 1.3, "parcel_mass": 1.1, "pbr_texture": "ice", "physicallybased_ref": "Glass (Soda-lime)" }
   ]
 }

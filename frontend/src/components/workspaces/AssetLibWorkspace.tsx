@@ -547,7 +547,7 @@ export const AssetLibWorkspace: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => applyTextureSetToSelected(tex)}
-                    className="rounded-xs bg-primary-container px-gutter-xs py-0.5 font-label text-label-sm text-on-primary-container hover:brightness-110"
+                    className="whitespace-nowrap shrink-0 rounded-xs bg-primary-container px-gutter-xs py-0.5 font-label text-label-sm text-on-primary-container hover:brightness-110"
                   >
                     Apply to Selected
                   </button>
@@ -582,7 +582,7 @@ export const AssetLibWorkspace: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => applyPbToSelected(m)}
-                    className="rounded-xs bg-primary-container px-gutter-xs py-0.5 font-label text-label-sm text-on-primary-container hover:brightness-110"
+                    className="whitespace-nowrap shrink-0 rounded-xs bg-primary-container px-gutter-xs py-0.5 font-label text-label-sm text-on-primary-container hover:brightness-110"
                   >
                     Apply to Selected
                   </button>

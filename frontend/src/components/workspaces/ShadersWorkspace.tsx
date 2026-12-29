@@ -260,7 +260,11 @@ export const ShadersWorkspace: React.FC = () => {
     });
     matRef.current = mat;
 
-    const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.92, 40, 32), mat);
+    const sGeo = new THREE.SphereGeometry(0.92, 40, 32);
+    if (sGeo.attributes.uv && !sGeo.attributes.uv1) {
+      sGeo.setAttribute('uv1', sGeo.attributes.uv);
+    }
+    const sphere = new THREE.Mesh(sGeo, mat);
     scene.add(sphere);
 
     const ro = new ResizeObserver((entries) => {

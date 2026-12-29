@@ -2,11 +2,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { sampleTerrainHeight } from '../../data/initialWorld';
 import { useNiuEngine } from '../../state/useNiuEngine';
 import { SubLabNav } from './SubLabNav';
 import { AssemblyPart } from '../../types/niu';
 import { buildAssemblyPartsIntoGroup, disposeObject3D } from '../../utils/meshFactory';
+import { loadPhysicallyBasedDb, PbNormalizedMaterial } from '../../utils/physicallyBasedDb';
+import { MATERIAL_MAKER_PRESETS } from '../../utils/materialMakerEngine';
 import { PanelResizeRail } from '../ui/PanelResizeRail';
 
 const TEMPLATES: Record<string, { name: string; parts: AssemblyPart[] }> = {
@@ -140,6 +143,44 @@ const TEMPLATES: Record<string, { name: string; parts: AssemblyPart[] }> = {
       { id: 'cf4', name: 'Log B', shape: 'cylinder', material: 'PineWood', position: [0, 0.34, 0], rotation: [0, -45, 78], scale: [0.16, 1.0, 0.16] },
     ],
   },
+  brick_forge: {
+    name: 'Brick Chimney Forge',
+    parts: [
+      { id: 'bf1', name: 'Stone Hearth Base', shape: 'box', material: 'Stone', pbrTextureId: 'cobble', position: [0, 0.35, 0], rotation: [0, 0, 0], scale: [2.4, 0.9, 1.9] },
+      { id: 'bf2', name: 'Brick Chimney Flue', shape: 'box', material: 'Brick', pbrTextureId: 'bricks', ptexPresetId: 'Bricks_Masonry', pbMaterialName: 'Brick', position: [0, 1.7, -0.35], rotation: [0, 0, 0], scale: [1.3, 2.5, 1.0] },
+      { id: 'bf3', name: 'Iron Anvil', shape: 'box', material: 'GalvanizedSteel', pbrTextureId: 'metal', pbMaterialName: 'Iron', position: [0.75, 0.6, 0.65], rotation: [0, 0, 0], scale: [0.75, 0.55, 0.45] },
+      { id: 'bf4', name: 'Copper Hood Trim', shape: 'cone', material: 'CopperBronze', pbrTextureId: 'copper_metal', pbMaterialName: 'Copper', position: [0, 2.85, -0.35], rotation: [0, 45, 0], scale: [1.45, 0.55, 1.2] },
+    ],
+  },
+  marble_altar: {
+    name: 'Marble Shrine Altar',
+    parts: [
+      { id: 'ma1', name: 'Marble Dais', shape: 'box', material: 'Marble', pbrTextureId: 'marble', pbMaterialName: 'Marble', position: [0, 0.16, 0], rotation: [0, 0, 0], scale: [3.0, 0.4, 2.2] },
+      { id: 'ma2', name: 'Left Column', shape: 'cylinder', material: 'Marble', pbrTextureId: 'marble', pbMaterialName: 'Marble', position: [-0.95, 1.15, -0.55], rotation: [0, 0, 0], scale: [0.45, 2.2, 0.45] },
+      { id: 'ma3', name: 'Right Column', shape: 'cylinder', material: 'Marble', pbrTextureId: 'marble', pbMaterialName: 'Marble', position: [0.95, 1.15, -0.55], rotation: [0, 0, 0], scale: [0.45, 2.2, 0.45] },
+      { id: 'ma4', name: 'Golden Sun Relic', shape: 'sphere', material: 'Gold', pbMaterialName: 'Gold', position: [0, 1.05, 0], rotation: [0, 0, 0], scale: [0.55, 0.55, 0.55] },
+      { id: 'ma5', name: 'Lintel Arch', shape: 'box', material: 'Concrete', pbrTextureId: 'concrete', pbMaterialName: 'Concrete', position: [0, 2.1, -0.55], rotation: [0, 0, 0], scale: [2.7, 0.35, 0.58] },
+    ],
+  },
+  glass_greenhouse: {
+    name: 'Glass Greenhouse',
+    parts: [
+      { id: 'gg1', name: 'Brick Foundation', shape: 'box', material: 'Brick', pbrTextureId: 'bricks', position: [0, 0.2, 0], rotation: [0, 0, 0], scale: [3.0, 0.5, 2.2] },
+      { id: 'gg2', name: 'Glass Enclosure', shape: 'box', material: 'Glass', pbMaterialName: 'Glass (Soda-lime)', position: [0, 1.05, 0], rotation: [0, 0, 0], scale: [2.8, 1.85, 2.0] },
+      { id: 'gg3', name: 'Copper Roof Ridge', shape: 'cone', material: 'CopperBronze', pbrTextureId: 'copper_metal', pbMaterialName: 'Copper', position: [0, 2.15, 0], rotation: [0, 45, 0], scale: [3.2, 0.9, 2.4] },
+      { id: 'gg4', name: 'Timber Soil Bed', shape: 'box', material: 'Dirt', pbrTextureId: 'dirt', position: [0, 0.55, 0], rotation: [0, 0, 0], scale: [2.2, 0.28, 1.4] },
+    ],
+  },
+  copper_clocktower: {
+    name: 'Iron & Copper Clocktower',
+    parts: [
+      { id: 'ct1', name: 'Stone Base', shape: 'box', material: 'Stone', pbrTextureId: 'stonewall', position: [0, 0.55, 0], rotation: [0, 0, 0], scale: [1.9, 1.4, 1.9] },
+      { id: 'ct2', name: 'Brick Shaft', shape: 'box', material: 'Brick', pbrTextureId: 'bricks', ptexPresetId: 'Bricks_Masonry', position: [0, 1.9, 0], rotation: [0, 0, 0], scale: [1.5, 2.3, 1.5] },
+      { id: 'ct3', name: 'Iron Bell Frame', shape: 'cylinder', material: 'GalvanizedSteel', pbrTextureId: 'metal', pbMaterialName: 'Iron', position: [0, 3.05, 0], rotation: [0, 0, 0], scale: [1.25, 0.75, 1.25] },
+      { id: 'ct4', name: 'Copper Spire', shape: 'cone', material: 'CopperBronze', pbrTextureId: 'copper_metal', pbMaterialName: 'Copper', position: [0, 3.85, 0], rotation: [0, 45, 0], scale: [1.5, 1.45, 1.5] },
+      { id: 'ct5', name: 'Gold Clock Face', shape: 'sphere', material: 'Gold', pbMaterialName: 'Gold', position: [0, 2.3, 0.62], rotation: [0, 0, 0], scale: [0.65, 0.65, 0.14] },
+    ],
+  },
 };
 
 export const VoxelWorkshopWorkspace: React.FC = () => {
@@ -152,7 +193,33 @@ export const VoxelWorkshopWorkspace: React.FC = () => {
   const [spawnZ, setSpawnZ] = useState(0.5);
   const [leftWidth, setLeftWidth] = useState(248);
   const [rightWidth, setRightWidth] = useState(296);
-  const [inspectorHeight, setInspectorHeight] = useState(240);
+  const [inspectorHeight, setInspectorHeight] = useState(290);
+  const [pbList, setPbList] = useState<PbNormalizedMaterial[]>([]);
+  const [texIds, setTexIds] = useState<Array<{ id: string; label: string }>>([]);
+
+  useEffect(() => {
+    loadPhysicallyBasedDb().then((db) => setPbList(db.materials)).catch(() => {});
+    fetch('./assets/textures/manifest.json')
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d?.textures)) {
+          setTexIds(d.textures.map((t: { id: string; label: string }) => ({ id: t.id, label: t.label })));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    (window as unknown as { __niuSetVoxelTemplate?: (k: string) => void }).__niuSetVoxelTemplate = (k) => {
+      const t = TEMPLATES[k];
+      if (!t) return;
+      setTemplateKey(k);
+      setEntityName(t.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'));
+      setParts(JSON.parse(JSON.stringify(t.parts)) as AssemblyPart[]);
+      setSelectedPartIdx(0);
+    };
+    return () => { delete (window as unknown as { __niuSetVoxelTemplate?: unknown }).__niuSetVoxelTemplate; };
+  }, []);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const groupRef = useRef<THREE.Group | null>(null);
@@ -170,7 +237,11 @@ export const VoxelWorkshopWorkspace: React.FC = () => {
     el.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#0A0E15');
+    scene.background = new THREE.Color('#0E1520');
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envRT.texture;
+    pmrem.dispose();
     const cam = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
     cam.position.set(3.4, 2.8, 3.8);
     const controls = new OrbitControls(cam, renderer.domElement);
@@ -208,6 +279,7 @@ export const VoxelWorkshopWorkspace: React.FC = () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
       disposeObject3D(grp);
+      envRT.dispose();
       controls.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === el) el.removeChild(renderer.domElement);
@@ -222,8 +294,11 @@ export const VoxelWorkshopWorkspace: React.FC = () => {
       grp.remove(c);
       disposeObject3D(c);
     }
-    buildAssemblyPartsIntoGroup(grp, parts, materialSpecs);
-  }, [parts, materialSpecs]);
+    const pbMap = new Map(
+      pbList.map((m) => [m.name, { hex: m.hex, roughness: m.roughness, metalness: m.metalness, ior: m.ior, transmission: m.transmission }])
+    );
+    buildAssemblyPartsIntoGroup(grp, parts, materialSpecs, pbMap);
+  }, [parts, materialSpecs, pbList]);
 
   const activePart = parts[selectedPartIdx] ?? parts[0];
 
@@ -643,6 +718,39 @@ export const VoxelWorkshopWorkspace: React.FC = () => {
                   ))}
                 </select>
               </div>
+              <select
+                aria-label="ambientCG PBR Texture"
+                value={activePart.pbrTextureId ?? ''}
+                onChange={(e) => updateActivePart({ pbrTextureId: e.target.value || undefined, ptexPresetId: undefined })}
+                className="w-full bg-surface-container-lowest border border-outline-variant rounded-xs px-1.5 py-1 text-on-surface"
+              >
+                <option value="">ambientCG Texture (Auto)</option>
+                {texIds.map((t) => (
+                  <option key={t.id} value={t.id}>{t.label} ({t.id})</option>
+                ))}
+              </select>
+              <select
+                aria-label="physicallybased.info Material"
+                value={activePart.pbMaterialName ?? ''}
+                onChange={(e) => updateActivePart({ pbMaterialName: e.target.value || undefined })}
+                className="w-full bg-surface-container-lowest border border-outline-variant rounded-xs px-1.5 py-1 text-on-surface"
+              >
+                <option value="">physicallybased.info (None)</option>
+                {pbList.map((m) => (
+                  <option key={m.name} value={m.name}>{m.name} (R {m.roughness.toFixed(2)} · M {m.metalness.toFixed(2)})</option>
+                ))}
+              </select>
+              <select
+                aria-label="Material Maker Preset"
+                value={activePart.ptexPresetId ?? ''}
+                onChange={(e) => updateActivePart({ ptexPresetId: e.target.value || undefined })}
+                className="w-full bg-surface-container-lowest border border-outline-variant rounded-xs px-1.5 py-1 text-on-surface"
+              >
+                <option value="">Material Maker .ptex (None)</option>
+                {MATERIAL_MAKER_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name} (.ptex)</option>
+                ))}
+              </select>
               <div className="grid grid-cols-3 gap-1">
                 {(['Pos X', 'Pos Y', 'Pos Z'] as const).map((lbl, idx) => (
                   <label key={lbl} className="flex flex-col gap-0.5 text-on-surface-variant">

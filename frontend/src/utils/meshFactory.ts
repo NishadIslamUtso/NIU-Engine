@@ -1,7 +1,8 @@
 ﻿import * as THREE from 'three';
 import { MaterialSpec } from '../data/initialWorld';
 import { AssemblyPart, EntityNode } from '../types/niu';
-import { getBundledGlbClone, getCachedMeshGroup } from './assetGeometryCache';
+import { ArchPbrName, ensureUv1ForAo, getArchPbr, getBundledGlbClone, getCachedMeshGroup } from './assetGeometryCache';
+import { MATERIAL_MAKER_PRESETS, synthesizeMaterialMakerMaps } from './materialMakerEngine';
 
 const HUMAN_MODELS = [
   'human_farmer.glb',
@@ -1189,24 +1190,122 @@ export function buildEntityMeshGroup(
   return group;
 }
 
+const SPEC_TO_AMBIENTCG: Record<string, ArchPbrName> = {
+  WoodPlanks: 'wood',
+  PineWood: 'wood',
+  Stone: 'stonewall',
+  Brick: 'bricks',
+  Clay: 'clay',
+  Mud: 'mud',
+  Dirt: 'dirt',
+  Topsoil: 'dirt',
+  Farmland: 'dirt',
+  Grass: 'grass',
+  CoastalMoss: 'moss',
+  Sand: 'sand',
+  Snow: 'snow',
+  Gravel: 'gravel',
+  Concrete: 'concrete',
+  Marble: 'marble',
+  Path: 'cobble',
+  CopperBronze: 'copper_metal',
+  GalvanizedSteel: 'metal',
+  Gold: 'metal',
+};
+
+const ptexTexCache = new Map<string, { map: THREE.Texture; normal: THREE.Texture; roughness: THREE.Texture; ao: THREE.Texture }>();
+function getPtexThreeTextures(presetId: string) {
+  const cached = ptexTexCache.get(presetId);
+  if (cached) return cached;
+  const preset = MATERIAL_MAKER_PRESETS.find((p) => p.id === presetId);
+  if (!preset) return null;
+  const maps = synthesizeMaterialMakerMaps(preset, 256);
+  const loader = new THREE.TextureLoader();
+  const mk = (url: string, isColor: boolean) => {
+    const t = loader.load(url);
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.anisotropy = 4;
+    return t;
+  };
+  const set = {
+    map: mk(maps.map, true),
+    normal: mk(maps.normal, false),
+    roughness: mk(maps.roughness, false),
+    ao: mk(maps.ao, false),
+  };
+  ptexTexCache.set(presetId, set);
+  return set;
+}
+
 export function buildAssemblyPartsIntoGroup(
   group: THREE.Group,
   parts: AssemblyPart[],
-  materialSpecs: MaterialSpec[]
+  materialSpecs: MaterialSpec[],
+  pbOverrideMap?: Map<string, { hex: string; roughness: number; metalness: number; ior: number; transmission: number }>
 ) {
   for (const part of parts) {
     const spec = materialSpecs.find((m) => m.id === part.material) ?? materialSpecs[0];
-    const mat = makeMat(spec.color, spec.roughness, spec.metalness);
+    const pb = part.pbMaterialName ? pbOverrideMap?.get(part.pbMaterialName) : undefined;
+    const isGlass = spec.id === 'Glass' || (pb && pb.transmission > 0.3);
+
+    let mat: THREE.Material;
+    if (isGlass) {
+      mat = new THREE.MeshPhysicalMaterial({
+        color: pb?.hex ?? spec.color,
+        roughness: pb?.roughness ?? 0.04,
+        metalness: 0.0,
+        ior: pb?.ior ?? 1.52,
+        transmission: pb?.transmission || 0.88,
+        thickness: 0.25,
+        transparent: true,
+        opacity: 0.92,
+      });
+    } else if (part.ptexPresetId) {
+      const pt = getPtexThreeTextures(part.ptexPresetId);
+      mat = new THREE.MeshPhysicalMaterial({
+        color: pb?.hex ?? '#ffffff',
+        map: pt?.map,
+        normalMap: pt?.normal,
+        roughnessMap: pt?.roughness,
+        aoMap: pt?.ao,
+        aoMapIntensity: 0.78,
+        roughness: pt ? 1.0 : pb?.roughness ?? spec.roughness,
+        metalness: pb?.metalness ?? spec.metalness,
+        ior: pb?.ior ?? 1.5,
+      });
+    } else {
+      const texName = (part.pbrTextureId as ArchPbrName | undefined) ?? SPEC_TO_AMBIENTCG[spec.id];
+      const pbr = texName ? getArchPbr(texName, 1.4) : null;
+      const tintColor = new THREE.Color(pb?.hex ?? spec.color);
+      if (pbr && !pb) tintColor.lerp(new THREE.Color('#ffffff'), 0.65);
+      mat = new THREE.MeshPhysicalMaterial({
+        color: tintColor,
+        map: pbr?.map,
+        normalMap: pbr?.normalMap,
+        normalScale: new THREE.Vector2(1.1, 1.1),
+        roughnessMap: pbr?.roughnessMap,
+        aoMap: pbr?.aoMap,
+        aoMapIntensity: 0.75,
+        metalnessMap: (pb?.metalness ?? spec.metalness) > 0.5 ? pbr?.metalnessMap : undefined,
+        roughness: pbr?.roughnessMap ? 1.0 : pb?.roughness ?? spec.roughness,
+        metalness: pb?.metalness ?? spec.metalness,
+        ior: pb?.ior ?? 1.5,
+      });
+    }
+
     let geom: THREE.BufferGeometry;
     if (part.shape === 'cylinder') {
-      geom = new THREE.CylinderGeometry(0.35, 0.35, 0.8, 14);
+      geom = new THREE.CylinderGeometry(0.35, 0.35, 0.8, 16);
     } else if (part.shape === 'sphere') {
-      geom = new THREE.SphereGeometry(0.4, 14, 12);
+      geom = new THREE.SphereGeometry(0.4, 16, 14);
     } else if (part.shape === 'cone') {
-      geom = new THREE.ConeGeometry(0.42, 0.85, 12);
+      geom = new THREE.ConeGeometry(0.42, 0.85, 14);
     } else {
       geom = new THREE.BoxGeometry(0.75, 0.75, 0.75);
     }
+    ensureUv1ForAo(geom);
     const mesh = new THREE.Mesh(geom, mat);
     mesh.position.set(part.position[0], part.position[1], part.position[2]);
     mesh.rotation.set(

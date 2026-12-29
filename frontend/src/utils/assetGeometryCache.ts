@@ -532,16 +532,57 @@ const bundledGlbFailed = new Set<string>();
 const bundledGlbListeners = new Set<() => void>();
 let bundledGlbVersion = 0;
 
-// Cached architectural 1K Poly Haven PBR texture sets (lazy loaded once)
+// Cached architectural & prop 1K ambientCG / Poly Haven PBR texture sets (lazy loaded once)
+export type ArchPbrName =
+  | 'wood'
+  | 'painted_wood'
+  | 'plaster'
+  | 'rooftiles'
+  | 'stonewall'
+  | 'bricks'
+  | 'cobble'
+  | 'concrete'
+  | 'marble'
+  | 'tiles'
+  | 'fabric'
+  | 'leather'
+  | 'thatch'
+  | 'bark'
+  | 'metal'
+  | 'rust'
+  | 'copper_metal'
+  | 'clay'
+  | 'mud'
+  | 'dirt'
+  | 'grass'
+  | 'moss'
+  | 'sand'
+  | 'snow'
+  | 'gravel';
+
 interface PbrTexSet {
   map: THREE.Texture;
   normalMap: THREE.Texture;
   roughnessMap?: THREE.Texture;
+  aoMap?: THREE.Texture;
+  metalnessMap?: THREE.Texture;
 }
 const archTexLoader = new THREE.TextureLoader();
 const archTexCache = new Map<string, PbrTexSet>();
 
-function getArchPbr(name: 'wood' | 'plaster' | 'rooftiles' | 'stonewall', repeat = 2.5): PbrTexSet {
+const SETS_WITH_AO = new Set<string>([
+  'grass', 'dirt', 'mud', 'rock', 'sand', 'snow', 'gravel', 'moss', 'cobble',
+  'bricks', 'concrete', 'rooftiles', 'bark', 'rust', 'foliage', 'asphalt',
+]);
+const SETS_WITH_METAL = new Set<string>(['metal', 'copper_metal']);
+
+export function ensureUv1ForAo(geo: THREE.BufferGeometry): void {
+  if (!geo.attributes.uv1 && geo.attributes.uv) {
+    geo.setAttribute('uv1', geo.attributes.uv);
+  }
+}
+
+export function getArchPbr(name: ArchPbrName, repeat = 2.2): PbrTexSet {
   const key = `${name}@${repeat}`;
   const existing = archTexCache.get(key);
   if (existing) return existing;
@@ -550,7 +591,7 @@ function getArchPbr(name: 'wood' | 'plaster' | 'rooftiles' | 'stonewall', repeat
     t.wrapS = THREE.RepeatWrapping;
     t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(repeat, repeat);
-    if (isColor) t.colorSpace = THREE.SRGBColorSpace;
+    t.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     t.anisotropy = 4;
     return t;
   };
@@ -558,13 +599,18 @@ function getArchPbr(name: 'wood' | 'plaster' | 'rooftiles' | 'stonewall', repeat
     map: setup(`./assets/textures/${name}_diff.jpg`, true),
     normalMap: setup(`./assets/textures/${name}_nor.jpg`, false),
     roughnessMap: setup(`./assets/textures/${name}_rough.jpg`, false),
+    aoMap: SETS_WITH_AO.has(name) ? setup(`./assets/textures/${name}_ao.jpg`, false) : undefined,
+    metalnessMap: SETS_WITH_METAL.has(name) ? setup(`./assets/textures/${name}_metal.jpg`, false) : undefined,
   };
   archTexCache.set(key, set);
   return set;
 }
 
 function ensureBoxUvs(geo: THREE.BufferGeometry) {
-  if (geo.attributes.uv) return;
+  if (geo.attributes.uv) {
+    ensureUv1ForAo(geo);
+    return;
+  }
   const pos = geo.attributes.position as THREE.BufferAttribute | undefined;
   const nor = geo.attributes.normal as THREE.BufferAttribute | undefined;
   if (!pos) return;
@@ -583,41 +629,74 @@ function ensureBoxUvs(geo: THREE.BufferGeometry) {
     }
   }
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  ensureUv1ForAo(geo);
 }
 
 function upgradeBuildingMaterial(mesh: THREE.Mesh, key: string): void {
-  const isArch = /(house_|hut\.|cottage\.|hall\.|school\.|clinic\.|inn\.|smithy\.|mill\.|lumbermill\.|barn\.|shrine\.|market|farm_plot\.|dock\.|watchtower\.|well\.|fence\.|cart\.|crate\.|bench\.)/i.test(key);
+  const isArch = /(house_|hut\.|cottage\.|hall\.|school\.|clinic\.|inn\.|smithy\.|mill\.|lumbermill\.|barn\.|shrine\.|market|farm_plot\.|dock\.|watchtower\.|well\.|fence\.|cart\.|crate\.|bench\.|tree_oak|tree_palm|bonfire\.|hay\.)/i.test(key);
   if (!isArch) return;
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   const upgraded = mats.map((rawMat) => {
     const sm = rawMat as THREE.MeshStandardMaterial;
-    if (!sm || sm.map || (sm as unknown as { isMeshBasicMaterial?: boolean }).isMeshBasicMaterial) return rawMat;
+    if (!sm || (sm as unknown as { isMeshBasicMaterial?: boolean }).isMeshBasicMaterial) return rawMat;
     const mn = (sm.name || '').toLowerCase();
-    let pbrName: 'wood' | 'plaster' | 'rooftiles' | 'stonewall' | null = null;
-    if (/window|glass|glow|water|fire|flame|leaf|leaves|grass|wheat|hay|cloth|fabric|red_cloth|blue_cloth/.test(mn)) {
+    let pbrName: ArchPbrName | null = null;
+    let pbRough = 0.86;
+    let pbMetal = 0.0;
+    if (/window|glass|glow|water|fire|flame|leaf|leaves/.test(mn)) {
       return rawMat;
-    } else if (/roof|tile|thatch/.test(mn)) {
-      pbrName = 'rooftiles';
-    } else if (/stone|rock|brick|wall_dark|cobble|iron|metal/.test(mn)) {
-      pbrName = 'stonewall';
+    } else if (/roof|tile|shingle/.test(mn)) {
+      pbrName = 'rooftiles'; pbRough = 0.82;
+    } else if (/thatch|straw|hay|wheat/.test(mn)) {
+      pbrName = 'thatch'; pbRough = 0.94;
+    } else if (/brick/.test(mn)) {
+      pbrName = 'bricks'; pbRough = 0.86;
+    } else if (/marble|column|shrine/.test(mn)) {
+      pbrName = 'marble'; pbRough = 0.22;
+    } else if (/stone|rock|wall_dark|cobble|foundation/.test(mn)) {
+      pbrName = 'stonewall'; pbRough = 0.88;
     } else if (/plaster|stucco|beige|white|cream/.test(mn)) {
-      pbrName = 'plaster';
-    } else if (/wood|timber|plank|door|beam|barrel|cart|fence|brown/.test(mn)) {
-      pbrName = 'wood';
+      pbrName = 'plaster'; pbRough = 0.90;
+    } else if (/cloth|fabric|awning|canopy|banner|sail/.test(mn)) {
+      pbrName = 'fabric'; pbRough = 0.92;
+    } else if (/copper|bronze/.test(mn)) {
+      pbrName = 'copper_metal'; pbRough = 0.28; pbMetal = 1.0;
+    } else if (/rust|forge|stove/.test(mn)) {
+      pbrName = 'rust'; pbRough = 0.82; pbMetal = 0.65;
+    } else if (/iron|steel|metal|anvil|chain|blade|lantern/.test(mn)) {
+      pbrName = 'metal'; pbRough = 0.30; pbMetal = 1.0;
+    } else if (/bark|trunk|log/.test(mn)) {
+      pbrName = 'bark'; pbRough = 0.94;
+    } else if (/leather|strap/.test(mn)) {
+      pbrName = 'leather'; pbRough = 0.62;
+    } else if (/wood|timber|plank|door|beam|barrel|cart|fence|crate|bench|brown/.test(mn)) {
+      pbrName = 'wood'; pbRough = 0.78;
+    } else if (/tree_oak|tree_palm/.test(key) && !/leaf|green|foliage/.test(mn)) {
+      pbrName = 'bark'; pbRough = 0.94;
     }
     if (!pbrName) return rawMat;
     ensureBoxUvs(mesh.geometry);
     const pbr = getArchPbr(pbrName, pbrName === 'rooftiles' ? 3.2 : 2.2);
     const cloned = sm.clone();
-    cloned.map = pbr.map;
-    cloned.normalMap = pbr.normalMap;
-    cloned.roughnessMap = pbr.roughnessMap ?? null;
-    // Blend original palette hue softly so houses keep distinct character
-    if (cloned.color) {
-      cloned.color.lerp(new THREE.Color('#ffffff'), 0.55);
+    // Preserve existing diffuse palette texture if the GLB already has one; attach real ambientCG normal/roughness/AO!
+    if (!cloned.map) {
+      cloned.map = pbr.map;
+      if (cloned.color) cloned.color.lerp(new THREE.Color('#ffffff'), 0.58);
     }
-    cloned.roughness = 0.88;
-    cloned.metalness = 0.04;
+    cloned.normalMap = pbr.normalMap;
+    cloned.normalScale = new THREE.Vector2(1.05, 1.05);
+    cloned.roughnessMap = pbr.roughnessMap ?? null;
+    cloned.roughness = pbr.roughnessMap ? 1.0 : pbRough;
+    if (pbr.aoMap && mesh.geometry.attributes.uv1) {
+      cloned.aoMap = pbr.aoMap;
+      cloned.aoMapIntensity = 0.75;
+    }
+    if (pbr.metalnessMap && pbMetal > 0.5) {
+      cloned.metalnessMap = pbr.metalnessMap;
+      cloned.metalness = 1.0;
+    } else {
+      cloned.metalness = pbMetal;
+    }
     cloned.needsUpdate = true;
     return cloned;
   });

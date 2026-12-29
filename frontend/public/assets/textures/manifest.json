@@ -1,9 +1,10 @@
 {
   "source": "ambientCG (CC0 1.0) + Poly Haven (CC0 1.0)",
   "license": "CC0-1.0",
-  "updatedAt": "2026-12-29T02:40:44.154Z",
-  "count": 23,
-  "totalBytes": 89174968,
+  "updatedAt": "2026-12-29T02:52:47.365Z",
+  "count": 30,
+  "duplicates": [],
+  "totalBytes": 129476503,
   "textures": [
     {
       "id": "grass",
@@ -16,28 +17,30 @@
         "diff": "grass_diff.jpg",
         "nor": "grass_nor.jpg",
         "rough": "grass_rough.jpg",
-        "ao": "grass_ao.jpg"
+        "ao": "grass_ao.jpg",
+        "disp": "grass_disp.jpg"
       },
-      "bytes": 5846014
+      "bytes": 6681470
     },
     {
       "id": "dirt",
-      "label": "Soil & Dirt",
+      "label": "Dry Earth & Soil",
       "category": "terrain",
       "source": "ambientCG",
-      "assetId": "Ground109",
+      "assetId": "Ground037",
       "license": "CC0-1.0",
       "maps": {
         "diff": "dirt_diff.jpg",
         "nor": "dirt_nor.jpg",
         "rough": "dirt_rough.jpg",
-        "ao": "dirt_ao.jpg"
+        "ao": "dirt_ao.jpg",
+        "disp": "dirt_disp.jpg"
       },
-      "bytes": 4922526
+      "bytes": 6469537
     },
     {
       "id": "mud",
-      "label": "Wet Mud",
+      "label": "Wet Dark Mud",
       "category": "terrain",
       "source": "ambientCG",
       "assetId": "Ground109",
@@ -46,9 +49,10 @@
         "diff": "mud_diff.jpg",
         "nor": "mud_nor.jpg",
         "rough": "mud_rough.jpg",
-        "ao": "mud_ao.jpg"
+        "ao": "mud_ao.jpg",
+        "disp": "mud_disp.jpg"
       },
-      "bytes": 4922526
+      "bytes": 5365201
     },
     {
       "id": "rock",
@@ -61,9 +65,10 @@
         "diff": "rock_diff.jpg",
         "nor": "rock_nor.jpg",
         "rough": "rock_rough.jpg",
-        "ao": "rock_ao.jpg"
+        "ao": "rock_ao.jpg",
+        "disp": "rock_disp.jpg"
       },
-      "bytes": 4655201
+      "bytes": 4932589
     },
     {
       "id": "sand",
@@ -76,9 +81,10 @@
         "diff": "sand_diff.jpg",
         "nor": "sand_nor.jpg",
         "rough": "sand_rough.jpg",
-        "ao": "sand_ao.jpg"
+        "ao": "sand_ao.jpg",
+        "disp": "sand_disp.jpg"
       },
-      "bytes": 4753988
+      "bytes": 5125547
     },
     {
       "id": "snow",
@@ -91,9 +97,10 @@
         "diff": "snow_diff.jpg",
         "nor": "snow_nor.jpg",
         "rough": "snow_rough.jpg",
-        "ao": "snow_ao.jpg"
+        "ao": "snow_ao.jpg",
+        "disp": "snow_disp.jpg"
       },
-      "bytes": 5470636
+      "bytes": 6049019
     },
     {
       "id": "gravel",
@@ -106,39 +113,73 @@
         "diff": "gravel_diff.jpg",
         "nor": "gravel_nor.jpg",
         "rough": "gravel_rough.jpg",
-        "ao": "gravel_ao.jpg"
+        "ao": "gravel_ao.jpg",
+        "disp": "gravel_disp.jpg"
       },
-      "bytes": 5586351
+      "bytes": 6288450
     },
     {
       "id": "moss",
-      "label": "Forest Moss",
+      "label": "Lush Forest Moss",
       "category": "nature",
       "source": "ambientCG",
-      "assetId": "Rock064",
+      "assetId": "Moss002",
       "license": "CC0-1.0",
       "maps": {
         "diff": "moss_diff.jpg",
         "nor": "moss_nor.jpg",
         "rough": "moss_rough.jpg",
-        "ao": "moss_ao.jpg"
+        "ao": "moss_ao.jpg",
+        "disp": "moss_disp.jpg"
       },
-      "bytes": 4655201
+      "bytes": 6491038
+    },
+    {
+      "id": "ice",
+      "label": "Glacial Ice",
+      "category": "nature",
+      "source": "ambientCG",
+      "assetId": "Ice003",
+      "license": "CC0-1.0",
+      "maps": {
+        "diff": "ice_diff.jpg",
+        "nor": "ice_nor.jpg",
+        "rough": "ice_rough.jpg",
+        "disp": "ice_disp.jpg"
+      },
+      "bytes": 2771954
+    },
+    {
+      "id": "foliage",
+      "label": "Ground Foliage & Leaves",
+      "category": "nature",
+      "source": "ambientCG",
+      "assetId": "Ground068",
+      "license": "CC0-1.0",
+      "maps": {
+        "diff": "foliage_diff.jpg",
+        "nor": "foliage_nor.jpg",
+        "rough": "foliage_rough.jpg",
+        "ao": "foliage_ao.jpg",
+        "disp": "foliage_disp.jpg"
+      },
+      "bytes": 6233569
     },
     {
       "id": "cobble",
-      "label": "Cobblestone Paving",
+      "label": "Medieval Cobblestone",
       "category": "architecture",
       "source": "ambientCG",
-      "assetId": "PavingStones151",
+      "assetId": "PavingStones138",
       "license": "CC0-1.0",
       "maps": {
         "diff": "cobble_diff.jpg",
         "nor": "cobble_nor.jpg",
         "rough": "cobble_rough.jpg",
-        "ao": "cobble_ao.jpg"
+        "ao": "cobble_ao.jpg",
+        "disp": "cobble_disp.jpg"
       },
-      "bytes": 4671020
+      "bytes": 2486889
     },
     {
       "id": "bricks",
@@ -151,9 +192,10 @@
         "diff": "bricks_diff.jpg",
         "nor": "bricks_nor.jpg",
         "rough": "bricks_rough.jpg",
-        "ao": "bricks_ao.jpg"
+        "ao": "bricks_ao.jpg",
+        "disp": "bricks_disp.jpg"
       },
-      "bytes": 4088751
+      "bytes": 4542874
     },
     {
       "id": "concrete",
@@ -166,9 +208,10 @@
         "diff": "concrete_diff.jpg",
         "nor": "concrete_nor.jpg",
         "rough": "concrete_rough.jpg",
-        "ao": "concrete_ao.jpg"
+        "ao": "concrete_ao.jpg",
+        "disp": "concrete_disp.jpg"
       },
-      "bytes": 5702994
+      "bytes": 6407024
     },
     {
       "id": "plaster",
@@ -180,9 +223,10 @@
       "maps": {
         "diff": "plaster_diff.jpg",
         "nor": "plaster_nor.jpg",
-        "rough": "plaster_rough.jpg"
+        "rough": "plaster_rough.jpg",
+        "disp": "plaster_disp.jpg"
       },
-      "bytes": 3287672
+      "bytes": 3889581
     },
     {
       "id": "wood",
@@ -194,9 +238,26 @@
       "maps": {
         "diff": "wood_diff.jpg",
         "nor": "wood_nor.jpg",
-        "rough": "wood_rough.jpg"
+        "rough": "wood_rough.jpg",
+        "disp": "wood_disp.jpg"
       },
-      "bytes": 1738801
+      "bytes": 2152995
+    },
+    {
+      "id": "painted_wood",
+      "label": "Painted Timber",
+      "category": "architecture",
+      "source": "ambientCG",
+      "assetId": "PaintedWood009C",
+      "license": "CC0-1.0",
+      "maps": {
+        "diff": "painted_wood_diff.jpg",
+        "nor": "painted_wood_nor.jpg",
+        "rough": "painted_wood_rough.jpg",
+        "ao": "painted_wood_ao.jpg",
+        "disp": "painted_wood_disp.jpg"
+      },
+      "bytes": 4474284
     },
     {
       "id": "rooftiles",
@@ -209,9 +270,57 @@
         "diff": "rooftiles_diff.jpg",
         "nor": "rooftiles_nor.jpg",
         "rough": "rooftiles_rough.jpg",
-        "ao": "rooftiles_ao.jpg"
+        "ao": "rooftiles_ao.jpg",
+        "disp": "rooftiles_disp.jpg"
       },
-      "bytes": 1996558
+      "bytes": 2217029
+    },
+    {
+      "id": "marble",
+      "label": "Polished Marble",
+      "category": "architecture",
+      "source": "ambientCG",
+      "assetId": "Marble012",
+      "license": "CC0-1.0",
+      "maps": {
+        "diff": "marble_diff.jpg",
+        "nor": "marble_nor.jpg",
+        "rough": "marble_rough.jpg",
+        "disp": "marble_disp.jpg"
+      },
+      "bytes": 2890037
+    },
+    {
+      "id": "asphalt",
+      "label": "Paved Asphalt",
+      "category": "architecture",
+      "source": "ambientCG",
+      "assetId": "Asphalt031",
+      "license": "CC0-1.0",
+      "maps": {
+        "diff": "asphalt_diff.jpg",
+        "nor": "asphalt_nor.jpg",
+        "rough": "asphalt_rough.jpg",
+        "ao": "asphalt_ao.jpg",
+        "disp": "asphalt_disp.jpg"
+      },
+      "bytes": 5160348
+    },
+    {
+      "id": "tiles",
+      "label": "Ceramic Floor Tiles",
+      "category": "architecture",
+      "source": "ambientCG",
+      "assetId": "Tiles133A",
+      "license": "CC0-1.0",
+      "maps": {
+        "diff": "tiles_diff.jpg",
+        "nor": "tiles_nor.jpg",
+        "rough": "tiles_rough.jpg",
+        "ao": "tiles_ao.jpg",
+        "disp": "tiles_disp.jpg"
+      },
+      "bytes": 2529506
     },
     {
       "id": "bark",
@@ -224,9 +333,10 @@
         "diff": "bark_diff.jpg",
         "nor": "bark_nor.jpg",
         "rough": "bark_rough.jpg",
-        "ao": "bark_ao.jpg"
+        "ao": "bark_ao.jpg",
+        "disp": "bark_disp.jpg"
       },
-      "bytes": 5110359
+      "bytes": 5675332
     },
     {
       "id": "fabric",
@@ -238,9 +348,10 @@
       "maps": {
         "diff": "fabric_diff.jpg",
         "nor": "fabric_nor.jpg",
-        "rough": "fabric_rough.jpg"
+        "rough": "fabric_rough.jpg",
+        "disp": "fabric_disp.jpg"
       },
-      "bytes": 3517071
+      "bytes": 4278446
     },
     {
       "id": "leather",
@@ -252,13 +363,30 @@
       "maps": {
         "diff": "leather_diff.jpg",
         "nor": "leather_nor.jpg",
-        "rough": "leather_rough.jpg"
+        "rough": "leather_rough.jpg",
+        "disp": "leather_disp.jpg"
       },
-      "bytes": 3132496
+      "bytes": 4017006
+    },
+    {
+      "id": "thatch",
+      "label": "Woven Thatch / Wicker",
+      "category": "fabric",
+      "source": "ambientCG",
+      "assetId": "ThatchedRoof001A",
+      "license": "CC0-1.0",
+      "maps": {
+        "diff": "thatch_diff.jpg",
+        "nor": "thatch_nor.jpg",
+        "rough": "thatch_rough.jpg",
+        "ao": "thatch_ao.jpg",
+        "disp": "thatch_disp.jpg"
+      },
+      "bytes": 5359345
     },
     {
       "id": "metal",
-      "label": "Brushed Metal",
+      "label": "Brushed Iron / Steel",
       "category": "metal",
       "source": "ambientCG",
       "assetId": "Metal064",
@@ -267,9 +395,10 @@
         "diff": "metal_diff.jpg",
         "nor": "metal_nor.jpg",
         "rough": "metal_rough.jpg",
-        "metal": "metal_metal.jpg"
+        "metal": "metal_metal.jpg",
+        "disp": "metal_disp.jpg"
       },
-      "bytes": 3690062
+      "bytes": 4523912
     },
     {
       "id": "rust",
@@ -282,23 +411,26 @@
         "diff": "rust_diff.jpg",
         "nor": "rust_nor.jpg",
         "rough": "rust_rough.jpg",
-        "ao": "rust_ao.jpg"
+        "ao": "rust_ao.jpg",
+        "disp": "rust_disp.jpg"
       },
-      "bytes": 4161690
+      "bytes": 4796017
     },
     {
-      "id": "marble",
-      "label": "Polished Marble",
-      "category": "architecture",
+      "id": "copper_metal",
+      "label": "Aged Copper / Bronze",
+      "category": "metal",
       "source": "ambientCG",
-      "assetId": "Marble012",
+      "assetId": "Metal048C",
       "license": "CC0-1.0",
       "maps": {
-        "diff": "marble_diff.jpg",
-        "nor": "marble_nor.jpg",
-        "rough": "marble_rough.jpg"
+        "diff": "copper_metal_diff.jpg",
+        "nor": "copper_metal_nor.jpg",
+        "rough": "copper_metal_rough.jpg",
+        "metal": "copper_metal_metal.jpg",
+        "disp": "copper_metal_disp.jpg"
       },
-      "bytes": 2099645
+      "bytes": 2502098
     },
     {
       "id": "clay",
