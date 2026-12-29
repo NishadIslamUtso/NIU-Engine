@@ -388,6 +388,18 @@ export interface ShaderGraphState {
   /** Per-entity PBR channel assignments (entityId -> channel -> asset
    *  file name). `map` mirrors entityTextures for compatibility. */
   entityTexturesPbr?: Record<string, { map?: string; normal?: string; roughness?: string; metalness?: string; ao?: string }>;
+  /** Per-entity physicallybased.info measured physical material override. */
+  entityPhysicalOverrides?: Record<
+    string,
+    {
+      name: string;
+      color: string;
+      roughness: number;
+      metalness: number;
+      ior?: number;
+      transmission?: number;
+    }
+  >;
 }
 
 export interface RigBone {

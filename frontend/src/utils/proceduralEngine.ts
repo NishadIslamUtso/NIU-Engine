@@ -463,9 +463,10 @@ export function generateMarchingCubesCave(
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setIndex(indices);
-  // Add craggy rocky displacement + vertex-color cavern AO (dark inside, mossy grey outside)
+  // Add craggy rocky displacement + box-projected UVs + vertex-color cavern AO
   const pAttr = geo.attributes.position as THREE.BufferAttribute;
   const vCols = new Float32Array(pAttr.count * 3);
+  const vUvs = new Float32Array(pAttr.count * 2);
   const cTmp = new THREE.Color();
   for (let i = 0; i < pAttr.count; i++) {
     let x = pAttr.getX(i);
@@ -476,30 +477,46 @@ export function generateMarchingCubesCave(
     y += Math.sin(z * 1.3 + x * 0.8) * 0.25;
     z += j * 0.35;
     pAttr.setXYZ(i, x, y, z);
+    vUvs[i * 2 + 0] = (x + z) * 0.14;
+    vUvs[i * 2 + 1] = y * 0.18;
     const hFrac = Math.max(0, Math.min(1, y / Math.max(1, heightM)));
     const innerDist = Math.hypot(x / (widthM * 0.5), (y - heightM * 0.25) / (heightM * 0.5));
-    const insideDark = z > -depthM * 0.35 && innerDist < 0.58 ? 0.32 : 1.0;
-    const mossMix = hFrac > 0.62 ? (hFrac - 0.62) * 1.8 : 0.0;
+    const insideDark = z > -depthM * 0.35 && innerDist < 0.58 ? 0.30 : 1.0;
+    const mossMix = hFrac > 0.62 ? (hFrac - 0.62) * 1.7 : 0.0;
     cTmp.setRGB(
-      (0.32 + (j * 0.08 + 0.06)) * insideDark,
-      (0.33 + (j * 0.08 + 0.06)) * insideDark,
-      (0.35 + (j * 0.07 + 0.05)) * insideDark
+      (0.68 + j * 0.08) * insideDark,
+      (0.69 + j * 0.08) * insideDark,
+      (0.71 + j * 0.07) * insideDark
     );
-    if (mossMix > 0) cTmp.lerp(new THREE.Color('#3E5634'), Math.min(0.65, mossMix));
+    if (mossMix > 0) cTmp.lerp(new THREE.Color('#5A7848'), Math.min(0.6, mossMix));
     vCols[i * 3 + 0] = cTmp.r;
     vCols[i * 3 + 1] = cTmp.g;
     vCols[i * 3 + 2] = cTmp.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(vCols, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(vUvs, 2));
   geo.computeVertexNormals();
 
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.95,
-    metalness: 0.04,
-    flatShading: true,
+    roughness: 0.94,
+    metalness: 0.03,
+    flatShading: false,
     side: THREE.DoubleSide,
   });
+  // Bind real ambientCG rock PBR maps when available
+  const txLoader = new THREE.TextureLoader();
+  const loadRock = (url: string, isColor: boolean) => {
+    const t = txLoader.load(url);
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.anisotropy = 4;
+    return t;
+  };
+  mat.map = loadRock('./assets/textures/rock_diff.jpg', true);
+  mat.normalMap = loadRock('./assets/textures/rock_nor.jpg', false);
+  mat.normalScale.set(1.4, 1.4);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'niu_mc_cave';
   mesh.receiveShadow = true;

@@ -2,7 +2,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNiuEngine, ElectronAssetEntry } from '../../state/useNiuEngine';
 import { getCachedMeshGroup } from '../../utils/assetGeometryCache';
+import { loadPhysicallyBasedDb, PbNormalizedMaterial } from '../../utils/physicallyBasedDb';
+import { MATERIAL_MAKER_PRESETS, synthesizeMaterialMakerMaps } from '../../utils/materialMakerEngine';
 import { PanelResizeRail } from '../ui/PanelResizeRail';
+
+interface TextureManifestEntry {
+  id: string;
+  label: string;
+  category: string;
+  source: string;
+  assetId: string;
+  license: string;
+  maps: { diff?: string; nor?: string; rough?: string; ao?: string; metal?: string };
+  bytes: number;
+}
 
 export const AssetLibWorkspace: React.FC = () => {
   const {
@@ -28,12 +41,27 @@ export const AssetLibWorkspace: React.FC = () => {
   const [selectedAssetId, setSelectedAssetId] = useState<string>(assets[0]?.assetId ?? '');
   const [cc0Assets, setCc0Assets] = useState<Array<{ file: string; label: string; category: string; targetHeightM: number; bytes: number }>>([]);
   const [cc0Cat, setCc0Cat] = useState<string>('all');
-  const [showCc0Tab, setShowCc0Tab] = useState(true);
+  const [libraryTab, setLibraryTab] = useState<'models' | 'textures' | 'pb' | 'ptex' | 'catalog'>('models');
+  const [pbrTextures, setPbrTextures] = useState<TextureManifestEntry[]>([]);
+  const [texCat, setTexCat] = useState<string>('all');
+  const [pbMaterials, setPbMaterials] = useState<PbNormalizedMaterial[]>([]);
+  const [pbCat, setPbCat] = useState<string>('all');
   useEffect(() => {
     fetch('./assets/3d/manifest.json')
       .then((r) => r.json())
       .then((d) => { if (Array.isArray(d?.assets)) setCc0Assets(d.assets); })
       .catch(() => {});
+    fetch('./assets/textures/manifest.json')
+      .then((r) => r.json())
+      .then((d) => { if (Array.isArray(d?.textures)) setPbrTextures(d.textures); })
+      .catch(() => {});
+    loadPhysicallyBasedDb().then((db) => setPbMaterials(db.materials)).catch(() => {});
+  }, []);
+  useEffect(() => {
+    (window as unknown as { __niuSetAssetTab?: (t: string) => void }).__niuSetAssetTab = (t) => {
+      setLibraryTab(t as 'models' | 'textures' | 'pb' | 'ptex' | 'catalog');
+    };
+    return () => { delete (window as unknown as { __niuSetAssetTab?: unknown }).__niuSetAssetTab; };
   }, []);
   const filteredCc0 = useMemo(() => {
     return cc0Assets.filter((a) => {
@@ -42,6 +70,65 @@ export const AssetLibWorkspace: React.FC = () => {
       return true;
     });
   }, [cc0Assets, cc0Cat, search]);
+  const filteredTextures = useMemo(() => {
+    return pbrTextures.filter((t) => {
+      if (texCat !== 'all' && t.category !== texCat) return false;
+      if (search.trim() && !t.label.toLowerCase().includes(search.toLowerCase()) && !t.id.toLowerCase().includes(search.toLowerCase()) && !t.assetId.toLowerCase().includes(search.toLowerCase())) return false;
+      return true;
+    });
+  }, [pbrTextures, texCat, search]);
+  const pbCategories = useMemo(() => {
+    return ['all', ...Array.from(new Set(pbMaterials.map((m) => m.category))).sort()];
+  }, [pbMaterials]);
+  const filteredPb = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return pbMaterials.filter((m) => {
+      if (pbCat !== 'all' && m.category !== pbCat) return false;
+      if (q && !m.name.toLowerCase().includes(q) && !m.category.toLowerCase().includes(q) && !m.tags.some((t) => t.toLowerCase().includes(q))) return false;
+      return true;
+    });
+  }, [pbMaterials, pbCat, search]);
+  const applyTextureSetToSelected = (tex: TextureManifestEntry) => {
+    if (!selectedEntity) {
+      notify('Select an entity in the 3D Scene first', 'warn');
+      return;
+    }
+    setShaderGraph((s) => ({
+      ...s,
+      entityTexturesPbr: {
+        ...(s.entityTexturesPbr ?? {}),
+        [selectedEntity.id]: {
+          map: tex.maps.diff ? `./assets/textures/${tex.maps.diff}` : undefined,
+          normal: tex.maps.nor ? `./assets/textures/${tex.maps.nor}` : undefined,
+          roughness: tex.maps.rough ? `./assets/textures/${tex.maps.rough}` : undefined,
+          ao: tex.maps.ao ? `./assets/textures/${tex.maps.ao}` : undefined,
+          metalness: tex.maps.metal ? `./assets/textures/${tex.maps.metal}` : undefined,
+        },
+      },
+    }));
+    notify(`Applied ambientCG PBR "${tex.label}" to ${selectedEntity.name}`, 'success');
+  };
+  const applyPbToSelected = (m: PbNormalizedMaterial) => {
+    if (!selectedEntity) {
+      notify('Select an entity in the 3D Scene first', 'warn');
+      return;
+    }
+    setShaderGraph((s) => ({
+      ...s,
+      entityPhysicalOverrides: {
+        ...(s.entityPhysicalOverrides ?? {}),
+        [selectedEntity.id]: {
+          name: m.name,
+          color: m.hex,
+          roughness: m.roughness,
+          metalness: m.metalness,
+          ior: m.ior,
+          transmission: m.transmission,
+        },
+      },
+    }));
+    notify(`Applied physicallybased.info "${m.name}" to ${selectedEntity.name}`, 'success');
+  };
   const [replacePath, setReplacePath] = useState('res://models/basalt_scanned_lod0.glb');
   const [leftWidth, setLeftWidth] = useState(248);
   const [rightWidth, setRightWidth] = useState(320);
@@ -270,30 +357,34 @@ export const AssetLibWorkspace: React.FC = () => {
       {/* Center: Search + Import Toolbar & 2-Col Asset Cards */}
       <main className="flex flex-col min-w-0 min-h-0 bg-surface-container-lowest flex-1">
         <div className="bg-surface-container border-b border-outline-variant px-gutter-md py-gutter-xs flex flex-wrap items-center justify-between gap-gutter-sm shrink-0">
-          <div className="flex items-center gap-gutter-xs flex-1 min-w-[200px]">
-            <button
-              type="button"
-              onClick={() => setShowCc0Tab(true)}
-              className={`rounded-xs border px-gutter-xs py-1 font-label text-label-sm ${showCc0Tab ? 'border-primary bg-secondary-container text-on-secondary-container' : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant'}`}
-            >
-              CC0 3D Pack ({cc0Assets.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCc0Tab(false)}
-              className={`rounded-xs border px-gutter-xs py-1 font-label text-label-sm ${!showCc0Tab ? 'border-primary bg-secondary-container text-on-secondary-container' : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant'}`}
-            >
-              Scene Catalog ({assets.length})
-            </button>
+          <div className="flex flex-wrap items-center gap-gutter-xs flex-1 min-w-[200px]">
+            {(
+              [
+                ['models', `3D Models (${cc0Assets.length})`],
+                ['textures', `PBR Textures (${pbrTextures.length})`],
+                ['pb', `PhysicallyBased (${pbMaterials.length})`],
+                ['ptex', `Material Maker (${MATERIAL_MAKER_PRESETS.length})`],
+                ['catalog', `Scene Catalog (${assets.length})`],
+              ] as const
+            ).map(([tabKey, lbl]) => (
+              <button
+                key={tabKey}
+                type="button"
+                onClick={() => setLibraryTab(tabKey)}
+                className={`whitespace-nowrap rounded-xs border px-gutter-xs py-1 font-label text-label-sm ${libraryTab === tabKey ? 'border-primary bg-secondary-container text-on-secondary-container' : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-primary'}`}
+              >
+                {lbl}
+              </button>
+            ))}
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search models, buildings, humans, animals, flora..."
-              className="flex-1 max-w-md bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+              placeholder="Search models, textures, physicallybased materials..."
+              className="flex-1 min-w-[160px] max-w-md bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-sm py-gutter-xs font-body text-body-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
             />
           </div>
-          {showCc0Tab && (
+          {libraryTab === 'models' && (
             <div className="flex items-center gap-1 flex-wrap">
               {['all', 'building', 'human', 'animal', 'fish', 'flora', 'prop'].map((cat) => (
                 <button
@@ -306,6 +397,31 @@ export const AssetLibWorkspace: React.FC = () => {
                 </button>
               ))}
             </div>
+          )}
+          {libraryTab === 'textures' && (
+            <div className="flex items-center gap-1 flex-wrap">
+              {['all', 'terrain', 'architecture', 'nature', 'metal', 'fabric'].map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setTexCat(cat)}
+                  className={`rounded-xs border px-1.5 py-0.5 font-mono text-mono-xs capitalize ${texCat === cat ? 'border-primary bg-primary-container text-on-primary-container' : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-primary'}`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          )}
+          {libraryTab === 'pb' && (
+            <select
+              value={pbCat}
+              onChange={(e) => setPbCat(e.target.value)}
+              className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-0.5 font-mono text-mono-xs text-on-surface"
+            >
+              {pbCategories.map((c) => (
+                <option key={c} value={c}>{c === 'all' ? 'All Categories' : c}</option>
+              ))}
+            </select>
           )}
           <div>
             <input
@@ -330,8 +446,35 @@ export const AssetLibWorkspace: React.FC = () => {
           </div>
         </div>
 
+        {libraryTab === 'models' && (
+          <div className="px-gutter-md py-gutter-xs border-b border-outline-variant bg-surface-container-low flex flex-wrap items-center gap-1.5 shrink-0 font-mono text-mono-xs">
+            <span className="text-on-surface-variant mr-1">Basic Primitives:</span>
+            {([
+              ['Cube', 'prop', 'kind:crate'],
+              ['Sphere', 'prop', 'kind:sphere'],
+              ['Cylinder', 'prop', 'kind:barrel'],
+              ['Boulder', 'rock', 'kind:rock'],
+              ['Boat', 'structure', 'kind:boat'],
+              ['Cave', 'structure', 'kind:cave'],
+            ] as const).map(([lbl, kind, assetId]) => (
+              <button
+                key={lbl}
+                type="button"
+                onClick={() => {
+                  spawnEntity(kind, lbl, undefined, { assetId });
+                  notify(`Spawned ${lbl} in 3D Scene`, 'success');
+                  setActiveWorkspace('3d');
+                }}
+                className="rounded-xs border border-outline-variant bg-surface-container px-2 py-0.5 text-on-surface hover:border-primary"
+              >
+                + {lbl}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="flex-1 overflow-y-auto p-gutter-md grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-gutter-sm content-start">
-          {showCc0Tab ? (
+          {libraryTab === 'models' ? (
             filteredCc0.map((a) => (
               <article
                 key={a.file}
@@ -370,6 +513,151 @@ export const AssetLibWorkspace: React.FC = () => {
                   >
                     Spawn in 3D
                   </button>
+                </div>
+              </article>
+            ))
+          ) : libraryTab === 'textures' ? (
+            filteredTextures.map((tex) => (
+              <article
+                key={tex.id}
+                className="bg-surface-container border border-outline-variant hover:border-primary/70 rounded-xs p-gutter-sm flex flex-col gap-gutter-xs"
+              >
+                <div className="flex items-center gap-gutter-sm">
+                  {tex.maps.diff && (
+                    <img
+                      src={`./assets/textures/${tex.maps.diff}`}
+                      alt={tex.label}
+                      className="h-14 w-14 rounded-xs object-cover border border-outline-variant shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+                    <span className="font-title text-title-sm text-on-surface truncate">{tex.label}</span>
+                    <span className="font-mono text-mono-xs text-on-surface-variant truncate">{tex.source} · {tex.assetId}</span>
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {Object.keys(tex.maps).map((ch) => (
+                        <span key={ch} className="rounded-xs bg-surface-container-high px-1 py-0.2 font-mono text-[10px] uppercase text-primary">
+                          {ch}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between pt-gutter-2xs border-t border-outline-variant/60 font-mono text-mono-xs text-on-surface-variant">
+                  <span className="capitalize">{tex.category} · {Math.round(tex.bytes / 1024)} KB · CC0</span>
+                  <button
+                    type="button"
+                    onClick={() => applyTextureSetToSelected(tex)}
+                    className="rounded-xs bg-primary-container px-gutter-xs py-0.5 font-label text-label-sm text-on-primary-container hover:brightness-110"
+                  >
+                    Apply to Selected
+                  </button>
+                </div>
+              </article>
+            ))
+          ) : libraryTab === 'pb' ? (
+            filteredPb.map((m) => (
+              <article
+                key={m.name}
+                className="bg-surface-container border border-outline-variant hover:border-primary/70 rounded-xs p-gutter-sm flex flex-col gap-gutter-xs"
+              >
+                <div className="flex items-center gap-gutter-sm">
+                  <div
+                    className="h-10 w-10 rounded-xs border border-outline-variant shrink-0"
+                    style={{
+                      background: `radial-gradient(circle at 32% 30%, #ffffff55 0%, ${m.hex} 46%, #00000066 100%)`,
+                    }}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-title text-title-sm text-on-surface truncate">{m.name}</div>
+                    <div className="font-mono text-mono-xs text-on-surface-variant">{m.category} · {m.hex}</div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 font-mono text-mono-xs text-on-surface-variant">
+                  <span>Metal: <strong className="text-on-surface">{m.metalness.toFixed(2)}</strong></span>
+                  <span>Rough: <strong className="text-on-surface">{m.roughness.toFixed(2)}</strong></span>
+                  <span>IOR: <strong className="text-on-surface">{m.ior.toFixed(2)}</strong></span>
+                  <span>{m.densityKgM3 ? `${m.densityKgM3} kg/m³` : 'CC0 Ref'}</span>
+                </div>
+                <div className="flex items-center justify-end pt-gutter-2xs border-t border-outline-variant/60">
+                  <button
+                    type="button"
+                    onClick={() => applyPbToSelected(m)}
+                    className="rounded-xs bg-primary-container px-gutter-xs py-0.5 font-label text-label-sm text-on-primary-container hover:brightness-110"
+                  >
+                    Apply to Selected
+                  </button>
+                </div>
+              </article>
+            ))
+          ) : libraryTab === 'ptex' ? (
+            MATERIAL_MAKER_PRESETS.map((p) => (
+              <article
+                key={p.id}
+                className="bg-surface-container border border-outline-variant hover:border-primary/70 rounded-xs p-gutter-sm flex flex-col gap-gutter-xs"
+              >
+                <div className="flex items-center gap-gutter-sm">
+                  <div
+                    className="h-12 w-12 rounded-xs border border-outline-variant shrink-0"
+                    style={{
+                      background: `linear-gradient(135deg, ${p.baseColorA} 0%, ${p.baseColorB} 100%)`,
+                    }}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-title text-title-sm text-on-surface truncate">{p.name}</div>
+                    <div className="font-mono text-mono-xs text-on-surface-variant">
+                      .ptex · {p.generator} · {p.nodes.length} nodes
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between pt-gutter-2xs border-t border-outline-variant/60 font-mono text-mono-xs text-on-surface-variant">
+                  <span>R {p.roughness.toFixed(2)} · M {p.metalness.toFixed(2)}</span>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!selectedEntity) {
+                          notify('Select an entity in the 3D Scene first', 'warn');
+                          return;
+                        }
+                        const maps = synthesizeMaterialMakerMaps(p, 256);
+                        setShaderGraph((s) => ({
+                          ...s,
+                          entityTexturesPbr: {
+                            ...(s.entityTexturesPbr ?? {}),
+                            [selectedEntity.id]: {
+                              map: maps.map,
+                              normal: maps.normal,
+                              roughness: maps.roughness,
+                              ao: maps.ao,
+                            },
+                          },
+                          entityPhysicalOverrides: {
+                            ...(s.entityPhysicalOverrides ?? {}),
+                            [selectedEntity.id]: {
+                              name: p.name,
+                              color: '#ffffff',
+                              roughness: p.roughness,
+                              metalness: p.metalness,
+                            },
+                          },
+                        }));
+                        notify(`Applied procedural "${p.name}" to ${selectedEntity.name}`, 'success');
+                      }}
+                      className="rounded-xs border border-outline-variant bg-surface-container-high px-1.5 py-0.5 font-label text-label-sm text-on-surface hover:border-primary"
+                    >
+                      Apply
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        localStorage.setItem('niu-active-ptex-preset', p.id);
+                        setActiveWorkspace('shaders');
+                      }}
+                      className="rounded-xs bg-primary-container px-1.5 py-0.5 font-label text-label-sm text-on-primary-container hover:brightness-110"
+                    >
+                      Edit
+                    </button>
+                  </div>
                 </div>
               </article>
             ))

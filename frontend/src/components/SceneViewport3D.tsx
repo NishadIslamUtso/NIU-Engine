@@ -599,25 +599,33 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       alive = false;
     };
   }, [shaderGraph.entityTextures, shaderGraph.entityTexturesPbr, texUrls]);
-  const loadTextureByAsset = (asset?: string): THREE.Texture | null => {
+  const loadTextureByAsset = (asset?: string, isColor = true): THREE.Texture | null => {
     if (!asset) return null;
-    const url = texUrls[asset];
+    // Resolve bundled ./assets/..., synthesized data:image/..., or Electron disk assets
+    const isDirect =
+      asset.startsWith('data:') ||
+      asset.startsWith('./') ||
+      asset.startsWith('http://') ||
+      asset.startsWith('https://');
+    const url = isDirect ? asset : texUrls[asset];
     if (!url) return null;
-    let t = textureOnlyCacheRef.current.get(asset);
+    const cacheKey = `${isColor ? 'srgb' : 'lin'}:${url}`;
+    let t = textureOnlyCacheRef.current.get(cacheKey);
     if (!t) {
       t = new THREE.TextureLoader().load(url, (tt) => { tt.needsUpdate = true; });
-      t.colorSpace = THREE.SRGBColorSpace;
+      t.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       t.wrapS = THREE.RepeatWrapping;
       t.wrapT = THREE.RepeatWrapping;
-      textureOnlyCacheRef.current.set(asset, t);
+      t.anisotropy = 4;
+      textureOnlyCacheRef.current.set(cacheKey, t);
     }
     return t;
   };
-  // Full PBR channel set per entity (map/normal/roughness/metalness/ao),
-  // falling back to the legacy single-map assignment.
-  const materialForEntityTextures = (entId: string): THREE.MeshStandardMaterial | null => {
+  // Full PBR channel set + physicallybased.info override per entity
+  const materialForEntityTextures = (entId: string): THREE.MeshPhysicalMaterial | null => {
     const rec = shaderGraph.entityTexturesPbr?.[entId];
     const legacy = shaderGraph.entityTextures?.[entId];
+    const phys = shaderGraph.entityPhysicalOverrides?.[entId];
     const chans: Record<string, string | undefined> = {
       map: rec?.map ?? legacy,
       normal: rec?.normal,
@@ -625,25 +633,31 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       metalness: rec?.metalness,
       ao: rec?.ao,
     };
-    if (!Object.values(chans).some(Boolean)) return null;
-    const sig = Object.entries(chans).map(([k, v]) => `${k}:${v ?? ''}`).join('|');
+    const hasTex = Object.values(chans).some(Boolean);
+    if (!hasTex && !phys) return null;
+    const sig =
+      Object.entries(chans).map(([k, v]) => `${k}:${v ? v.slice(0, 64) + v.length : ''}`).join('|') +
+      (phys ? `|pb:${phys.name}:${phys.color}:${phys.roughness}:${phys.metalness}:${phys.ior ?? 1.5}:${phys.transmission ?? 0}` : '');
     const cacheKey = `pbr:${entId}:${sig}`;
-    const cached = textureMatCacheRef.current.get(cacheKey);
+    const cached = textureMatCacheRef.current.get(cacheKey) as THREE.MeshPhysicalMaterial | undefined;
     if (cached) return cached;
-    const mapTex = loadTextureByAsset(chans.map);
-    const normalTex = loadTextureByAsset(chans.normal);
-    const roughTex = loadTextureByAsset(chans.roughness);
-    const metalTex = loadTextureByAsset(chans.metalness);
-    const aoTex = loadTextureByAsset(chans.ao);
-    if (!mapTex && !normalTex && !roughTex && !metalTex && !aoTex) return null;
-    const mat = new THREE.MeshStandardMaterial({
+    const mapTex = loadTextureByAsset(chans.map, true);
+    const normalTex = loadTextureByAsset(chans.normal, false);
+    const roughTex = loadTextureByAsset(chans.roughness, false);
+    const metalTex = loadTextureByAsset(chans.metalness, false);
+    const aoTex = loadTextureByAsset(chans.ao, false);
+    if (!mapTex && !normalTex && !roughTex && !metalTex && !aoTex && !phys) return null;
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: phys?.color ? new THREE.Color(phys.color) : new THREE.Color('#ffffff'),
       map: mapTex ?? undefined,
       normalMap: normalTex ?? undefined,
       roughnessMap: roughTex ?? undefined,
       metalnessMap: metalTex ?? undefined,
       aoMap: aoTex ?? undefined,
-      roughness: roughTex ? 1 : 0.85,
-      metalness: metalTex ? 1 : 0.05,
+      roughness: phys ? phys.roughness : roughTex ? 1.0 : 0.85,
+      metalness: phys ? phys.metalness : metalTex ? 1.0 : 0.05,
+      ior: phys?.ior ?? 1.5,
+      transmission: phys?.transmission ?? 0,
     });
     textureMatCacheRef.current.set(cacheKey, mat);
     return mat;
@@ -920,6 +934,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       rock: { map: loadRepTex('./assets/textures/rock_diff.jpg', true), nor: loadRepTex('./assets/textures/rock_nor.jpg', false) },
       sand: { map: loadRepTex('./assets/textures/sand_diff.jpg', true), nor: loadRepTex('./assets/textures/sand_nor.jpg', false) },
       cobble: { map: loadRepTex('./assets/textures/cobble_diff.jpg', true), nor: loadRepTex('./assets/textures/cobble_nor.jpg', false) },
+      snow: { map: loadRepTex('./assets/textures/snow_diff.jpg', true), nor: loadRepTex('./assets/textures/snow_nor.jpg', false), rough: loadRepTex('./assets/textures/snow_rough.jpg', false) },
     };
     terrainPbrRef.current = pbrSets;
 
@@ -973,6 +988,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       shader.uniforms.uTexRock = { value: pbrSets.rock.map };
       shader.uniforms.uTexSand = { value: pbrSets.sand.map };
       shader.uniforms.uTexCobble = { value: pbrSets.cobble.map };
+      shader.uniforms.uTexSnow = { value: pbrSets.snow.map };
       shader.uniforms.uSplatOn = { value: 1 };
       shader.uniforms.uSunDir = waterUniforms.uSunDir;
       shader.uniforms.uPomStrength = vfxUniforms.uPomStrength;
@@ -992,7 +1008,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         );
       shader.fragmentShader =
         'uniform sampler2D uTexGrass;\nuniform sampler2D uTexDirt;\nuniform sampler2D uTexMud;\n' +
-        'uniform sampler2D uTexRock;\nuniform sampler2D uTexSand;\nuniform sampler2D uTexCobble;\n' +
+        'uniform sampler2D uTexRock;\nuniform sampler2D uTexSand;\nuniform sampler2D uTexCobble;\nuniform sampler2D uTexSnow;\n' +
         'uniform sampler2D uBakedLightMap;\nuniform sampler2D uTrackMap;\n' +
         'uniform vec3 uSunDir;\nuniform vec2 uWorldOrigin;\nuniform vec2 uWorldSize;\n' +
         'uniform vec2 uTrackCenter;\nuniform float uTrackSpan;\n' +
@@ -1047,8 +1063,9 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               '      float drift = 0.5 + 0.5 * sin(vNiuWP.x * 0.055 + cos(vNiuWP.z * 0.048) * 1.6);',
               '      float snowMask = clamp((smoothstep(0.42, 0.85, upN) * 0.90 + drift * 0.14) * uSnowAmount * (1.0 - niuTrackD * 0.72), 0.0, 1.0);',
               '      float ndl = max(dot(normalize(vNiuWN), normalize(uSunDir)), 0.0);',
-              '      vec3 snowShadow = vec3(0.26, 0.42, 0.66);',
-              '      vec3 snowLit = vec3(0.76, 0.82, 0.90);',
+              '      vec3 snowTex = texture2D(uTexSnow, vNiuWP.xz * 0.16).rgb;',
+              '      vec3 snowShadow = vec3(0.28, 0.44, 0.68) * (0.78 + snowTex * 0.36);',
+              '      vec3 snowLit = vec3(0.84, 0.87, 0.92) * (0.74 + snowTex * 0.34);',
               '      vec3 snowCol = mix(snowShadow, snowLit, smoothstep(0.12, 0.72, ndl));',
               '      float sssRim = pow(clamp(dot(vViewDirT, -normalize(uSunDir)), 0.0, 1.0), 3.0) * smoothstep(0.2, 0.7, drift);',
               '      snowCol += vec3(0.95, 0.64, 0.40) * sssRim * 0.24;',
@@ -1088,7 +1105,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             ].join('\n')
           );
     };
-    terrainMat.customProgramCacheKey = () => 'niu-terrain-splat-v18';
+    terrainMat.customProgramCacheKey = () => 'niu-terrain-splat-v19';
     const terrainMesh = new THREE.Mesh(new THREE.BufferGeometry(), terrainMat);
     terrainMesh.receiveShadow = true;
     terrainMesh.castShadow = false;
@@ -1147,7 +1164,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             '  float w3 = sin((wp.x + wp.y) * 1.15 + uWaterTime * 2.2) * 0.45;',
             '  vec3 wN = normalize(vec3((w1 + w3) * 0.11, 1.0, (w2 - w3) * 0.11));',
             '  vec3 wV = normalize(cameraPosition - vNiuWP);',
-            '  float fres = pow(clamp(1.0 - max(dot(wN, wV), 0.0), 0.0, 1.0), 3.2);',
+            '  // physicallybased.info Water IOR 1.333 => F0 = 0.02 Schlick Fresnel',
+            '  float fres = 0.02 + 0.98 * pow(clamp(1.0 - max(dot(wN, wV), 0.0), 0.0, 1.0), 5.0);',
             '  vec3 deepCol = vec3(0.055, 0.29, 0.36);',
             '  vec3 shallowCol = vec3(0.17, 0.55, 0.58);',
             '  vec3 skyCol = vec3(0.56, 0.74, 0.87);',
@@ -3119,7 +3137,11 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       const hydB = Math.round((ent.hydration ?? 0.3) * 5) / 5;
       const mossB = Math.round(((ent.colonization?.percent ?? 0) as number) / 10) * 10;
       const saltB = Math.round((ent.saltMolKg ?? 0) * 2) / 2;
-      const visualKey = `${ent.partKind}|${ent.sourcePath}|${ent.material}|${isWire}|${useProxy}|${glbVersion}|${condB}|${hydB}|${mossB}|${saltB}`;
+      const txPbr = shaderGraph.entityTexturesPbr?.[ent.id];
+      const pbOvr = shaderGraph.entityPhysicalOverrides?.[ent.id];
+      const txSig = txPbr ? `${txPbr.map?.length ?? 0}:${txPbr.normal?.length ?? 0}` : '';
+      const pbSig = pbOvr ? `${pbOvr.name}:${pbOvr.color}:${pbOvr.roughness}:${pbOvr.metalness}` : '';
+      const visualKey = `${ent.partKind}|${ent.sourcePath}|${ent.material}|${isWire}|${useProxy}|${glbVersion}|${condB}|${hydB}|${mossB}|${saltB}|${txSig}|${pbSig}`;
       const existing = ctx.entityMap.get(ent.id);
 
       // Compute grounded Y without overriding manual Y-axis elevation!
@@ -3302,6 +3324,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     materialSpecs,
     assets,
     shaderGraph.entityMaterials,
+    shaderGraph.entityTexturesPbr,
+    shaderGraph.entityPhysicalOverrides,
     assetVersion,
     glbVersion,
   ]);

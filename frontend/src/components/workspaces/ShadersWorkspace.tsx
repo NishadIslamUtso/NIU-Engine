@@ -4,6 +4,15 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { useNiuEngine } from '../../state/useNiuEngine';
+import { loadPhysicallyBasedDb, PbNormalizedMaterial } from '../../utils/physicallyBasedDb';
+import {
+  exportPtexJson,
+  importPtexJson,
+  MATERIAL_MAKER_PRESETS,
+  PtexGraph,
+  synthesizeMaterialMakerMaps,
+  SynthesizedPbrMaps,
+} from '../../utils/materialMakerEngine';
 import { PanelResizeRail } from '../ui/PanelResizeRail';
 
 interface GraphNode {
@@ -94,6 +103,60 @@ export const ShadersWorkspace: React.FC = () => {
   const [bottomHeight, setBottomHeight] = useState(176);
   const [previewWidth, setPreviewWidth] = useState(224);
   const dragOffset = useRef({ dx: 0, dy: 0 });
+  const ptexFileRef = useRef<HTMLInputElement | null>(null);
+  const [pbList, setPbList] = useState<PbNormalizedMaterial[]>([]);
+  const [selectedPbName, setSelectedPbName] = useState('');
+  const [ptexGraph, setPtexGraph] = useState<PtexGraph>(() => {
+    try {
+      const saved = localStorage.getItem('niu-active-ptex-preset');
+      const found = MATERIAL_MAKER_PRESETS.find((p) => p.id === saved);
+      if (found) return found;
+    } catch {}
+    return MATERIAL_MAKER_PRESETS[0];
+  });
+  const [ptexMaps, setPtexMaps] = useState<SynthesizedPbrMaps | null>(null);
+
+  useEffect(() => {
+    loadPhysicallyBasedDb().then((db) => setPbList(db.materials)).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    try {
+      const maps = synthesizeMaterialMakerMaps(ptexGraph, 256);
+      setPtexMaps(maps);
+    } catch {
+      setPtexMaps(null);
+    }
+  }, [ptexGraph]);
+
+  const applyProceduralToSelected = () => {
+    if (!selectedEntity || !ptexMaps) {
+      notify('Select an entity in the 3D Scene first', 'warn');
+      return;
+    }
+    setShaderGraph((s) => ({
+      ...s,
+      entityTexturesPbr: {
+        ...(s.entityTexturesPbr ?? {}),
+        [selectedEntity.id]: {
+          map: ptexMaps.map,
+          normal: ptexMaps.normal,
+          roughness: ptexMaps.roughness,
+          ao: ptexMaps.ao,
+        },
+      },
+      entityPhysicalOverrides: {
+        ...(s.entityPhysicalOverrides ?? {}),
+        [selectedEntity.id]: {
+          name: ptexGraph.name,
+          color: '#ffffff',
+          roughness: ptexGraph.roughness,
+          metalness: ptexGraph.metalness,
+        },
+      },
+    }));
+    notify(`Applied Material Maker "${ptexGraph.name}" PBR maps to ${selectedEntity.name}`, 'success');
+  };
 
   const addRerouteNode = () => {
     const id = `reroute_${Date.now()}`;
@@ -232,6 +295,30 @@ export const ShadersWorkspace: React.FC = () => {
 
   useEffect(() => {
     if (!matRef.current) return;
+    if (ptexMaps) {
+      const loader = new THREE.TextureLoader();
+      const bind = (url: string, isColor: boolean) => {
+        const tx = loader.load(url);
+        tx.wrapS = THREE.RepeatWrapping;
+        tx.wrapT = THREE.RepeatWrapping;
+        tx.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        return tx;
+      };
+      const old = matRef.current;
+      old.map?.dispose();
+      old.normalMap?.dispose();
+      old.roughnessMap?.dispose();
+      old.aoMap?.dispose();
+      old.color.set('#ffffff');
+      old.map = bind(ptexMaps.map, true);
+      old.normalMap = bind(ptexMaps.normal, false);
+      old.roughnessMap = bind(ptexMaps.roughness, false);
+      old.aoMap = bind(ptexMaps.ao, false);
+      old.roughness = 1.0;
+      old.metalness = ptexGraph.metalness;
+      old.needsUpdate = true;
+      return;
+    }
     const base = new THREE.Color(PRESET_COLORS[shaderGraph.activePreset]);
     const moss = new THREE.Color(0x4b7f42);
     base.lerp(moss, shaderGraph.mossBlend * 0.7);
@@ -239,7 +326,7 @@ export const ShadersWorkspace: React.FC = () => {
     matRef.current.roughness = Math.max(0.05, shaderGraph.roughness - shaderGraph.fresnel * 0.25);
     matRef.current.metalness = shaderGraph.metallic;
     matRef.current.needsUpdate = true;
-  }, [shaderGraph]);
+  }, [shaderGraph, ptexMaps, ptexGraph.metalness]);
 
   const wgslSource = useMemo(() => {
     const activeLinks = edges.map(([a, b]) => `${a}->${b}`).join(', ');
@@ -900,6 +987,143 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
                 : `Error · ${compileResult.errors.filter((e) => !e.startsWith('warning')).length} issue(s)`
               : `${nodes.length} nodes · ${edges.length} links`}
           </span>
+        </div>
+
+        {/* Material Maker (.ptex) & physicallybased.info Calibration Bar */}
+        <div className="bg-surface-container border-b border-outline-variant px-gutter-sm py-1 flex flex-wrap items-center gap-x-gutter-sm gap-y-1 shrink-0 font-mono text-mono-xs">
+          <span className="font-label text-label-sm text-primary">Material Maker (.ptex):</span>
+          <select
+            aria-label="Material Maker Preset"
+            value={ptexGraph.id}
+            onChange={(e) => {
+              const found = MATERIAL_MAKER_PRESETS.find((p) => p.id === e.target.value);
+              if (found) {
+                setPtexGraph({ ...found });
+                setShaderGraph((s) => ({ ...s, roughness: found.roughness, metallic: found.metalness }));
+              }
+            }}
+            className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 text-on-surface"
+          >
+            {MATERIAL_MAKER_PRESETS.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
+          <input
+            ref={ptexFileRef}
+            type="file"
+            accept=".ptex,.json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              file.text().then((txt) => {
+                const g = importPtexJson(txt, file.name);
+                setPtexGraph(g);
+                notify(`Imported Material Maker graph "${g.name}" (${g.nodes.length} nodes)`, 'success');
+              }).catch((err) => notify(`Import .ptex failed: ${err instanceof Error ? err.message : 'bad JSON'}`, 'warn'));
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => ptexFileRef.current?.click()}
+            className="rounded-xs border border-outline-variant bg-surface-container-high px-1.5 py-0.5 text-on-surface hover:border-primary"
+          >
+            Import .ptex
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const blob = new Blob([exportPtexJson(ptexGraph)], { type: 'application/json' });
+              const a = document.createElement('a');
+              a.href = URL.createObjectURL(blob);
+              a.download = `${ptexGraph.id}.ptex`;
+              a.click();
+              URL.revokeObjectURL(a.href);
+              notify(`Exported ${ptexGraph.id}.ptex`, 'success');
+            }}
+            className="rounded-xs border border-outline-variant bg-surface-container-high px-1.5 py-0.5 text-on-surface hover:border-primary"
+          >
+            Export .ptex
+          </button>
+          <span className="h-3.5 w-px bg-outline-variant" />
+          <label className="flex items-center gap-1 text-on-surface-variant">
+            <span>Seed</span>
+            <input
+              type="range"
+              min={1}
+              max={999}
+              value={ptexGraph.seed}
+              onChange={(e) => setPtexGraph((g) => ({ ...g, seed: Number(e.target.value) }))}
+              className="w-16 accent-primary"
+            />
+          </label>
+          <label className="flex items-center gap-1 text-on-surface-variant">
+            <span>Wear</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={ptexGraph.wear}
+              onChange={(e) => setPtexGraph((g) => ({ ...g, wear: Number(e.target.value) }))}
+              className="w-16 accent-primary"
+            />
+          </label>
+          <span className="h-3.5 w-px bg-outline-variant" />
+          <select
+            aria-label="physicallybased.info Calibration"
+            value={selectedPbName}
+            onChange={(e) => {
+              const name = e.target.value;
+              setSelectedPbName(name);
+              const pb = pbList.find((m) => m.name === name);
+              if (pb) {
+                setPtexGraph((g) => ({
+                  ...g,
+                  baseColorA: pb.hex,
+                  roughness: pb.roughness,
+                  metalness: pb.metalness,
+                  pbMaterial: pb.name,
+                }));
+                setShaderGraph((s) => ({ ...s, roughness: pb.roughness, metallic: pb.metalness }));
+                notify(`Calibrated to physicallybased.info "${pb.name}" (R ${pb.roughness.toFixed(2)}, M ${pb.metalness.toFixed(2)}, IOR ${pb.ior.toFixed(2)})`, 'info');
+              }
+            }}
+            className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 text-on-surface max-w-[165px]"
+          >
+            <option value="">Calibrate (physicallybased)…</option>
+            {pbList.map((m) => (
+              <option key={m.name} value={m.name}>{m.name} ({m.category})</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={applyProceduralToSelected}
+            className="rounded-xs bg-primary-container px-2 py-0.5 font-label text-label-sm text-on-primary-container hover:brightness-110"
+          >
+            Apply Procedural PBR
+          </button>
+          {ptexMaps && (
+            <div className="flex items-center gap-1 ml-auto">
+              {([
+                ['map', 'ALB'],
+                ['normal', 'NOR'],
+                ['roughness', 'RGH'],
+                ['ao', 'AO'],
+                ['height', 'HGT'],
+              ] as const).map(([k, lbl]) => (
+                <div key={k} className="flex flex-col items-center">
+                  <img
+                    src={ptexMaps[k]}
+                    alt={lbl}
+                    className="h-6 w-6 rounded-xs border border-outline-variant object-cover"
+                  />
+                  <span className="text-[8px] leading-none text-on-surface-variant">{lbl}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {compileResult ? (
