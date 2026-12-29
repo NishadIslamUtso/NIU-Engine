@@ -404,28 +404,36 @@ export function buildTerrainGrid(
   };
 }
 
+function cubic1d(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const a = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3;
+  const b = p0 - 2.5 * p1 + 2.0 * p2 - 0.5 * p3;
+  const c = -0.5 * p0 + 0.5 * p2;
+  return ((a * t + b) * t + c) * t + p1;
+}
+
 export function sampleTerrainHeight(terrain: TerrainState, wx: number, wz: number): number {
   if (!terrain.hasTerrain || terrain.heights.length === 0) {
     return 0;
   }
   const csM = Math.max(1, terrain.cellSizeM || 1);
-  const lx = Math.max(0, Math.min(terrain.width - 1.001, wx / csM - terrain.originX - 0.5));
-  const lz = Math.max(0, Math.min(terrain.depth - 1.001, wz / csM - terrain.originZ - 0.5));
-  const x0 = Math.floor(lx);
-  const z0 = Math.floor(lz);
-  const x1 = Math.min(terrain.width - 1, x0 + 1);
-  const z1 = Math.min(terrain.depth - 1, z0 + 1);
-  const fx = lx - x0;
-  const fz = lz - z0;
-
-  const h00 = terrain.heights[z0 * terrain.width + x0] ?? 0;
-  const h10 = terrain.heights[z0 * terrain.width + x1] ?? h00;
-  const h01 = terrain.heights[z1 * terrain.width + x0] ?? h00;
-  const h11 = terrain.heights[z1 * terrain.width + x1] ?? h00;
-
-  const h0 = h00 * (1 - fx) + h10 * fx;
-  const h1 = h01 * (1 - fx) + h11 * fx;
-  return Number((h0 * (1 - fz) + h1 * fz).toFixed(3));
+  const maxW = terrain.width - 1;
+  const maxD = terrain.depth - 1;
+  const lx = Math.max(0, Math.min(maxW - 0.001, wx / csM - terrain.originX - 0.5));
+  const lz = Math.max(0, Math.min(maxD - 0.001, wz / csM - terrain.originZ - 0.5));
+  const x1 = Math.floor(lx);
+  const z1 = Math.floor(lz);
+  const fx = lx - x1;
+  const fz = lz - z1;
+  const at = (ix: number, iz: number) => {
+    const cx = Math.max(0, Math.min(maxW, ix));
+    const cz = Math.max(0, Math.min(maxD, iz));
+    return terrain.heights[cz * terrain.width + cx] ?? 0;
+  };
+  const r0 = cubic1d(at(x1 - 1, z1 - 1), at(x1, z1 - 1), at(x1 + 1, z1 - 1), at(x1 + 2, z1 - 1), fx);
+  const r1 = cubic1d(at(x1 - 1, z1),     at(x1, z1),     at(x1 + 1, z1),     at(x1 + 2, z1),     fx);
+  const r2 = cubic1d(at(x1 - 1, z1 + 1), at(x1, z1 + 1), at(x1 + 1, z1 + 1), at(x1 + 2, z1 + 1), fx);
+  const r3 = cubic1d(at(x1 - 1, z1 + 2), at(x1, z1 + 2), at(x1 + 1, z1 + 2), at(x1 + 2, z1 + 2), fx);
+  return Number(cubic1d(r0, r1, r2, r3, fz).toFixed(3));
 }
 
 export function computeChunkTelemetry(

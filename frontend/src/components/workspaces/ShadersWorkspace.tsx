@@ -219,7 +219,7 @@ export const ShadersWorkspace: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, [nodes, selectedNodeId, wireFromId]);
 
   const sphereMountRef = useRef<HTMLDivElement | null>(null);
   const matRef = useRef<THREE.MeshStandardMaterial | null>(null);
@@ -299,7 +299,7 @@ export const ShadersWorkspace: React.FC = () => {
 
   useEffect(() => {
     if (!matRef.current) return;
-    if (ptexMaps) {
+    if (ptexMaps && (shaderGraph as { previewSource?: string }).previewSource === 'ptex') {
       const loader = new THREE.TextureLoader();
       const bind = (url: string, isColor: boolean) => {
         const tx = loader.load(url);
@@ -318,11 +318,16 @@ export const ShadersWorkspace: React.FC = () => {
       old.normalMap = bind(ptexMaps.normal, false);
       old.roughnessMap = bind(ptexMaps.roughness, false);
       old.aoMap = bind(ptexMaps.ao, false);
-      old.roughness = 1.0;
-      old.metalness = ptexGraph.metalness;
+      old.roughness = Math.max(0.08, Math.min(1.0, shaderGraph.roughness));
+      old.metalness = shaderGraph.metallic;
       old.needsUpdate = true;
       return;
     }
+    const oldClear = matRef.current;
+    if (oldClear.map) { oldClear.map.dispose(); oldClear.map = null; }
+    if (oldClear.normalMap) { oldClear.normalMap.dispose(); oldClear.normalMap = null; }
+    if (oldClear.roughnessMap) { oldClear.roughnessMap.dispose(); oldClear.roughnessMap = null; }
+    if (oldClear.aoMap) { oldClear.aoMap.dispose(); oldClear.aoMap = null; }
     const base = new THREE.Color(PRESET_COLORS[shaderGraph.activePreset]);
     const moss = new THREE.Color(0x4b7f42);
     base.lerp(moss, shaderGraph.mossBlend * 0.7);
@@ -1003,7 +1008,7 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
               const found = MATERIAL_MAKER_PRESETS.find((p) => p.id === e.target.value);
               if (found) {
                 setPtexGraph({ ...found });
-                setShaderGraph((s) => ({ ...s, roughness: found.roughness, metallic: found.metalness }));
+                setShaderGraph((s) => ({ ...s, roughness: found.roughness, metallic: found.metalness, previewSource: 'ptex' } as any));
               }
             }}
             className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 text-on-surface"
@@ -1096,7 +1101,7 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
             }}
             className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 text-on-surface max-w-[165px]"
           >
-            <option value="">Calibrate (physicallybased)…</option>
+            <option value="">Calibrate (PB)…</option>
             {pbList.map((m) => (
               <option key={m.name} value={m.name}>{m.name} ({m.category})</option>
             ))}

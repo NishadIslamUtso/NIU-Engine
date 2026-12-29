@@ -38,6 +38,8 @@ export const OrientationCompass: React.FC<OrientationCompassProps> = ({
   quaternion,
   onSnapAxis,
   onOrbitDelta,
+  isOrtho,
+  onToggleProjection,
 }) => {
   const dragRef = useRef<{ active: boolean; moved: boolean; lx: number; ly: number }>({
     active: false,
@@ -78,6 +80,8 @@ export const OrientationCompass: React.FC<OrientationCompassProps> = ({
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
+    e.stopPropagation();
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
     dragRef.current = { active: true, moved: false, lx: e.clientX, ly: e.clientY };
     const onMove = (ev: PointerEvent) => {
       if (!dragRef.current.active) return;
@@ -169,6 +173,16 @@ export const OrientationCompass: React.FC<OrientationCompassProps> = ({
           })}
         </svg>
       </div>
+      {onToggleProjection && (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onToggleProjection(); }}
+          title="Toggle Perspective / Orthographic"
+          className="mt-0.5 rounded-xs border border-outline-variant/70 bg-surface-dim/80 px-1.5 py-0.5 font-mono text-[9px] leading-none text-on-surface-variant hover:border-primary hover:text-primary"
+        >
+          {isOrtho ? 'ORTHO' : 'PERSP'}
+        </button>
+      )}
     </div>
   );
 };

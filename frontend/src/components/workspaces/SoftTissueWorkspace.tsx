@@ -1,5 +1,6 @@
 // @ts-nocheck
 import React, { useEffect, useRef, useState } from 'react';
+import { sampleTerrainHeight } from '../../data/initialWorld';
 import { useNiuEngine } from '../../state/useNiuEngine';
 import { SubLabNav } from './SubLabNav';
 import { RigState } from '../../types/niu';
@@ -121,12 +122,17 @@ export const SoftTissueWorkspace: React.FC = () => {
       if (existing.length > 0) {
         await runBridgeCommands([`apply_editor_command delete_entity id=${existing.map((e) => e.id).join(',')}`]);
       }
+      const t = world.terrain;
+      const csM = Math.max(1, t.cellSizeM || 1);
+      const cx = (t.originX + t.width * 0.45) * csM;
+      const cz = (t.originZ + t.depth * 0.5) * csM;
+      const gy = sampleTerrainHeight(t, cx, cz);
       const ids: string[] = [];
       for (let i = 0; i < 5; i++) {
-        const x = -0.7 + i * 0.35;
+        const x = cx - 0.7 + i * 0.35;
         const dyn = i === 0 ? '' : ' dynamic=1';
         const res = await runBridgeCommands([
-          `apply_editor_command spawn_entity kind=sphere name=soft_pt${i} x=${x.toFixed(2)} y=2.5 z=0.5${dyn} overlap=1`,
+          `apply_editor_command spawn_entity kind=sphere name=soft_pt${i} x=${x.toFixed(2)} y=${(gy + 2.5).toFixed(2)} z=${cz.toFixed(2)}${dyn} overlap=1`,
         ]);
         const m = (res[0]?.output ?? '').match(/(\d+)\s*$/);
         if (res[0]?.ok && m) ids.push(m[1]);

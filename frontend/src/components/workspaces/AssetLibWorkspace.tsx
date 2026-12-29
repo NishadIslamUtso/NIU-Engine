@@ -989,12 +989,14 @@ export const AssetLibWorkspace: React.FC = () => {
 
             <div className="border-t border-outline-variant pt-gutter-sm flex flex-col gap-gutter-xs font-mono text-mono-sm">
               <span className="font-title text-title-sm text-on-surface">
-                Needed by Current World
+                Loaded Libraries
               </span>
-              <div className="bg-surface-container border border-outline-variant rounded-xs p-gutter-sm flex flex-col gap-1 text-mono-sm text-on-surface-variant">
-                <span className="text-success">· WoodPlanks (structure_01, prop_02)</span>
-                <span className="text-success">· Sand (Terrain Layer)</span>
-                <span className="text-primary">· PineBark / Needles (pine trees)</span>
+              <div className="bg-surface-container border border-outline-variant rounded-xs p-gutter-sm flex flex-col gap-1 text-mono-xs text-on-surface-variant">
+                <span className="text-on-surface">3D Models: {cc0Assets.length} GLB</span>
+                <span className="text-on-surface">PBR Sets: {pbrTextures.length}</span>
+                <span className="text-on-surface">PhysicallyBased: {pbMaterials.length}</span>
+                <span className="text-on-surface">Material Maker: {MATERIAL_MAKER_PRESETS.length}</span>
+                <span className="text-primary">Scene Entities: {world.entities.length}</span>
               </div>
             </div>
           </div>

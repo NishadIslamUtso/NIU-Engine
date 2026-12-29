@@ -228,6 +228,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     shaderGraph,
     particleSync,
     rigState,
+    ualPreview,
     assets,
     runBridgeCommands,
   } = useNiuEngine();
@@ -549,6 +550,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     shaderGraph,
     particleSync,
     rigState,
+    ualPreview,
     worldTime,
   });
   stateRef.current = {
@@ -569,6 +571,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     shaderGraph,
     particleSync,
     rigState,
+    ualPreview,
     worldTime,
   };
 
@@ -1120,8 +1123,9 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               '      hBest = hS;',
               '    }',
               '    uvFine = pUv;',
-              '    vec2 uvMacro = vNiuWP.xz * 0.042 + vec2(0.37, 0.71);',
-              '    vec3 cG = mix(texture2D(uTexGrass, uvFine).rgb, texture2D(uTexGrass, uvMacro).rgb, 0.30);',
+              '    // Rotated macro anti-tiling UV + auto slope-rock strata + wet sheen (Godot parity v32)',
+              '    vec2 uvMacro = mat2(0.866, -0.5, 0.5, 0.866) * (vNiuWP.xz * 0.042) + vec2(0.37, 0.71);',
+              '    vec3 cG = mix(texture2D(uTexGrass, uvFine).rgb, texture2D(uTexGrass, uvMacro).rgb, 0.32);',
               '    vec3 cD = mix(texture2D(uTexDirt, uvFine).rgb, texture2D(uTexDirt, uvMacro).rgb, 0.30);',
               '    vec3 cM = mix(texture2D(uTexMud, uvFine).rgb, texture2D(uTexMud, uvMacro).rgb, 0.28);',
               '    vec3 cR = mix(texture2D(uTexRock, uvFine * 0.85).rgb, texture2D(uTexRock, uvMacro).rgb, 0.35);',
@@ -1129,9 +1133,13 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               '    vec3 cC = texture2D(uTexCobble, uvFine).rgb;',
               '    float wSum = max(0.0001, vSplatA.x + vSplatA.y + vSplatA.z + vSplatA.w + vSplatB.x + vSplatB.y);',
               '    vec3 splat = (cG * vSplatA.x + cD * vSplatA.y + cM * vSplatA.z + cR * vSplatA.w + cS * vSplatB.x + cC * vSplatB.y) / wSum;',
+              '    float slopeF = 1.0 - clamp(normalize(vNiuWN).y, 0.0, 1.0);',
+              '    float autoRock = smoothstep(0.14, 0.32, slopeF);',
+              '    splat = mix(splat, cR, autoRock * 0.82);',
               '    // Self-shadow micro-occlusion inside POM crevices & carved mud tracks',
               '    float pomAo = 0.84 + 0.16 * hBest;',
-              '    diffuseColor.rgb *= mix(vec3(1.0), splat * 1.22 * pomAo, 0.90);',
+              '    float dampDark = mix(1.0, 0.68, clamp(vSplatA.z * 0.9, 0.0, 1.0));',
+              '    diffuseColor.rgb *= mix(vec3(1.0), splat * 1.22 * pomAo * dampDark, 0.90);',
               '    diffuseColor.rgb *= (1.0 - niuTrackD * 0.34);',
               '    // Baked contact AO under village buildings',
               '    vec2 lmUv = (vNiuWP.xz - uWorldOrigin) / max(vec2(1.0), uWorldSize);',
@@ -1185,7 +1193,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             ].join('\n')
           );
     };
-    terrainMat.customProgramCacheKey = () => 'niu-terrain-splat-v20b';
+    terrainMat.customProgramCacheKey = () => 'niu-terrain-splat-v32';
     const terrainMesh = new THREE.Mesh(new THREE.BufferGeometry(), terrainMat);
     terrainMesh.receiveShadow = true;
     terrainMesh.castShadow = false;
@@ -1823,9 +1831,23 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     const onPointerMove = (ev: PointerEvent) => {
       if (!threeRef.current) return;
       const st = stateRef.current;
-      // Eliminate drag lag: never raycast the 10,000-cell terrain mesh while dragging a gizmo or in object mode!
-      if (threeRef.current.isDraggingGizmo || st.toolMode !== 'terrain') {
+      // Eliminate drag lag during gizmo drag; update hover coords in ALL modes (throttled cheaply)
+      if (threeRef.current.isDraggingGizmo) {
         brushRing.visible = false;
+        return;
+      }
+      if (st.toolMode !== 'terrain') {
+        brushRing.visible = false;
+        updateNdc(ev);
+        const hNow = getTerrainHit();
+        if (hNow) {
+          setHoverInfo({
+            x: Number(hNow.x.toFixed(1)),
+            y: Number(hNow.y.toFixed(2)),
+            z: Number(hNow.z.toFixed(1)),
+            chunk: [Math.floor(hNow.x / CHUNK_SIZE_M), Math.floor(hNow.z / CHUNK_SIZE_M)],
+          });
+        }
         return;
       }
       updateNdc(ev);
@@ -1886,9 +1908,26 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     const onKeyUp = (ev: KeyboardEvent) => {
       keysDownRef.current.delete(ev.key.toLowerCase());
     };
+    const onRmbDown = (ev: PointerEvent) => {
+      if (ev.button === 2) {
+        (window as unknown as { __niuRmbFlyActive?: boolean }).__niuRmbFlyActive = true;
+      }
+    };
+    const onRmbUp = (ev: PointerEvent) => {
+      if (ev.button === 2) {
+        (window as unknown as { __niuRmbFlyActive?: boolean }).__niuRmbFlyActive = false;
+      }
+    };
+    const onWindowBlur = () => {
+      (window as unknown as { __niuRmbFlyActive?: boolean }).__niuRmbFlyActive = false;
+      keysDownRef.current.clear();
+    };
+    renderer.domElement.addEventListener('pointerdown', onRmbDown);
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointerup', onRmbUp);
+    window.addEventListener('blur', onWindowBlur);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
 
@@ -2146,27 +2185,43 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         if (u >= 1) camAnimRef.current = null;
       }
 
-      // WASD + QE 3-axis fly/pan camera movement (X, Y elevation, Z)
+      // Altitude-adaptive, frame-rate-independent fly camera (RMB+WASD/QE or arrow keys; never collides with Q/W/E/R gizmo hotkeys!)
       const kd = keysDownRef.current;
-      if (kd.size > 0 && !ctx.isDraggingGizmo && !ctx.isSculpting) {
-        const distScale = Math.max(12, ctx.activeCam.position.distanceTo(ctx.controls.target));
+      const rmbFly = Boolean((window as unknown as { __niuRmbFlyActive?: boolean }).__niuRmbFlyActive);
+      const anyArrow = kd.has('arrowup') || kd.has('arrowdown') || kd.has('arrowleft') || kd.has('arrowright');
+      if ((rmbFly || anyArrow) && !ctx.isDraggingGizmo && !ctx.isSculpting) {
+        const tNow = stateRef.current.world.terrain;
+        const groundY = tNow.hasTerrain ? sampleTerrainHeight(tNow, ctx.activeCam.position.x, ctx.activeCam.position.z) : 0;
+        const alt = Math.max(2, ctx.activeCam.position.y - groundY);
+        const altSpeed = Math.max(4.5, Math.min(85, alt * 0.42));
         const flyMul = stateRef.current.settings.flySpeed ?? 0.8;
-        const speed = (kd.has('shift') ? 2.6 : 1.0) * flyMul * distScale * 0.014;
+        const mod = kd.has('shift') ? 2.5 : kd.has('control') ? 0.35 : 1.0;
+        const stepM = altSpeed * flyMul * mod * frameDtSec;
         const fwd = new THREE.Vector3();
         ctx.activeCam.getWorldDirection(fwd);
         fwd.y = 0;
         if (fwd.lengthSq() > 1e-5) fwd.normalize();
         const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
         const delta = new THREE.Vector3();
-        if (kd.has('w') || kd.has('arrowup')) delta.addScaledVector(fwd, speed);
-        if (kd.has('s') || kd.has('arrowdown')) delta.addScaledVector(fwd, -speed);
-        if (kd.has('d') || kd.has('arrowright')) delta.addScaledVector(right, speed);
-        if (kd.has('a') || kd.has('arrowleft')) delta.addScaledVector(right, -speed);
-        if (kd.has('e') || kd.has(' ')) delta.y += speed * 0.85;
-        if (kd.has('q') || kd.has('c')) delta.y -= speed * 0.85;
+        if ((rmbFly && kd.has('w')) || kd.has('arrowup')) delta.addScaledVector(fwd, stepM);
+        if ((rmbFly && kd.has('s')) || kd.has('arrowdown')) delta.addScaledVector(fwd, -stepM);
+        if ((rmbFly && kd.has('d')) || kd.has('arrowright')) delta.addScaledVector(right, stepM);
+        if ((rmbFly && kd.has('a')) || kd.has('arrowleft')) delta.addScaledVector(right, -stepM);
+        if (rmbFly && (kd.has('e') || kd.has(' '))) delta.y += stepM * 0.85;
+        if (rmbFly && (kd.has('q') || kd.has('c'))) delta.y -= stepM * 0.85;
         if (delta.lengthSq() > 0) {
           ctx.activeCam.position.add(delta);
           ctx.controls.target.add(delta);
+        }
+      }
+      // Terrain floor clearance (Godot parity: never clip underground)
+      {
+        const tNow = stateRef.current.world.terrain;
+        if (tNow.hasTerrain && ctx.activeCam === ctx.perspCam) {
+          const minCamY = sampleTerrainHeight(tNow, ctx.activeCam.position.x, ctx.activeCam.position.z) + 0.85;
+          if (ctx.activeCam.position.y < minCamY) {
+            ctx.activeCam.position.y = minCamY;
+          }
         }
       }
 
@@ -2218,8 +2273,12 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         ctx.leavesInstanced.instanceMatrix.needsUpdate = true;
       }
 
-      // Procedural village soundscape (wind, water proximity, day birds / night crickets)
-      const camWaterDist = Math.abs(ctx.activeCam.position.x - 816) < 120 || ctx.activeCam.position.z > 920 ? 0.85 : 0.12;
+      // Procedural village soundscape (real water-level proximity, wind, day birds / night crickets)
+      const wlNow = stLoop.world.terrain.waterLevel ?? -0.35;
+      const camGroundY = stLoop.world.terrain.hasTerrain
+        ? sampleTerrainHeight(stLoop.world.terrain, ctx.activeCam.position.x, ctx.activeCam.position.z)
+        : 10;
+      const camWaterDist = camGroundY < wlNow + 2.5 ? 0.88 : Math.max(0.08, 1.0 - Math.max(0, ctx.activeCam.position.y - wlNow) / 60);
       audioManager.updateVillageAmbience({
         windStrength: ctx.windUniforms.uWindStrength.value,
         nearWater: camWaterDist,
@@ -2775,6 +2834,31 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
           const hm = humanMixersRef.current.get(id);
           if (hm) {
+            const pv = stLoop.ualPreview;
+            const pvMatches = pv?.clip && (pv.targetMode === 'all' || id === stLoop.world.selectedId) && hm.availNames.has(pv.clip);
+            if (pvMatches && pv.clip) {
+              if (pv.clip !== hm.activeClip) {
+                const prevAct = hm.actions.get(hm.activeClip);
+                const nextAct = hm.actions.get(pv.clip);
+                if (nextAct) {
+                  nextAct.reset().setEffectiveWeight(1).fadeIn(0.18).play();
+                  if (prevAct && prevAct !== nextAct) prevAct.fadeOut(0.18);
+                  hm.activeClip = pv.clip;
+                }
+              }
+              const curAct = hm.actions.get(hm.activeClip);
+              if (curAct) {
+                if (pv.scrub !== null) {
+                  curAct.time = Math.max(0, Math.min(curAct.getClip().duration, pv.scrub * curAct.getClip().duration));
+                  curAct.timeScale = 0;
+                  hm.mixer.update(0);
+                } else {
+                  curAct.timeScale = pv.paused ? 0 : Math.max(0.2, Math.min(2.5, pv.speed));
+                  hm.mixer.update(Math.min(0.05, Math.max(0, frameDtSec)));
+                }
+              }
+              return;
+            }
             if (isRunning) {
               const wantClip = pickUalClipName(smoothSpeed, String(grp.userData?.entActivity ?? ''), hm.availNames);
               if (wantClip !== hm.activeClip) {
@@ -3029,8 +3113,14 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
         renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
       }
+      if (renderer) {
+        renderer.domElement.removeEventListener('pointerdown', onRmbDown);
+        renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      }
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointerup', onRmbUp);
+      window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       transform.removeEventListener('dragging-changed', onDraggingChanged);
@@ -3478,10 +3568,10 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                   'vGrassH = clamp(transformed.y / 0.62, 0.0, 1.0);',
                   '#ifdef USE_INSTANCING',
                   '  vec3 instPos = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);',
-                  '  float swayAmt = max(0.0, transformed.y) * uWindStrength;',
+                  '  float swayAmt = vGrassH * vGrassH * 0.62 * uWindStrength;',
                   '  float gust = sin(uWindTime * 2.1 + instPos.x * 0.09 + instPos.z * 0.07) + 0.45 * cos(uWindTime * 3.7 + instPos.x * 0.19);',
-                  '  transformed.x += gust * swayAmt * 0.45;',
-                  '  transformed.z += gust * swayAmt * 0.24;',
+                  '  transformed.x += gust * swayAmt * 0.48;',
+                  '  transformed.z += gust * swayAmt * 0.26;',
                   '#endif',
                 ].join('\n')
               );
@@ -3531,25 +3621,24 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           geoOut.setIndex(idxArr);
           return geoOut;
         };
-        const tuftGeo = makeCrossedTuftGeo(0.42, 0.56, 0.12);
-        addLayer('grass', grassPts, tuftGeo, makeWindMat('niu-albion-grass-v23', 0.88, true), ['#3B7626', '#4B892F', '#2E621E', '#5D9B38']);
+        const tuftGeo = makeCrossedTuftGeo(0.46, 0.56, 0.28);
+        addLayer('grass', grassPts, tuftGeo, makeWindMat('niu-albion-grass-v32', 0.88, true), ['#3B7626', '#4B892F', '#2E621E', '#5D9B38']);
 
         const flowerGeo = new THREE.DodecahedronGeometry(0.14, 0);
         flowerGeo.scale(1.15, 0.55, 1.15);
         flowerGeo.translate(0, 0.42, 0);
-        addLayer('wildflowers', flowerPts, flowerGeo, makeWindMat('niu-albion-flowers-v23', 0.72), ['#F2D24B', '#B48CE6', '#FFF6DC', '#E86852']);
+        addLayer('wildflowers', flowerPts, flowerGeo, makeWindMat('niu-albion-flowers-v32', 0.72), ['#F2D24B', '#B48CE6', '#FFF6DC', '#E86852']);
 
-        const wheatGeo = makeCrossedTuftGeo(0.48, 0.92, 0.24);
-        addLayer('wheat', wheatPts, wheatGeo, makeWindMat('niu-wind-wheat-v23', 0.86, true), ['#C7942A', '#D6A636', '#B58420', '#E0B442']);
+        const wheatGeo = makeCrossedTuftGeo(0.48, 0.92, 0.28);
+        addLayer('wheat', wheatPts, wheatGeo, makeWindMat('niu-wind-wheat-v32', 0.86, true), ['#C7942A', '#D6A636', '#B58420', '#E0B442']);
 
         const pebbleGeo = new THREE.DodecahedronGeometry(0.55, 0);
         pebbleGeo.scale(1.2, 0.72, 1.0);
         pebbleGeo.translate(0, 0.24, 0);
         addLayer('rocks', rockPts, pebbleGeo, new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0.04 }), ['#767C85', '#646A73', '#878B93']);
 
-        const reedGeo = new THREE.CylinderGeometry(0.04, 0.08, 1.6, 4);
-        reedGeo.translate(0, 0.74, 0);
-        addLayer('reeds', reedPts, reedGeo, makeWindMat('niu-wind-reed-v22', 0.86), ['#587C3B', '#6E9144', '#4F7138']);
+        const reedGeo = makeCrossedTuftGeo(0.28, 1.45, 0.20);
+        addLayer('reeds', reedPts, reedGeo, makeWindMat('niu-wind-reed-v32', 0.86, true), ['#587C3B', '#6E9144', '#4F7138']);
       }
     }
 
@@ -4104,15 +4193,20 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     ctx.controls.update();
   }, [effectivePreset]);
 
-  // Focus selected entity (F key)
+  // Smooth eased focus selected entity (F key)
   useEffect(() => {
     if (cameraFocusSeq === 0) return;
     const ctx = threeRef.current;
     if (!ctx || !selectedEntity) return;
     const [x, y, z] = selectedEntity.position;
-    ctx.controls.target.set(x, y + 0.8, z);
-    ctx.perspCam.position.set(x + 6.5, y + 5.2, z + 7.2);
-    ctx.controls.update();
+    camAnimRef.current = {
+      startPos: ctx.activeCam.position.clone(),
+      endPos: new THREE.Vector3(x + 6.5, y + 5.2, z + 7.2),
+      startTgt: ctx.controls.target.clone(),
+      endTgt: new THREE.Vector3(x, y + 0.8, z),
+      startMs: performance.now(),
+      durMs: 320,
+    };
   }, [cameraFocusSeq, selectedEntity]);
 
   const handleCompassSnap = (axis: 'x' | '-x' | 'y' | '-y' | 'z' | '-z') => {
@@ -4149,6 +4243,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
   };
 
   const handleCompassOrbit = (dx: number, dy: number) => {
+    if (lockRotate) return;
     const ctx = threeRef.current;
     if (!ctx) return;
     camAnimRef.current = null;
@@ -4207,7 +4302,13 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
   return (
     <main className="flex h-full min-h-0 min-w-0 select-none flex-col bg-surface-container-lowest">
-      {/* Scene Tab Strip + Dock Collapse Controls */}
+      {/* Scene Tab Strip + Dock Collapse Controls (hidden in Split Pane 2 for clean multi-view) */}
+      {panePreset ? (
+        <div className="flex h-6 shrink-0 items-center justify-between border-b border-outline-variant bg-surface-container-low px-gutter-xs font-mono text-mono-xs">
+          <span className="text-primary">{paneLabel ?? panePreset}</span>
+          <span className="text-on-surface-variant">{lockRotate ? 'Rotation locked' : 'Drag to orbit'}</span>
+        </div>
+      ) : (
       <div className="flex h-7 shrink-0 items-center justify-between border-b border-outline-variant bg-surface-container-low px-gutter-xs">
         <div className="flex min-w-0 items-center gap-gutter-xs overflow-x-auto">
           {onToggleLeftDock && (
@@ -4284,10 +4385,12 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           )}
         </div>
       </div>
+      )}
 
-      {/* Godot-Style Mode-Grouped Transform & Terrain Toolbar */}
-      <div className="flex items-center justify-between gap-gutter-xs border-b border-outline-variant bg-surface-container px-gutter-sm py-gutter-2xs">
-        <div className="flex min-w-0 items-center gap-gutter-xs overflow-x-auto no-scrollbar">
+      {/* Godot-Style Mode-Grouped Transform & Terrain Toolbar (wraps cleanly in Terrain mode so all 8 brushes stay clickable!) */}
+      {!panePreset && (
+      <div className="flex flex-wrap items-center justify-between gap-x-gutter-xs gap-y-1 border-b border-outline-variant bg-surface-container px-gutter-sm py-gutter-2xs">
+        <div className="flex min-w-0 flex-wrap items-center gap-gutter-xs">
           {/* 3-Mode Switcher: Objects | Terrain | Chunks */}
           <div
             className="flex shrink-0 items-center gap-0.5 rounded-xs border border-outline-variant bg-surface-container-lowest p-0.5"
@@ -4347,7 +4450,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
           {/* Terrain Mode Tools */}
           {toolMode === 'terrain' && (
-            <div className="flex shrink-0 items-center gap-gutter-2xs">
+            <div className="flex flex-wrap items-center gap-gutter-2xs">
               {TERRAIN_BRUSHES.map((b) => (
                 <button
                   key={b.id}
@@ -4375,6 +4478,32 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                   ))}
                 </select>
               )}
+              <button
+                type="button"
+                title="Scoop last hovered terrain cell into carryable item"
+                onClick={() => {
+                  const gx = hoverInfo ? Math.floor(hoverInfo.x / Math.max(1, world.terrain.cellSizeM || 1)) : world.activeChunk[0];
+                  const gz = hoverInfo ? Math.floor(hoverInfo.z / Math.max(1, world.terrain.cellSizeM || 1)) : world.activeChunk[1];
+                  const actorId = selectedEntity?.partKind === 'agent' ? selectedEntity.id : (world.entities.find((e) => e.partKind === 'agent')?.id ?? '1');
+                  void runBridgeCommands([`scoop_terrain ${actorId} ${gx} ${gz} 1.0`]);
+                }}
+                className="whitespace-nowrap rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-mono text-mono-xs text-primary hover:border-primary"
+              >
+                Scoop→Item
+              </button>
+              <button
+                type="button"
+                title="Place carried terrain item onto last hovered cell"
+                onClick={() => {
+                  const gx = hoverInfo ? Math.floor(hoverInfo.x / Math.max(1, world.terrain.cellSizeM || 1)) : world.activeChunk[0];
+                  const gz = hoverInfo ? Math.floor(hoverInfo.z / Math.max(1, world.terrain.cellSizeM || 1)) : world.activeChunk[1];
+                  const actorId = selectedEntity?.partKind === 'agent' ? selectedEntity.id : (world.entities.find((e) => e.partKind === 'agent')?.id ?? '1');
+                  void runBridgeCommands([`place_terrain ${actorId} ${gx} ${gz} 1.0`]);
+                }}
+                className="whitespace-nowrap rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-mono text-mono-xs text-on-surface-variant hover:border-primary hover:text-on-surface"
+              >
+                Place Item
+              </button>
             </div>
           )}
 
@@ -4562,13 +4691,15 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                 : 'border-outline-variant bg-surface-container-lowest text-primary'
             }`}
           >
-            Snap: {settings.snapStepM}m
+            Snap: {settings.snapEnabled ? `ON (${settings.snapStepM}m)` : 'OFF'}
           </button>
         </div>
       </div>
+      )}
 
-      {/* Simplified Viewport Display & Camera Bar */}
-      <div className="relative flex flex-wrap items-center justify-between gap-x-gutter-sm gap-y-1 border-b border-outline-variant bg-surface-container-low px-gutter-sm py-gutter-2xs">
+      {/* Simplified Viewport Display & Camera Bar (MUST stay overflow-visible so popovers are never clipped!) */}
+      {!panePreset && (
+      <div className="relative flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1 border-b border-outline-variant bg-surface-container-low px-gutter-xs py-gutter-2xs">
         <div className="flex min-w-0 items-center gap-gutter-xs">
           <div className="relative shrink-0">
             <button
@@ -4668,6 +4799,38 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                     />
                   </label>
                 )}
+                <div className="flex flex-col gap-1 border-t border-outline-variant pt-1.5">
+                  <span className="font-mono text-mono-xs text-on-surface-variant">Quality Preset</span>
+                  <div className="grid grid-cols-3 gap-1">
+                    {([
+                      ['high', 'High'],
+                      ['balanced', 'Balanced'],
+                      ['performance', 'Perf'],
+                    ] as const).map(([qp, lbl]) => (
+                      <button
+                        key={qp}
+                        type="button"
+                        onClick={() => {
+                          updateSettings({ qualityPreset: qp });
+                          if (qp === 'performance') {
+                            setDisplayFlags((f: any) => ({ ...f, postBloom: false, godRays: false, shadows: false }));
+                          } else if (qp === 'balanced') {
+                            setDisplayFlags((f: any) => ({ ...f, postBloom: false, godRays: true, shadows: true }));
+                          } else {
+                            setDisplayFlags((f: any) => ({ ...f, postBloom: true, godRays: true, shadows: true }));
+                          }
+                        }}
+                        className={`rounded-xs border px-1 py-0.5 font-mono text-mono-xs ${
+                          (settings.qualityPreset ?? 'balanced') === qp
+                            ? 'border-primary bg-primary/15 text-primary'
+                            : 'border-outline-variant bg-surface-container text-on-surface-variant hover:border-primary'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() => void toggleRendererBackend()}
@@ -4955,6 +5118,15 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                     className="accent-primary"
                   />
                 </label>
+                <label className="flex cursor-pointer items-center justify-between text-on-surface">
+                  <span>Invert Mouse Y</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.invertMouseY)}
+                    onChange={(e) => updateSettings({ invertMouseY: e.target.checked })}
+                    className="accent-primary"
+                  />
+                </label>
                 <div className="flex flex-col gap-1 border-t border-outline-variant pt-1.5">
                   <span className="font-mono text-mono-xs text-on-surface-variant">Camera Lens (physicallybased.info · {pbCameras.length})</span>
                   <select
@@ -5017,7 +5189,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               Day {worldTime.day} · {formatClock(worldTime.hourOfDay)} ({Math.round(worldTime.dayLengthIrlSec / 60)}m)
             </button>
             {showSunPopover && (
-              <div className="absolute right-0 top-full z-30 mt-1 flex w-60 flex-col gap-gutter-xs rounded-xs border border-primary/60 bg-surface-container-high p-gutter-sm font-mono text-mono-sm">
+              <div className="absolute right-0 top-full z-40 mt-1 flex w-64 flex-col gap-gutter-xs rounded-xs border border-primary/60 bg-surface-container-high p-gutter-sm font-mono text-mono-sm shadow-xl">
                 <div className="flex items-center justify-between font-label text-label-sm text-primary">
                   <span>Sun &amp; Day/Night Cycle</span>
                   <button
@@ -5026,6 +5198,37 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                     className="text-on-surface-variant hover:text-on-surface"
                   >
                     ×
+                  </button>
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {([['Morning', 0.30], ['Noon', 0.50], ['Golden', 0.72], ['Night', 0.92]] as const).map(([lbl, frac]) => (
+                    <button
+                      key={lbl}
+                      type="button"
+                      onClick={() => {
+                        setAutoSun(true);
+                        void runBridgeCommands([`set_day_time_frac ${frac}`]);
+                      }}
+                      className="rounded-xs border border-outline-variant bg-surface-container px-1 py-0.5 text-mono-xs text-on-surface hover:border-primary"
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void runBridgeCommands(['climate rain'])}
+                    className="rounded-xs border border-outline-variant bg-surface-container px-1 py-0.5 text-mono-xs text-primary hover:border-primary"
+                  >
+                    Climate: Rain
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void runBridgeCommands(['climate dry'])}
+                    className="rounded-xs border border-outline-variant bg-surface-container px-1 py-0.5 text-mono-xs text-on-surface hover:border-primary"
+                  >
+                    Climate: Dry
                   </button>
                 </div>
                 <label className="flex items-center gap-2 text-on-surface cursor-pointer">
@@ -5166,6 +5369,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           </div>
         </div>
       </div>
+      )}
 
       {/* 3D RENDERED VIEWPORT */}
       <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-surface-container-lowest">
@@ -5193,6 +5397,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             quaternion={camQuat}
             onSnapAxis={handleCompassSnap}
             onOrbitDelta={handleCompassOrbit}
+            isOrtho={effectivePreset !== 'Perspective'}
+            onToggleProjection={handleToggleProjection}
           />
         </div>
 

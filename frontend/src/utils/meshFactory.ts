@@ -1339,13 +1339,13 @@ export function buildAssemblyPartsIntoGroup(
 
     let geom: THREE.BufferGeometry;
     if (part.shape === 'cylinder') {
-      geom = new THREE.CylinderGeometry(0.35, 0.35, 0.8, 16);
+      geom = new THREE.CylinderGeometry(0.5, 0.5, 1.0, 16);
     } else if (part.shape === 'sphere') {
-      geom = new THREE.SphereGeometry(0.4, 16, 14);
+      geom = new THREE.SphereGeometry(0.5, 16, 14);
     } else if (part.shape === 'cone') {
-      geom = new THREE.ConeGeometry(0.42, 0.85, 14);
+      geom = new THREE.ConeGeometry(0.5, 1.0, 14);
     } else {
-      geom = new THREE.BoxGeometry(0.75, 0.75, 0.75);
+      geom = new THREE.BoxGeometry(1.0, 1.0, 1.0);
     }
     ensureUv1ForAo(geom);
     const mesh = new THREE.Mesh(geom, mat);

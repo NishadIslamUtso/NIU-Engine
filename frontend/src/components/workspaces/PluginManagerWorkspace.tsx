@@ -1,5 +1,5 @@
 // @ts-nocheck
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNiuEngine } from '../../state/useNiuEngine';
 import { SubLabNav } from './SubLabNav';
 import { PanelResizeRail } from '../ui/PanelResizeRail';
@@ -37,6 +37,50 @@ export const PluginManagerWorkspace: React.FC = () => {
     notify,
   } = useNiuEngine();
   const isElectron = bridgeStatus.mode === 'Embedded Core';
+  const [diskPlugins, setDiskPlugins] = useState<Array<Record<string, any>>>([]);
+  useEffect(() => {
+    const api = (window as unknown as { niu?: { scanDiskPlugins?: () => Promise<Array<Record<string, any>>> } }).niu;
+    if (api?.scanDiskPlugins) {
+      api.scanDiskPlugins().then((list) => {
+        if (Array.isArray(list)) setDiskPlugins(list);
+      }).catch(() => {});
+    }
+  }, []);
+  const allPlugins = useMemo(() => {
+    if (plugins.length > 0) return plugins;
+    if (corePlugins.length > 0) {
+      return corePlugins.map((p: any) => ({
+        id: p.name,
+        name: p.name,
+        version: p.version ?? '1.0.0',
+        runtime: 'Core Plugin',
+        category: 'Core',
+        dependencies: [],
+        permissions: [],
+        provides: Array.isArray(p.commands) ? p.commands : [],
+        vramEstimateMb: 0,
+        cpuEstimateMs: 0.1,
+        enabled: p.enabled !== false,
+        tierRequirement: 'Any',
+        description: `Loaded from engine/plugins (${Array.isArray(p.commands) ? p.commands.join(', ') : 'commands'})`,
+      }));
+    }
+    return diskPlugins.map((d: any) => ({
+      id: d.folder || d.name || 'plugin',
+      name: d.name || d.folder || 'Plugin',
+      version: d.version || '0.1.0',
+      runtime: d.kind || d.runtime || 'Macro / Native / WASM',
+      category: 'Bundled',
+      dependencies: Array.isArray(d.dependencies) ? d.dependencies : [],
+      permissions: Array.isArray(d.permissions) ? d.permissions : [],
+      provides: d.commands ? Object.keys(d.commands) : [],
+      vramEstimateMb: 0,
+      cpuEstimateMs: 0.1,
+      enabled: true,
+      tierRequirement: 'Any',
+      description: d.description || `Bundled plugin manifest: ${d.manifestPath ?? ''}`,
+    }));
+  }, [plugins, corePlugins, diskPlugins]);
 
   const toggleCorePlugin = async (name: string, enabled: boolean) => {
     const res = await runBridgeCommands([`plugin_toggle name=${name} enabled=${enabled ? 1 : 0}`]);
@@ -59,19 +103,19 @@ export const PluginManagerWorkspace: React.FC = () => {
   const [installError, setInstallError] = useState<string | null>(null);
 
   const selectedPlugin = useMemo(
-    () => plugins.find((p) => p.id === selectedId) ?? plugins[0] ?? null,
-    [plugins, selectedId]
+    () => allPlugins.find((p) => p.id === selectedId) ?? allPlugins[0] ?? null,
+    [allPlugins, selectedId]
   );
 
   const [rightWidth, setRightWidth] = useState(320);
   const budgetStats = useMemo(() => {
-    const enabled = plugins.filter((p) => p.enabled);
+    const enabled = allPlugins.filter((p) => p.enabled);
     return {
       count: enabled.length,
-      vram: enabled.reduce((a, b) => a + b.vramEstimateMb, 0),
-      cpu: enabled.reduce((a, b) => a + b.cpuEstimateMs, 0),
+      vram: enabled.reduce((a, b) => a + (b.vramEstimateMb ?? 0), 0),
+      cpu: enabled.reduce((a, b) => a + (b.cpuEstimateMs ?? 0), 0),
     };
-  }, [plugins]);
+  }, [allPlugins]);
 
   return (
     <div className="flex h-full w-full min-h-0 flex-col bg-surface-dim select-none">
@@ -87,7 +131,7 @@ export const PluginManagerWorkspace: React.FC = () => {
 
         <div className="flex items-center gap-gutter-sm shrink-0">
           <span className="hidden md:inline font-mono text-mono-sm text-on-surface-variant">
-            Active: <strong className="text-on-surface">{budgetStats.count}/{plugins.length}</strong> · VRAM{' '}
+            Active: <strong className="text-on-surface">{budgetStats.count}/{allPlugins.length}</strong> · VRAM{' '}
             <strong className="text-primary">{budgetStats.vram} MB</strong> · CPU{' '}
             <strong className="text-success">{budgetStats.cpu.toFixed(1)} ms</strong> · Tier{' '}
             <strong className="text-tertiary">{settings.deviceTier}</strong>
@@ -180,7 +224,7 @@ export const PluginManagerWorkspace: React.FC = () => {
       <div className="flex flex-1 min-h-0 min-w-0">
         {/* Plugin Registry Grid */}
         <div className="flex-1 overflow-y-auto bg-surface-container-lowest p-gutter-md grid grid-cols-1 md:grid-cols-2 gap-gutter-sm content-start">
-          {plugins.map((p) => {
+          {allPlugins.map((p) => {
             const tierBlocked =
               p.tierRequirement === 'Standard Only' && settings.deviceTier !== 'standard';
             const selected = selectedPlugin?.id === p.id;

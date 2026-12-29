@@ -358,6 +358,28 @@ interface NiuEngineContextValue {
   simState: SimState;
   simTick: number;
   simTimeSec: number;
+  simSpeedScale: number;
+  setSimSpeedScale: (scale: number) => void;
+  ualPreview: {
+    clip: string | null;
+    paused: boolean;
+    speed: number;
+    scrub: number | null;
+    targetMode: 'all' | 'selected';
+  };
+  setUalPreview: React.Dispatch<
+    React.SetStateAction<{
+      clip: string | null;
+      paused: boolean;
+      speed: number;
+      scrub: number | null;
+      targetMode: 'all' | 'selected';
+    }>
+  >;
+  visualScriptGraph: unknown;
+  setVisualScriptGraph: React.Dispatch<React.SetStateAction<unknown>>;
+  particleEmitLive: boolean;
+  setParticleEmitLive: (on: boolean) => void;
   worldTime: WorldTimeState;
   fpsEstimate: number;
   startSim: () => void;
@@ -1207,6 +1229,41 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
 
   const [frameMsSample, setFrameMsSample] = useState(16.4);
   const [simTickMsSample, setSimTickMsSample] = useState(0.64);
+  const [simSpeedScale, setSimSpeedScaleState] = useState<number>(1);
+  const [ualPreview, setUalPreview] = useState<{
+    clip: string | null;
+    paused: boolean;
+    speed: number;
+    scrub: number | null;
+    targetMode: 'all' | 'selected';
+  }>({ clip: null, paused: false, speed: 1, scrub: null, targetMode: 'all' });
+  const [visualScriptGraph, setVisualScriptGraph] = useState<unknown>(null);
+  const [particleEmitLive, setParticleEmitLive] = useState<boolean>(false);
+  const setSimSpeedScale = useCallback((scale: number) => {
+    const clamped = Math.max(0.25, Math.min(4, scale));
+    setSimSpeedScaleState(clamped);
+    if (bridgeRef.current.kind !== 'mock') {
+      void bridgeRef.current.call({ type: 'command', command: `set_time_scale ${clamped}`, params: {} });
+    }
+  }, []);
+  useEffect(() => {
+    if (!particleEmitLive || bridgeRef.current.kind === 'mock') return;
+    const id = window.setInterval(() => {
+      const rate = Math.max(10, Math.min(400, Number(particleSync.spawnRate ?? 120)));
+      const n = Math.max(1, Math.round(rate / 60));
+      const t = worldRef.current.terrain;
+      const csM = Math.max(1, t.cellSizeM || 1);
+      const cx = (t.originX + t.width * 0.5) * csM;
+      const cz = (t.originZ + t.depth * 0.5) * csM;
+      void bridgeRef.current.call({
+        type: 'command',
+        command: `emit_grain ${cx.toFixed(1)} 10.0 ${cz.toFixed(1)} ${n}`,
+        params: {},
+      });
+    }, 800);
+    return () => window.clearInterval(id);
+  }, [particleEmitLive, particleSync.spawnRate]);
+
   const baselineTotalsRef = useRef<number | null>(null);
 
   const [causalEvents, setCausalEvents] = useState<CausalEvent[]>([]);
@@ -1430,12 +1487,18 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         const res = await bridgeRef.current.call({ type: 'command', command: 'undo', params: {} });
         setBridgeStatus((prev) => ({ ...prev, commandsSent: prev.commandsSent + 1 }));
         if (res.type === 'command' && res.success) {
+          setUndoStack((prev) => {
+            if (prev.length === 0) return prev;
+            const last = prev[prev.length - 1];
+            setRedoStack((r) => [...r, last]);
+            return prev.slice(0, -1);
+          });
           appendLog('Undo', 'Rust core undid the last command', 'warn');
           await pullBridgeSnapshotRef.current();
         } else {
-          const msg = res.type === 'command' ? (res.error ?? 'refused') : 'no response';
-          appendLog('Undo', `Undo not available in Rust core yet: ${msg}`, 'error');
-          notify('Undo is not implemented in the Rust core yet', 'warn');
+          const msg = res.type === 'command' ? (res.error ?? 'nothing to undo') : 'no response';
+          appendLog('Undo', `Nothing to undo: ${msg}`, 'info');
+          notify(`Nothing to undo (${msg})`, 'info');
         }
       })();
       return;
@@ -1457,12 +1520,18 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         const res = await bridgeRef.current.call({ type: 'command', command: 'redo', params: {} });
         setBridgeStatus((prev) => ({ ...prev, commandsSent: prev.commandsSent + 1 }));
         if (res.type === 'command' && res.success) {
+          setRedoStack((prev) => {
+            if (prev.length === 0) return prev;
+            const next = prev[prev.length - 1];
+            setUndoStack((u) => [...u, next]);
+            return prev.slice(0, -1);
+          });
           appendLog('Redo', 'Rust core redid the command', 'info');
           await pullBridgeSnapshotRef.current();
         } else {
-          const msg = res.type === 'command' ? (res.error ?? 'refused') : 'no response';
-          appendLog('Redo', `Redo not available in Rust core yet: ${msg}`, 'error');
-          notify('Redo is not implemented in the Rust core yet', 'warn');
+          const msg = res.type === 'command' ? (res.error ?? 'nothing to redo') : 'no response';
+          appendLog('Redo', `Nothing to redo: ${msg}`, 'info');
+          notify(`Nothing to redo (${msg})`, 'info');
         }
       })();
       return;
@@ -2230,6 +2299,11 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
           appendLog('Terrain', `${strokeLabelRef.current}: no net terrain change sent to core`, 'info');
           return;
         }
+        setUndoStack((prev) => [
+          ...prev.slice(-(settings.undoCap - 1)),
+          { id: `tx_${Date.now()}_terrain`, label: `${strokeLabelRef.current} (${cmds.length} cells)`, cliCommand: cmds[0], timestamp: nowTime(), before, after },
+        ]);
+        setRedoStack([]);
         void (async () => {
           let failures = 0;
           let firstErr = '';
@@ -3939,6 +4013,11 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
       if (!cur.entities.some((e) => e.id === cur.selectedId)) cur.selectedId = cur.entities[0]?.id ?? 'root_main';
       cur.selectedIds = cur.selectedIds?.filter((id) => cur.entities.some((e) => e.id === id)) ?? [cur.selectedId];
       if (cur.selectedIds.length === 0) cur.selectedIds = [cur.selectedId];
+      // Reset mass baseline whenever hydrating an authoritative scene snapshot
+      const hydratedMass = computeConservationTotals(cur).entityMassKg;
+      if (baselineTotalsRef.current === null || (Math.abs(baselineTotalsRef.current - hydratedMass) > 1000 && cur.entities.length > 50)) {
+        baselineTotalsRef.current = hydratedMass;
+      }
       setActiveSnapshot(cur, false);
       setBridgeStatus((prev) => ({ ...prev, lastProbeAt: nowTime(), lastError: null, mode: 'Embedded Core', endpoint: bridgeRef.current.label }));
       appendLog('NIUBridge', `Hydrated authoritative scene from Rust core (${nodes.length} entities, tick ${res.tick}).`, 'success');
@@ -4021,6 +4100,16 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         void saveSceneViaBridge();
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n' && !isEditingText) {
+        e.preventDefault();
+        setShowNewProjectModal(true);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && !isEditingText && activeWorkspace === '3d') {
+        e.preventDefault();
+        spawnEntity('primitive', 'New Node', [0, 0]);
+        return;
+      }
       // Transport shortcuts promised by the top-bar titles (audit: were
       // previously unimplemented hints only).
       if (e.key === 'F5') {
@@ -4059,25 +4148,28 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
       }
       if (activeWorkspace === '3d') {
         const k = e.key.toLowerCase();
-        if (k === 'q') {
-          setToolMode('objects');
-          setActiveTool('Select');
-        } else if (k === 'w') {
-          setToolMode('objects');
-          setActiveTool('Move');
-        } else if (k === 'e') {
-          setToolMode('objects');
-          setActiveTool('Rotate');
-        } else if (k === 'r') {
-          setToolMode('objects');
-          setActiveTool('Scale');
-        } else if (k === 'p') {
-          setActiveTool('Place');
-        } else if (k === 'f') {
-          triggerFocusSelected();
-        } else if (k === 'escape') {
-          setArmedPaletteId(null);
-          setActiveTool('Select');
+        const rmbFly = Boolean((window as unknown as { __niuRmbFlyActive?: boolean }).__niuRmbFlyActive);
+        if (!rmbFly) {
+          if (k === 'q') {
+            setToolMode('objects');
+            setActiveTool('Select');
+          } else if (k === 'w') {
+            setToolMode('objects');
+            setActiveTool('Move');
+          } else if (k === 'e') {
+            setToolMode('objects');
+            setActiveTool('Rotate');
+          } else if (k === 'r') {
+            setToolMode('objects');
+            setActiveTool('Scale');
+          } else if (k === 'p') {
+            setActiveTool('Place');
+          } else if (k === 'f') {
+            triggerFocusSelected();
+          } else if (k === 'escape') {
+            setArmedPaletteId(null);
+            setActiveTool('Select');
+          }
         }
       }
     };
@@ -4166,6 +4258,14 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     simState,
     simTick,
     simTimeSec,
+    simSpeedScale,
+    setSimSpeedScale,
+    ualPreview,
+    setUalPreview,
+    visualScriptGraph,
+    setVisualScriptGraph,
+    particleEmitLive,
+    setParticleEmitLive,
     worldTime,
     fpsEstimate: Math.round(1000 / Math.max(1, frameMsSample)),
     startSim,

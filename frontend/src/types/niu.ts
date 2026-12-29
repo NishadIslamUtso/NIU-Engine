@@ -322,10 +322,15 @@ export interface EngineSettings {
   maxGrains: number;
   maxParticles: number;
   bloomEnabled: boolean;
+  invertMouseY?: boolean;
+  qualityPreset?: 'high' | 'balanced' | 'performance';
+  exposure?: number;
+  fogDensity?: number;
 }
 
 export interface DisplayFlags {
   sun: boolean;
+  terrain?: boolean;
   shadows: boolean;
   fog: boolean;
   chunkGrid: boolean;

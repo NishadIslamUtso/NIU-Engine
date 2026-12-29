@@ -189,8 +189,16 @@ export const VoxelWorkshopWorkspace: React.FC = () => {
   const [entityName, setEntityName] = useState('harbor_lantern_01');
   const [parts, setParts] = useState<AssemblyPart[]>(TEMPLATES.lantern.parts);
   const [selectedPartIdx, setSelectedPartIdx] = useState(0);
-  const [spawnX, setSpawnX] = useState(0.5);
-  const [spawnZ, setSpawnZ] = useState(0.5);
+  const [spawnX, setSpawnX] = useState(() => {
+    const t = world.terrain;
+    const csM = Math.max(1, t.cellSizeM || 1);
+    return Number(((t.originX + t.width * 0.45) * csM).toFixed(1));
+  });
+  const [spawnZ, setSpawnZ] = useState(() => {
+    const t = world.terrain;
+    const csM = Math.max(1, t.cellSizeM || 1);
+    return Number(((t.originZ + t.depth * 0.5) * csM).toFixed(1));
+  });
   const [leftWidth, setLeftWidth] = useState(248);
   const [rightWidth, setRightWidth] = useState(296);
   const [inspectorHeight, setInspectorHeight] = useState(290);

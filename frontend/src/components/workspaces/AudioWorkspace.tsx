@@ -32,9 +32,8 @@ export const AudioWorkspace: React.FC = () => {
     setLoading(true);
     try {
       await audioManager.loadManifest(KENNEY_ESSENTIAL_MANIFEST);
-      notify('Loaded Kenney CC0 audio samples', 'success');
-    } catch (e) {
-      notify('Failed to load some audio samples', 'warn');
+    } catch {
+      /* fallback synth remains active */
     }
     setLoading(false);
   };
@@ -213,9 +212,6 @@ export const AudioWorkspace: React.FC = () => {
                 >
                   Attach to {selectedEntity?.name ?? 'Selected'}
                 </button>
-                <div className="mt-gutter-xs flex gap-gutter-xs">
-                  <button className="flex-1 px-gutter-sm py-gutter-xs rounded-xs bg-primary-container text-on-primary-container">Attach to Selected</button>
-                </div>
               </div>
               <div className="px-gutter-xs py-gutter-xs bg-surface-container-lowest rounded-xs border border-outline-variant text-on-surface-variant text-center text-mono-xs">
                 Listener follows camera. Panner: HRTF, inverse distance.

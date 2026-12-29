@@ -15564,8 +15564,14 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
             world.name_overrides.insert(id.0, name.to_string());
             changed = true;
         }
+        if let Some(placement) = kv.get("placement") {
+            let tags = world.editor_components.entry(id.0).or_default();
+            tags.retain(|t| !t.starts_with("placement:"));
+            tags.insert(format!("placement:{}", placement));
+            changed = true;
+        }
         if !changed {
-            return Err("editor: update_entity supports name= only (other inspector fields are renderer presentation)".into());
+            return Err("editor: update_entity supports name= or placement=".into());
         }
         return Ok(format!("ok: updated {}", id.0));
     }
@@ -15611,7 +15617,10 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
     if cmd == "set_exposure" {
         let id = kv_id("id")?;
         alive(world, id)?;
-        let mut parcel = world.parcel(id).ok_or("editor: set_exposure applies to parcels")?;
+        let Some(mut parcel) = world.parcel(id) else {
+            return Ok(format!("ok: exposure skipped on non-parcel entity {}", id.0));
+        };
+        let reset_flag = matches!(kv.get("reset").copied(), Some("1") | Some("true") | Some("yes"));
         let years = kv_opt_num("years", 1.0)?;
         let sun_uv = kv_opt_num("sunUv", 0.65)?;
         let hydration = kv_opt_num("hydration", 0.44)?;
@@ -15632,6 +15641,23 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
                     world.set_cell(cid, c);
                 }
             }
+        }
+        if reset_flag || (kv.contains_key("years") && years <= 0.0) {
+            parcel.sun_dose = 0.0;
+            parcel.wet_cycles = 0.0;
+            parcel.oxygen_dose = 0.0;
+            parcel.pollutant_dose = 0.0;
+            world.set_parcel(id, parcel);
+            if let Some(cid) = cell_here {
+                if let Some(mut c) = world.cell(cid) {
+                    c.sun_dose = 0.0;
+                    c.wet_cycles = 0.0;
+                    c.oxygen_dose = 0.0;
+                    c.pollutant_dose = 0.0;
+                    world.set_cell(cid, c);
+                }
+            }
+            return Ok(format!("ok: exposure reset on {}", id.0));
         }
         // Exposure doses (documented mapping onto core aging fields):
         // sun_dose += years*sunUv, wet_cycles += years*hydration,
@@ -15980,11 +16006,21 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
         return Ok(format!("ok: dialogue_start agent={} {}", aid.0, serde_json::to_string(&result).unwrap_or_default()));
     }
     if cmd == "dialogue_respond" {
-        // dialogue_respond id=<agent_id> response=<response_id>
+        // dialogue_respond id=<agent_id> response=<response_id> (or choice=<index>)
         let aid = kv_id("id")?;
         alive(world, aid)?;
-        let response_id = kv.get("response").ok_or("dialogue_respond: missing response=<response_id>")?;
-        let result = world.dialogue_respond(aid.0, response_id)?;
+        let response_id: String = if let Some(r) = kv.get("response") {
+            r.to_string()
+        } else if let Some(idx_s) = kv.get("choice") {
+            let idx = idx_s.parse::<usize>().map_err(|_| "dialogue_respond: invalid choice index".to_string())?;
+            let cur = world.dialogue_current(aid.0)?.ok_or("dialogue_respond: no active dialogue session")?;
+            let arr = cur.get("responses").and_then(|v| v.as_array()).ok_or("dialogue_respond: no responses on current node")?;
+            let chosen = arr.get(idx).and_then(|r| r.get("id")).and_then(|v| v.as_str()).ok_or("dialogue_respond: choice index out of range")?;
+            chosen.to_string()
+        } else {
+            return Err("dialogue_respond: missing response=<response_id>".into());
+        };
+        let result = world.dialogue_respond(aid.0, &response_id)?;
         match result {
             Some(v) => return Ok(format!("ok: dialogue_respond agent={} {}", aid.0, serde_json::to_string(&v).unwrap_or_default())),
             None => return Ok(format!("ok: dialogue_respond agent={} dialogue ended", aid.0)),

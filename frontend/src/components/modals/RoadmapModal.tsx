@@ -1,37 +1,49 @@
-﻿import React from 'react';
+﻿import React, { useEffect } from 'react';
 import { useNiuEngine } from '../../state/useNiuEngine';
 
 export const RoadmapModal: React.FC = () => {
   const { showRoadmapModal, setShowRoadmapModal } = useNiuEngine();
+  useEffect(() => {
+    if (!showRoadmapModal) return;
+    const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowRoadmapModal(false); };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [showRoadmapModal, setShowRoadmapModal]);
   if (!showRoadmapModal) return null;
 
   const items = [
     {
-      phase: 'Implemented in this frontend (UI only)',
+      phase: 'Implemented in this frontend',
       status: 'Ready',
       color: 'text-success',
       details:
-        'Godot-4 single-window workbench: docks, Three.js viewport (Perspective + Ortho Top/Front, TransformControls, terrain brushes, 10m chunks), Inspector, Scene Tree, Palette (Materials / Organisms / Placeables), and all workspaces. The renderer renders Rust snapshots and sends commands via src/bridge — it never simulates.',
+        'Single-window workbench: docks, Three.js viewport (Perspective + Ortho, TransformControls, terrain brushes, chunks), Inspector, Scene Tree, Palette (Materials / Organisms / Placeables), Skeleton Selector, and all 19 workspaces.',
     },
     {
-      phase: 'Preview solvers (browser, labelled)',
-      status: 'Preview Only',
-      color: 'text-tertiary',
-      details:
-        'Particle, Physics, Animate and Soft-Tissue screens show visual authoring previews (draggable nodes, poke/drop tests, rig playback). These previews are NOT the simulation: real Chrono rigid/DEM/FSI, Cantera/Reaktoro chemistry, and PD-muscle solving run in the Rust core and stream back through the bridge.',
-    },
-    {
-      phase: 'Native desktop backend (Embedded Core)',
+      phase: 'Native C++ / CUDA Solvers (niu-core.exe)',
       status: 'Active',
       color: 'text-success',
       details:
-        'Electron main supervises niu-core over stdio JSON-lines (protocol v1, src/bridge/protocol.ts), owns native save/open dialogs, and streams authoritative scene snapshots. No HTTP ports. Note: waken-chem FFI chemistry is currently gated behind an opt-in Cargo feature (inactive in default builds).',
+        'Cantera 3.2 + Reaktoro 2.13 chemistry, Project Chrono NSC rigid bodies, explicit-cudaMalloc CUDA sm_86 Hertz-Mindlin DEM, and safe-pocket Chrono::FSI::SPH CUDA fluid pocket.',
+    },
+    {
+      phase: 'Desktop shell & AI Agent HTTP RPC',
+      status: 'Active',
+      color: 'text-success',
+      details:
+        'Electron main supervises niu-core over stdio JSON-lines (protocol v1) and serves an AI Agent HTTP/JSON RPC bridge on http://127.0.0.1:19420 (/health, /capabilities, /status, /physics_audit, /entities, /events, /command, /screenshot).',
     },
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface-dim/80 p-gutter-lg select-none">
-      <div className="w-full max-w-xl rounded-xs border border-outline-variant bg-surface-container">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-surface-dim/80 p-gutter-lg select-none"
+      onClick={() => setShowRoadmapModal(false)}
+    >
+      <div
+        className="w-full max-w-xl rounded-xs border border-outline-variant bg-surface-container"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container-low px-gutter-md py-gutter-sm">
           <span className="font-title text-title-sm text-on-surface">
             NIU Engine — Status &amp; PLAN.md Roadmap

@@ -33,6 +33,7 @@ export const SettingsWorkspace: React.FC = () => {
     settings,
     updateSettings,
     exportRustSceneSnapshot,
+    exportGameViaBridge,
     importRustSceneSnapshot,
     plugins,
     togglePlugin,
@@ -646,9 +647,16 @@ export const SettingsWorkspace: React.FC = () => {
                 <button
                   type="button"
                   onClick={downloadSave}
-                  className="px-gutter-sm py-1.5 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110"
+                  className="px-gutter-sm py-1.5 rounded-xs bg-surface-container-high border border-outline-variant text-on-surface font-label text-label-sm hover:border-primary"
                 >
                   Export Snapshot (JSON)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void exportGameViaBridge()}
+                  className="px-gutter-sm py-1.5 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110"
+                >
+                  Build Playable ({exportTarget.split(' ')[0]})
                 </button>
                 <input
                   ref={fileRef}

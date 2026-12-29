@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('niu', {
   playSnapshotSave: () => ipcRenderer.invoke('niu:playSnapshotSave'),
   playSnapshotLoad: () => ipcRenderer.invoke('niu:playSnapshotLoad'),
   installPlugin: () => ipcRenderer.invoke('niu:installPlugin'),
+  scanDiskPlugins: () => ipcRenderer.invoke('niu:scanDiskPlugins'),
   saveAssetBytes: (name: string, bytes: ArrayBuffer) => ipcRenderer.invoke('niu:saveAssetBytes', name, bytes),
   listAssets: () => ipcRenderer.invoke('niu:listAssets'),
   setAssetSettings: (name: string, settings: unknown) => ipcRenderer.invoke('niu:setAssetSettings', name, settings),

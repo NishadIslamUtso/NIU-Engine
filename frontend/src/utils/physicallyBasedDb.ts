@@ -86,6 +86,16 @@ export function normalizePbMaterial(raw: PbRawMaterial): PbNormalizedMaterial {
 
 let cachedPromise: Promise<PhysicallyBasedDatabase> | null = null;
 
+const FALLBACK_CAMERAS: Array<{ name: string; focalLength: number; sensorSize: [number, number] }> = [
+  { name: '16mm Ultra-Wide (FF 35mm)', focalLength: 16, sensorSize: [36, 24] },
+  { name: '24mm Wide (FF 35mm)', focalLength: 24, sensorSize: [36, 24] },
+  { name: '35mm Documentary (FF 35mm)', focalLength: 35, sensorSize: [36, 24] },
+  { name: '50mm Standard (FF 35mm)', focalLength: 50, sensorSize: [36, 24] },
+  { name: '85mm Portrait (FF 35mm)', focalLength: 85, sensorSize: [36, 24] },
+  { name: '135mm Telephoto (FF 35mm)', focalLength: 135, sensorSize: [36, 24] },
+  { name: '200mm Telephoto (FF 35mm)', focalLength: 200, sensorSize: [36, 24] },
+];
+
 export function loadPhysicallyBasedDb(): Promise<PhysicallyBasedDatabase> {
   if (!cachedPromise) {
     cachedPromise = fetch('./assets/pbr/physically_based_db.json')
@@ -93,21 +103,26 @@ export function loadPhysicallyBasedDb(): Promise<PhysicallyBasedDatabase> {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();
       })
-      .then((raw) => ({
-        source: raw?.source ?? 'https://physicallybased.info',
-        license: raw?.license ?? 'CC0-1.0',
-        materials: Array.isArray(raw?.materials)
-          ? raw.materials.map((m: PbRawMaterial) => normalizePbMaterial(m))
-          : [],
-        lightsources: Array.isArray(raw?.lightsources) ? raw.lightsources : [],
-        cameras: Array.isArray(raw?.cameras) ? raw.cameras : [],
-      }))
+      .then((raw) => {
+        const validCameras = Array.isArray(raw?.cameras)
+          ? raw.cameras.filter((c: { name?: unknown }) => c && typeof c.name === 'string' && c.name.trim().length > 0)
+          : [];
+        return {
+          source: raw?.source ?? 'https://physicallybased.info',
+          license: raw?.license ?? 'CC0-1.0',
+          materials: Array.isArray(raw?.materials)
+            ? raw.materials.map((m: PbRawMaterial) => normalizePbMaterial(m))
+            : [],
+          lightsources: Array.isArray(raw?.lightsources) ? raw.lightsources : [],
+          cameras: validCameras.length > 0 ? validCameras : FALLBACK_CAMERAS,
+        };
+      })
       .catch(() => ({
         source: 'https://physicallybased.info',
         license: 'CC0-1.0',
         materials: [],
         lightsources: [],
-        cameras: [],
+        cameras: FALLBACK_CAMERAS,
       }));
   }
   return cachedPromise;

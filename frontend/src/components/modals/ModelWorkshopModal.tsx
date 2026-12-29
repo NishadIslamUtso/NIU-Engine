@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { sampleTerrainHeight } from '../../data/initialWorld';
 import { useNiuEngine } from '../../state/useNiuEngine';
 import { AssemblyPart } from '../../types/niu';
@@ -12,6 +12,12 @@ export const ModelWorkshopModal: React.FC = () => {
     world,
     setActiveWorkspace,
   } = useNiuEngine();
+  useEffect(() => {
+    if (!showWorkshopModal) return;
+    const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowWorkshopModal(false); };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [showWorkshopModal, setShowWorkshopModal]);
 
   const [tab, setTab] = useState<'synth' | 'parts' | 'audit'>('synth');
   const [name, setName] = useState('salt_oak_piling');
@@ -54,8 +60,14 @@ export const ModelWorkshopModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface-dim/80 p-gutter-lg select-none">
-      <div className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-xs border border-outline-variant bg-surface-container">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-surface-dim/80 p-gutter-lg select-none"
+      onClick={() => setShowWorkshopModal(false)}
+    >
+      <div
+        className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-xs border border-outline-variant bg-surface-container"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="px-gutter-md py-gutter-sm bg-surface-container-low border-b border-outline-variant flex items-center justify-between">
           <span className="font-title text-title-sm text-on-surface">
             NIU Asset &amp; Model Workshop · Minimum-Input Synthesis
@@ -174,7 +186,7 @@ export const ModelWorkshopModal: React.FC = () => {
                       massKg,
                       assemblyParts: parts.map((p) => ({
                         ...p,
-                        position: [p.position[0], groundY + p.position[1], p.position[2]] as [number, number, number],
+                        position: [p.position[0], p.position[1], p.position[2]] as [number, number, number],
                       })),
                       components: ['RigidBody', 'ProceduralAssembly'],
                     });

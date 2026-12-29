@@ -872,6 +872,10 @@ struct SolverState {
     dem_logged: bool,
     #[cfg(feature = "sph")]
     sph_logged: bool,
+    chrono_last_ms: f64,
+    dem_last_ms: f64,
+    sph_last_ms: f64,
+    time_scale: f64,
 }
 
 /// Host-only: track connected multiplayer clients.
@@ -1036,22 +1040,30 @@ impl SolverState {
         #[cfg(feature = "chrono")]
         {
             if let Some(c) = &mut self.chrono {
+                let ch_dt = dt.min(0.05);
+                let t0 = Instant::now();
                 // Chrono owns every parcel while active: suspend the
                 // analytic gravity/collision for all tracked parcels.
                 for (id, _, _) in world.parcels() {
                     world.gravity_suspended.insert(id.0);
                 }
-                if let Err(e) = c.step_world(world, dt) {
+                if let Err(e) = c.step_world(world, ch_dt) {
                     if !self.chrono_logged {
                         eprintln!("chrono step_world failed (further errors suppressed): {}", e);
                         self.chrono_logged = true;
                     }
                 }
+                self.chrono_last_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            } else {
+                self.chrono_last_ms = 0.0;
             }
             if let (Some(d), Some(pile)) = (&mut self.dem, self.dem_pile) {
+                let dem_dt = dt.min(0.015);
+                let t0 = Instant::now();
                 let r = d
-                    .advance(dt)
+                    .advance(dem_dt)
                     .and_then(|_| d.writeback_to_world(world, waken_core::EntityId(pile)));
+                self.dem_last_ms = t0.elapsed().as_secs_f64() * 1000.0;
                 if let Err(e) = r {
                     if !self.dem_logged {
                         eprintln!(
@@ -1063,6 +1075,8 @@ impl SolverState {
                     // Auto-disable GPU DEM on CUDA kernel failure; world keeps running on rigid parcels
                     self.dem = None;
                 }
+            } else {
+                self.dem_last_ms = 0.0;
             }
         }
         #[cfg(feature = "sph")]
@@ -1070,13 +1084,16 @@ impl SolverState {
             if let Some(s) = &mut self.sph {
                 // Cap SPH step to <= 4 ms to keep Windows WDDM well below 2 s GPU TDR timeout.
                 let sph_dt = dt.min(0.004);
+                let t0 = Instant::now();
                 if let Err(e) = s.step(sph_dt) {
+                    self.sph_last_ms = t0.elapsed().as_secs_f64() * 1000.0;
                     if !self.sph_logged {
                         eprintln!("sph step failed (further errors suppressed): {}", e);
                         self.sph_logged = true;
                     }
                     return;
                 }
+                self.sph_last_ms = t0.elapsed().as_secs_f64() * 1000.0;
                 // Collect poses first to avoid borrow conflicts
                 let mut poses = Vec::new();
                 for id in &self.sph_seeded {
@@ -1098,12 +1115,104 @@ impl SolverState {
         }
     }
 
-    /// Returns Some(result) when `command` is a solver command.
+    fn data_dir_for_registries() -> Option<std::path::PathBuf> {
+        let mut starts: Vec<std::path::PathBuf> = Vec::new();
+        if let Ok(cwd) = std::env::current_dir() { starts.push(cwd); }
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(p) = exe.parent() { starts.push(p.to_path_buf()); }
+        }
+        for s in starts {
+            let mut cur = s.as_path();
+            for _ in 0..6 {
+                let d0 = cur.join("data");
+                if d0.join("species.json").exists() { return Some(d0); }
+                let d1 = cur.join("resources").join("data");
+                if d1.join("species.json").exists() { return Some(d1); }
+                match cur.parent() { Some(p) => cur = p, None => break }
+            }
+        }
+        None
+    }
+
+    /// Returns Some(result) when `command` is a solver / Godot-parity studio command.
     fn on_command(&mut self, world: &mut World, command: &str) -> Option<Result<String, String>> {
         let cmd = command.trim();
+        let is_parity = cmd == "get_physics_audit"
+            || cmd == "get_registries_json"
+            || cmd.starts_with("set_day_time_frac")
+            || cmd.starts_with("set_time_scale");
         let is_solver = cmd.starts_with("chrono_") || cmd.starts_with("dem_") || cmd.starts_with("sph_") || cmd == "chem_probe";
-        if !is_solver {
+        if !is_solver && !is_parity {
             return None;
+        }
+        if cmd == "get_physics_audit" {
+            let parcels = world.parcels();
+            let total_mass: f64 = parcels.iter().map(|(_, _, p)| p.mass.max(0.0)).sum();
+            let cells = world.terrain_snapshot();
+            let total_water: f64 = cells.iter().map(|c| c.water.max(0.0)).sum();
+            let total_pollution: f64 = cells.iter().map(|c| c.pollution.max(0.0)).sum();
+            #[cfg(feature = "chrono")]
+            let (chrono_active, dem_active, dem_backend) = (
+                self.chrono.is_some(),
+                self.dem.is_some(),
+                if self.dem_backend.is_empty() { "waken_dem_gpu_cuda_sm86".to_string() } else { self.dem_backend.clone() },
+            );
+            #[cfg(not(feature = "chrono"))]
+            let (chrono_active, dem_active, dem_backend) = (false, false, "unavailable".to_string());
+            #[cfg(feature = "sph")]
+            let sph_active = self.sph.is_some();
+            #[cfg(not(feature = "sph"))]
+            let sph_active = false;
+            let audit = serde_json::json!({
+                "tick": world.clock.tick,
+                "chrono_available": cfg!(feature = "chrono"),
+                "chrono_active": chrono_active,
+                "chrono_last_ms": self.chrono_last_ms,
+                "dem_available": cfg!(feature = "chrono"),
+                "dem_active": dem_active,
+                "dem_last_ms": self.dem_last_ms,
+                "dem_backend": dem_backend,
+                "sph_available": cfg!(feature = "sph"),
+                "sph_active": sph_active,
+                "sph_last_ms": self.sph_last_ms,
+                "chem_available": cfg!(feature = "chem"),
+                "chem_backend": if cfg!(feature = "chem") { "native_cpp_cantera_reaktoro" } else { "none" },
+                "time_scale": if self.time_scale <= 0.0 { 1.0 } else { self.time_scale },
+                "parcel_count": parcels.len(),
+                "total_parcel_mass_kg": total_mass,
+                "total_water_m3": total_water,
+                "total_pollution": total_pollution,
+                "event_count": world.recent_events(200).len(),
+            });
+            return Some(Ok(audit.to_string()));
+        }
+        if cmd == "get_registries_json" {
+            let Some(data_dir) = Self::data_dir_for_registries() else {
+                return Some(Ok("{\"materials\":[],\"species\":[],\"recipes\":[],\"disorders\":[]}".to_string()));
+            };
+            let read_or = |name: &str, fb: &str| std::fs::read_to_string(data_dir.join(name)).unwrap_or_else(|_| fb.to_string());
+            let mats = if data_dir.join("materials_extended.json").exists() { read_or("materials_extended.json", "[]") } else { read_or("materials.json", "[]") };
+            let species = read_or("species.json", "[]");
+            let recipes = read_or("recipes.json", "[]");
+            let disorders = read_or("disorders.json", "[]");
+            return Some(Ok(format!(
+                "{{\"materials\":{},\"species\":{},\"recipes\":{},\"disorders\":{}}}",
+                mats.trim(), species.trim(), recipes.trim(), disorders.trim()
+            )));
+        }
+        if cmd.starts_with("set_day_time_frac") {
+            let arg = cmd.split_whitespace().nth(1).unwrap_or("0.35");
+            let frac = arg.parse::<f64>().unwrap_or(0.35).clamp(0.0, 0.999);
+            let tpd = world.calendar.ticks_per_day.max(1) as f64;
+            let cur_day = (world.clock.tick as f64 / tpd).floor();
+            world.clock.tick = (cur_day * tpd + frac * tpd).round().max(0.0) as u64;
+            return Some(Ok(format!("ok: day_time_frac={:.3} tick={}", frac, world.clock.tick)));
+        }
+        if cmd.starts_with("set_time_scale") {
+            let arg = cmd.split_whitespace().nth(1).unwrap_or("1.0");
+            let scale = arg.parse::<f64>().unwrap_or(1.0).clamp(0.25, 4.0);
+            self.time_scale = scale;
+            return Some(Ok(format!("ok: time_scale={:.2}", scale)));
         }
         Some(self.dispatch(world, cmd))
     }
@@ -1806,6 +1915,16 @@ fn load_optional_data_packs(world: &mut World, scenario_path: Option<&std::path:
             Err(e) => eprintln!("Warning: failed to read {}: {}", sp_path.display(), e),
         }
     }
+    let rec_path = data_dir.join("recipes.json");
+    if rec_path.exists() {
+        match fs::read_to_string(&rec_path) {
+            Ok(text) => match world.load_recipes_json(&text) {
+                Ok(()) => eprintln!("Loaded recipes registry from {}", rec_path.display()),
+                Err(e) => eprintln!("Warning: failed to load {}: {}", rec_path.display(), e),
+            },
+            Err(e) => eprintln!("Warning: failed to read {}: {}", rec_path.display(), e),
+        }
+    }
 }
 
 fn main() {
@@ -1910,8 +2029,10 @@ fn main() {
             if running {
                 let now = Instant::now();
                 if now >= next_tick_at {
+                    let tscale = if solvers.time_scale <= 0.0 { 1.0 } else { solvers.time_scale.clamp(0.25, 4.0) };
                     let interval_sec = world.tick_interval_irl_sec();
-                    let interval = Duration::from_secs_f64(interval_sec);
+                    let wall_interval_sec = (interval_sec / tscale).max(0.055);
+                    let interval = Duration::from_secs_f64(wall_interval_sec);
                     let result = catch_unwind(AssertUnwindSafe(|| {
                         let dt = interval_sec.min(0.25);
                         let tick_start = Instant::now();
@@ -2271,6 +2392,10 @@ fn main() {
                                 let mut caps: Vec<String> = CAPABILITIES.iter().map(|s| s.to_string()).collect();
                                 caps.extend(enabled_command_names(&plugins));
                                 caps.push("script_define".to_string());
+                                caps.push("get_physics_audit".to_string());
+                                caps.push("get_registries_json".to_string());
+                                caps.push("set_day_time_frac".to_string());
+                                caps.push("set_time_scale".to_string());
                                 if net_host.is_some() {
                                     caps.push("multiplayer_host".to_string());
                                 }

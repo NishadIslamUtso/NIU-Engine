@@ -97,8 +97,7 @@ export const BodilyWorkspace: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  stepSimTicks(10);
-                  setTimeout(() => void loadAll(), 350);
+                  void Promise.resolve(stepSimTicks(10)).finally(() => void loadAll());
                 }}
                 className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-primary hover:border-primary"
               >

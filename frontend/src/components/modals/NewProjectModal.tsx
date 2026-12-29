@@ -1,13 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNiuEngine } from '../../state/useNiuEngine';
 import { NEW_PROJECT_TEMPLATES, NewProjectTemplate } from '../../data/projectTemplates';
 
 export const NewProjectModal: React.FC = () => {
   const { showNewProjectModal, setShowNewProjectModal, createNewProject } = useNiuEngine();
   const [selectedTemplate, setSelectedTemplate] = useState<string>('empty');
-  if (!showNewProjectModal) return null;
-
+  useEffect(() => {
+    if (!showNewProjectModal) return;
+    const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowNewProjectModal(false); };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [showNewProjectModal, setShowNewProjectModal]);
   const template = NEW_PROJECT_TEMPLATES.find(t => t.id === selectedTemplate) || NEW_PROJECT_TEMPLATES[0];
+  const preview = useMemo(() => template.buildSnapshot(), [template]);
+  if (!showNewProjectModal) return null;
 
   const handleCreate = () => {
     createNewProject(template.id);
@@ -15,8 +21,14 @@ export const NewProjectModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface-dim/80 p-gutter-lg select-none">
-      <div className="w-full max-w-2xl rounded-xs border border-outline-variant bg-surface-container">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-surface-dim/80 p-gutter-lg select-none"
+      onClick={() => setShowNewProjectModal(false)}
+    >
+      <div
+        className="w-full max-w-2xl rounded-xs border border-outline-variant bg-surface-container"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container-low px-gutter-md py-gutter-sm">
           <span className="font-title text-title-sm text-on-surface">
             New Project
@@ -66,13 +78,13 @@ export const NewProjectModal: React.FC = () => {
             <p className="font-body text-body-xs text-on-surface-variant">{template.description}</p>
             <div className="flex flex-wrap gap-1">
               <span className="px-2 py-0.5 rounded text-mono-xs bg-surface-container-highest text-on-surface-variant">
-                Entities: {template.buildSnapshot().entities.length}
+                Entities: {preview.entities.length}
               </span>
               <span className="px-2 py-0.5 rounded text-mono-xs bg-surface-container-highest text-on-surface-variant">
-                Terrain: {template.buildSnapshot().terrain.hasTerrain ? 'Yes' : 'No'}
+                Terrain: {preview.terrain.hasTerrain ? 'Yes' : 'No'}
               </span>
               <span className="px-2 py-0.5 rounded text-mono-xs bg-surface-container-highest text-on-surface-variant">
-                Water: {template.buildSnapshot().terrain.hasWater ? 'Yes' : 'No'}
+                Water: {preview.terrain.hasWater ? 'Yes' : 'No'}
               </span>
             </div>
           </div>
@@ -87,7 +99,7 @@ export const NewProjectModal: React.FC = () => {
             <button
               type="button"
               onClick={handleCreate}
-              className="rounded-xs border border-primary bg-primary-container px-gutter-md py-gutter-xs font-label text-label-sm text-on-primary"
+              className="rounded-xs border border-primary bg-primary-container px-gutter-md py-gutter-xs font-label text-label-sm text-on-primary-container hover:brightness-110"
             >
               Create Project
             </button>

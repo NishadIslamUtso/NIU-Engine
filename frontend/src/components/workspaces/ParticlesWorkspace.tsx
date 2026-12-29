@@ -18,7 +18,7 @@ const INITIAL_PARTICLE_NODES: ParticleNode[] = [
   { id: 'emit', title: 'CoastalSprayEmitter', subtitle: 'Rate: 120 grains/s', x: 32, y: 48, color: '#9ECAFF', kind: 'EMITTER' },
   { id: 'dem', title: 'ChronoDEM_Granular', subtitle: 'Hertz-Mindlin repose 32°', x: 32, y: 164, color: '#7FB2E5', kind: 'SOLVER' },
   { id: 'fsi', title: 'ChronoFSI_Solver', subtitle: 'Saline drag + Archimedes', x: 280, y: 80, color: '#63B85A', kind: 'SOLVER' },
-  { id: 'render', title: 'GPU_PointRenderer', subtitle: 'Lit WebGL2 / Mock Preview', x: 520, y: 120, color: '#98CBFF', kind: 'OUTPUT' },
+  { id: 'render', title: 'GPU_PointRenderer', subtitle: 'Lit WebGL2 Preview', x: 520, y: 120, color: '#98CBFF', kind: 'OUTPUT' },
 ];
 
 const INITIAL_EDGES: Array<[string, string]> = [
@@ -28,7 +28,7 @@ const INITIAL_EDGES: Array<[string, string]> = [
 ];
 
 export const ParticlesWorkspace: React.FC = () => {
-  const { settings, simTick, particleSync, setParticleSync, runtimeMetrics, notify, runBridgeCommands, startSim, bridgeStatus } =
+  const { settings, simTick, particleSync, setParticleSync, setParticleEmitLive, runtimeMetrics, notify, runBridgeCommands, startSim, bridgeStatus } =
     useNiuEngine();
   const [nodes, setNodes] = useState<ParticleNode[]>(() => {
     try {
@@ -103,49 +103,10 @@ export const ParticlesWorkspace: React.FC = () => {
   nodesRef.current = nodes;
   const emittedIdsRef = useRef<string[]>([]);
 
-  // Live emission: spawn real dynamic grain parcels in the core at the
-  // first emitter node's world position (graph coords mapped to the
-  // starter terrain extent), capped with oldest-first cleanup.
+  // Hoist live emission state to useNiuEngine so emitting continues when switching to the 3D viewport!
   useEffect(() => {
-    if (!particleSync.enabled || bridgeStatus.mode !== 'Embedded Core') return;
-    startSim();
-    const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-    const spawnBatch = async () => {
-      const prof = profileRef.current;
-      if (!prof) return; // emission is gated on a successful Compile
-      const emitter =
-        nodesRef.current.find((n) => n.id === prof.emitterId) ??
-        nodesRef.current.find((n) => n.kind === 'EMITTER') ??
-        nodesRef.current[0];
-      if (!emitter) return;
-      const perTick = Math.max(1, Math.round(prof.rate / 4));
-      const spread = Math.tan(((prof.repose * Math.PI) / 180) * 0.35);
-      const baseX = clamp((emitter.x - 270) / 200, -1.2, 1.2);
-      const baseZ = clamp((emitter.y - 140) / 140, -1.2, 1.2);
-      const cmds: string[] = [];
-      for (let i = 0; i < perTick; i++) {
-        const a = Math.random() * Math.PI * 2;
-        const r = Math.random() * spread;
-        const wx = clamp(baseX + Math.cos(a) * r, -1.4, 1.4);
-        const wz = clamp(baseZ + Math.sin(a) * r, -1.4, 1.4);
-        cmds.push(
-          `apply_editor_command spawn_entity kind=sphere dynamic=1 name=emit_grain x=${wx.toFixed(2)} y=2.5 z=${wz.toFixed(2)} overlap=1`
-        );
-      }
-      const res = await runBridgeCommands(cmds);
-      for (const r of res) {
-        const m = r.output.match(/(\d+)\s*$/);
-        if (r.ok && m) emittedIdsRef.current.push(m[1]);
-      }
-      if (emittedIdsRef.current.length > 120) {
-        const old = emittedIdsRef.current.splice(0, emittedIdsRef.current.length - 120);
-        await runBridgeCommands([`apply_editor_command delete_entity id=${old.join(',')}`]);
-      }
-    };
-    const t = setInterval(() => void spawnBatch(), 250);
-    void spawnBatch();
-    return () => clearInterval(t);
-  }, [particleSync.enabled, bridgeStatus.mode, runBridgeCommands, startSim]);
+    setParticleEmitLive(Boolean(particleSync.enabled));
+  }, [particleSync.enabled, setParticleEmitLive]);
 
   useEffect(() => {
     const canvas = previewRef.current;

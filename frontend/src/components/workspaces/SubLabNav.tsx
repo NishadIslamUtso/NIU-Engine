@@ -23,10 +23,11 @@ export const SubLabNav: React.FC = () => {
   const { activeWorkspace, setActiveWorkspace } = useNiuEngine();
 
   return (
-    <div className="h-7 shrink-0 bg-surface-container-lowest border-b border-outline-variant px-gutter-sm flex items-center gap-gutter-2xs overflow-x-auto no-scrollbar select-none">
-      <span className="font-mono text-mono-xs uppercase tracking-wider text-on-surface-variant shrink-0 mr-1.5">
+    <div className="h-7 shrink-0 bg-surface-container-lowest border-b border-outline-variant px-gutter-xs flex items-center gap-gutter-2xs select-none">
+      <span className="font-mono text-mono-xs uppercase tracking-wider text-on-surface-variant shrink-0 mr-1">
         NIU Sub-Lab
       </span>
+      <div className="toolbar-scroll flex min-w-0 flex-1 items-center gap-gutter-2xs overflow-x-auto">
       {SUB_LABS.map((lab) => {
         const active = activeWorkspace === lab.id;
         return (
@@ -44,6 +45,7 @@ export const SubLabNav: React.FC = () => {
           </button>
         );
       })}
+      </div>
     </div>
   );
 };

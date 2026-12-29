@@ -58,6 +58,20 @@ export const ScriptWorkspace: React.FC = () => {
     }
     const names = Object.keys(stored);
     if (!names.length) {
+      if (virtualFiles.filter((f) => f.kind === 'script').length === 0) {
+        const starters: Array<[string, string]> = [
+          ['village_status.txt', '# Inspect village telemetry & active agents\nstatus\nlist_agents\n'],
+          ['weather_erosion.txt', '# Trigger light rain + hydraulic erosion\nclimate rain\nerode_hydraulic 120\n'],
+          ['market_supply.txt', '# Spawn a wooden supply crate in the plaza\nspawn_entity kind=barrel name=market_supply_01 x=534 y=6 z=608\n'],
+        ];
+        for (const [nm, body] of starters) {
+          createVirtualFile('res://scripts', nm, 'script');
+          try { stored[nm] = body; } catch {}
+        }
+        try { localStorage.setItem('niu-scripts-v1', JSON.stringify(stored)); } catch {}
+        seededRef.current = 'created';
+        return;
+      }
       seededRef.current = 'done';
       return;
     }

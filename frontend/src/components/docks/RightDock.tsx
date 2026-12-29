@@ -173,21 +173,31 @@ export const RightDock: React.FC = () => {
     );
   }, [selectedEntity, matDraft, yearsDraft, uvDraft, hydDraft, saltDraft, materialSpecs]);
 
-  // Dynamic fixed 10m chunks covering terrain bounds
-  const chunkGridMeta = useMemo(() => {
+  // Dynamic fixed 10m chunks covering terrain bounds — bounded 7×7 neighborhood around activeChunk so large worlds never render 10,000 DOM buttons!
+  const chunkBounds = useMemo(() => {
     const t = world.terrain;
     const minCx = Math.floor(t.originX / CHUNK_SIZE_M);
-    const maxCx = Math.ceil((t.originX + t.width) / CHUNK_SIZE_M) - 1;
+    const maxCx = Math.max(minCx, Math.ceil((t.originX + t.width) / CHUNK_SIZE_M) - 1);
     const minCz = Math.floor(t.originZ / CHUNK_SIZE_M);
-    const maxCz = Math.ceil((t.originZ + t.depth) / CHUNK_SIZE_M) - 1;
+    const maxCz = Math.max(minCz, Math.ceil((t.originZ + t.depth) / CHUNK_SIZE_M) - 1);
+    return { minCx, maxCx, minCz, maxCz, total: (maxCx - minCx + 1) * (maxCz - minCz + 1) };
+  }, [world.terrain]);
+  const chunkGridMeta = useMemo(() => {
+    const { minCx, maxCx, minCz, maxCz } = chunkBounds;
+    const [ax, az] = world.activeChunk;
+    const r = 2; // compact 5×5 window centered on active chunk (max 25 buttons)
+    const sx = Math.max(minCx, Math.min(Math.max(minCx, maxCx - 2 * r), ax - r));
+    const ex = Math.min(maxCx, sx + 2 * r);
+    const sz = Math.max(minCz, Math.min(Math.max(minCz, maxCz - 2 * r), az - r));
+    const ez = Math.min(maxCz, sz + 2 * r);
     const coords: Array<[number, number]> = [];
-    for (let cz = minCz; cz <= maxCz; cz++) {
-      for (let cx = minCx; cx <= maxCx; cx++) {
+    for (let cz = sz; cz <= ez; cz++) {
+      for (let cx = sx; cx <= ex; cx++) {
         coords.push([cx, cz]);
       }
     }
     return coords;
-  }, [world.terrain]);
+  }, [chunkBounds, world.activeChunk]);
 
   const handleVectorEdit = (
     field: 'position' | 'rotation' | 'scale',
@@ -379,20 +389,21 @@ export const RightDock: React.FC = () => {
               ))) && (
             <div className="flex items-center justify-between gap-2 border-b border-outline-variant bg-surface-container-low px-gutter-sm py-gutter-xs">
               <span className="font-label text-label-sm text-on-surface-variant shrink-0">Live Skeleton</span>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 shrink-0">
                 {(
                   [
-                    ['auto', 'Auto'],
-                    ['on', 'Force ON'],
-                    ['off', 'Force OFF'],
+                    ['auto', 'Auto', 'Auto (follows Skeletons menu)'],
+                    ['on', 'ON', 'Force ON for this entity'],
+                    ['off', 'OFF', 'Force OFF for this entity'],
                   ] as const
-                ).map(([mode, label]) => {
+                ).map(([mode, label, tip]) => {
                   const cur = displayFlags.skelOverrides?.[selectedEntity.id] ?? 'auto';
                   const active = cur === mode;
                   return (
                     <button
                       key={mode}
                       type="button"
+                      title={tip}
                       onClick={() =>
                         setDisplayFlags((prev) => {
                           const nextOv = { ...(prev.skelOverrides ?? {}) };
@@ -401,7 +412,7 @@ export const RightDock: React.FC = () => {
                           return { ...prev, skelOverrides: nextOv };
                         })
                       }
-                      className={`rounded-xs border px-gutter-xs py-0.5 font-mono text-mono-xs ${
+                      className={`whitespace-nowrap rounded-xs border px-1.5 py-0.5 font-mono text-mono-xs ${
                         active
                           ? mode === 'off'
                             ? 'border-error bg-error/15 text-error'
@@ -460,6 +471,36 @@ export const RightDock: React.FC = () => {
                   className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-primary hover:border-primary"
                 >
                   Medical
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await runBridgeCommands([`heal ${selectedEntity.id}`]);
+                    notify(res[0]?.output ?? 'Healed', res[0]?.ok ? 'success' : 'warn');
+                  }}
+                  className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-success hover:border-success"
+                >
+                  Heal
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await runBridgeCommands([`feed ${selectedEntity.id}`]);
+                    notify(res[0]?.output ?? 'Fed', res[0]?.ok ? 'success' : 'warn');
+                  }}
+                  className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary"
+                >
+                  Feed
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await runBridgeCommands([`give ${selectedEntity.id} goods 5`]);
+                    notify(res[0]?.output ?? 'Gave 5 goods', res[0]?.ok ? 'success' : 'warn');
+                  }}
+                  className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary"
+                >
+                  +5 Goods
                 </button>
                 <button
                   type="button"
@@ -588,14 +629,20 @@ export const RightDock: React.FC = () => {
           )}
           {selectedEntity.partKind === 'plant' && (
             <div className="flex items-center justify-between gap-2 border-b border-outline-variant bg-surface-container-low px-gutter-sm py-gutter-xs font-mono text-mono-xs">
-              <span className="text-on-surface-variant shrink-0">Size</span>
+              <span className="text-on-surface-variant shrink-0">Size ({(selectedEntity.sizeMul ?? 1).toFixed(1)}×)</span>
               <input
+                key={`sz-${selectedEntity.id}`}
                 type="range"
                 min={0.3}
                 max={3.0}
                 step={0.1}
                 defaultValue={selectedEntity.sizeMul ?? 1}
-                onMouseUp={async (e) => {
+                onPointerUp={async (e) => {
+                  const v = Number((e.target as HTMLInputElement).value);
+                  const res = await runBridgeCommands([`apply_editor_command organism_set id=${selectedEntity.id} field=size_mul value=${v}`]);
+                  notify(res[0]?.output ?? 'Size updated', res[0]?.ok ? 'success' : 'warn');
+                }}
+                onKeyUp={async (e) => {
                   const v = Number((e.target as HTMLInputElement).value);
                   const res = await runBridgeCommands([`apply_editor_command organism_set id=${selectedEntity.id} field=size_mul value=${v}`]);
                   notify(res[0]?.output ?? 'Size updated', res[0]?.ok ? 'success' : 'warn');
@@ -650,24 +697,22 @@ export const RightDock: React.FC = () => {
           )}
 
           {/* Identity */}
-          <div className="border-b border-outline-variant bg-surface-container-high px-gutter-sm py-gutter-xs font-title text-title-sm text-on-surface flex items-center justify-between gap-gutter-xs">
-            <span>Identity</span>
-            <div className="flex items-center gap-gutter-xs">
-              <input
-                type="text"
-                placeholder="Filter properties…"
-                value={inspectorFilter}
-                onChange={(e) => setInspectorFilter(e.target.value)}
-                className="w-40 rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-mono text-mono-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPresetModal((v) => !v)}
-                className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary"
-              >
-                Presets
-              </button>
-            </div>
+          <div className="border-b border-outline-variant bg-surface-container-high px-gutter-sm py-gutter-xs font-title text-title-sm text-on-surface flex items-center gap-gutter-xs min-w-0">
+            <span className="shrink-0 whitespace-nowrap">Identity</span>
+            <input
+              type="text"
+              placeholder="Filter…"
+              value={inspectorFilter}
+              onChange={(e) => setInspectorFilter(e.target.value)}
+              className="flex-1 min-w-0 rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs font-mono text-mono-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPresetModal((v) => !v)}
+              className="shrink-0 whitespace-nowrap rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 font-label text-label-sm text-on-surface hover:border-primary"
+            >
+              Presets
+            </button>
           </div>
           {showPresetModal && (
             <div className="border-b border-primary/50 bg-surface-container p-gutter-sm flex flex-col gap-1.5 font-mono text-mono-xs">
@@ -706,17 +751,41 @@ export const RightDock: React.FC = () => {
               {presets.length > 0 && (
                 <div className="flex flex-wrap gap-1 pt-1 border-t border-outline-variant">
                   {presets.map((p, idx) => (
-                    <button
+                    <span
                       key={`${p.name}-${idx}`}
-                      type="button"
-                      onClick={() => {
-                        selectedIds.forEach((eid) => updateEntity(eid, p.properties as Record<string, any>, `Apply saved preset ${p.name}`, `apply_editor_command preset id=${eid} name=${p.name}`));
-                        setShowPresetModal(false);
-                      }}
-                      className="rounded-xs border border-outline-variant bg-surface-container-high px-1.5 py-0.5 text-primary hover:border-primary"
+                      className="inline-flex items-center gap-1 rounded-xs border border-outline-variant bg-surface-container-high px-1.5 py-0.5 text-primary"
                     >
-                      {p.name}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const pp = p.properties as Record<string, any>;
+                          selectedIds.forEach((eid) =>
+                            updateEntity(
+                              eid,
+                              pp,
+                              `Apply saved preset ${p.name}`,
+                              `apply_editor_command set_exposure id=${eid} years=${pp.years ?? 0} hydration=${pp.hydration ?? 0.25} saltMolKg=${pp.saltMolKg ?? 0}${Number(pp.years ?? 0) <= 0 ? ' reset=1' : ''}`
+                            )
+                          );
+                          setShowPresetModal(false);
+                        }}
+                        className="hover:underline"
+                      >
+                        {p.name}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete preset ${p.name}`}
+                        onClick={() => {
+                          const next = presets.filter((_, i) => i !== idx);
+                          setPresets(next);
+                          savePresets(next);
+                        }}
+                        className="text-on-surface-variant hover:text-error"
+                      >
+                        ×
+                      </button>
+                    </span>
                   ))}
                 </div>
               )}
@@ -990,6 +1059,7 @@ export const RightDock: React.FC = () => {
                   setSaltDraft(0);
                   setHydDraft(0.25);
                   applyMaterialExposure(selectedEntity.id, matDraft, 0, uvDraft, 0.25, 0);
+                  void runBridgeCommands([`apply_editor_command set_exposure id=${selectedEntity.id} years=0 sunUv=0 hydration=0.25 saltMolKg=0 reset=1`]);
                 }}
                 className="rounded-xs border border-outline-variant bg-surface-container-high py-gutter-xs font-label text-label-sm text-on-surface hover:border-primary"
               >
@@ -1065,7 +1135,12 @@ export const RightDock: React.FC = () => {
                 key={mode}
                 type="button"
                 onClick={() =>
-                  updateEntity(selectedEntity.id, { placement: mode }, `Set placement ${mode}`)
+                  updateEntity(
+                    selectedEntity.id,
+                    { placement: mode },
+                    `Set placement ${mode}`,
+                    `apply_editor_command update_entity id=${selectedEntity.id} placement=${mode}`
+                  )
                 }
                 className={`rounded-xs py-gutter-2xs font-label text-label-sm ${
                   selectedEntity.placement === mode
@@ -1080,17 +1155,22 @@ export const RightDock: React.FC = () => {
         </div>
       )}
 
+      {/* EMPTY STATE */}
+      {(tab === 'inspector' || tab === 'node') && !selectedEntity && (
+        <div className="flex flex-1 items-center justify-center p-gutter-md text-center font-mono text-mono-sm text-on-surface-variant">
+          Select an entity in the Scene Tree or 3D viewport to inspect its properties.
+        </div>
+      )}
+
       {/* NODE TAB */}
       {tab === 'node' && selectedEntity && (
         <div className="flex flex-1 flex-col gap-gutter-sm p-gutter-sm font-mono text-mono-sm">
           <div className="flex flex-col gap-gutter-xs rounded-xs border border-outline-variant bg-surface-container p-gutter-sm">
-            <span className="text-on-surface">Groups: {selectedEntity.groups.join(', ')}</span>
-            <span className="text-on-surface-variant">
-              Signals: condition_changed(f32), colonized(id)
-            </span>
-            <span className="text-primary">
-              Collision Proxy: BoxCollider ({selectedEntity.nodeType})
-            </span>
+            <span className="text-on-surface">Name: {selectedEntity.name} ({selectedEntity.id})</span>
+            <span className="text-on-surface-variant">Kind: {selectedEntity.partKind} · Node: {selectedEntity.nodeType}</span>
+            <span className="text-on-surface-variant">Groups: {selectedEntity.groups.length ? selectedEntity.groups.join(', ') : 'none'}</span>
+            <span className="text-on-surface-variant">Material: {selectedEntity.material} · Mass: {selectedEntity.massKg} kg</span>
+            <span className="text-primary">Components: {selectedEntity.components.length ? selectedEntity.components.join(', ') : 'none'}</span>
           </div>
           <button
             type="button"
@@ -1165,7 +1245,10 @@ export const RightDock: React.FC = () => {
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-1">
+          <div className="text-mono-xs text-on-surface-variant">
+            Showing {chunkGridMeta.length} nearby chunks of {chunkBounds.total} total (bounds {chunkBounds.minCx}..{chunkBounds.maxCx}, {chunkBounds.minCz}..{chunkBounds.maxCz})
+          </div>
+          <div className="grid grid-cols-5 gap-1">
             {chunkGridMeta.map(([cx, cz]) => {
               const isActive = cx === world.activeChunk[0] && cz === world.activeChunk[1];
               return (
@@ -1173,40 +1256,33 @@ export const RightDock: React.FC = () => {
                   key={`${cx}_${cz}`}
                   type="button"
                   onClick={() => setActiveChunk(cx, cz)}
-                  className={`rounded-xs border px-2 py-1 ${
+                  className={`rounded-xs border px-1 py-1 text-mono-xs ${
                     isActive
                       ? 'border-primary bg-primary-container text-on-primary-container'
                       : 'border-outline-variant bg-surface-container text-on-surface-variant hover:border-primary'
                   }`}
                 >
-                  ({cx},{cz})
+                  {cx},{cz}
                 </button>
               );
             })}
           </div>
 
           <div className="grid grid-cols-3 gap-1 text-mono-sm">
-            <button
-              type="button"
-              onClick={() => setActiveChunk(45, 49)}
-              className="truncate rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-1 text-on-surface-variant hover:border-primary"
-            >
-              Town Square
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveChunk(32, 42)}
-              className="truncate rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-1 text-on-surface-variant hover:border-primary"
-            >
-              Farmlands
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveChunk(56, 54)}
-              className="truncate rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-1 text-on-surface-variant hover:border-primary"
-            >
-              River Docks
-            </button>
+            {([
+              ['Town Square', Math.round((chunkBounds.minCx + chunkBounds.maxCx) * 0.48), Math.round((chunkBounds.minCz + chunkBounds.maxCz) * 0.50)],
+              ['Farmlands', Math.round((chunkBounds.minCx + chunkBounds.maxCx) * 0.32), Math.round((chunkBounds.minCz + chunkBounds.maxCz) * 0.42)],
+              ['River Docks', Math.round((chunkBounds.minCx + chunkBounds.maxCx) * 0.62), Math.round((chunkBounds.minCz + chunkBounds.maxCz) * 0.56)],
+            ] as const).map(([label, cx, cz]) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => setActiveChunk(cx, cz)}
+                className="truncate rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-1 text-on-surface-variant hover:border-primary"
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
           <div className="flex flex-col gap-gutter-2xs rounded-xs border border-outline-variant bg-surface-container p-gutter-sm">

@@ -383,21 +383,48 @@ export const EmotionWorkspace: React.FC = () => {
                   </pre>
                   <div className="flex flex-wrap items-center gap-1">
                     <span className="font-mono text-mono-xs text-on-surface-variant">Respond:</span>
-                    {[0, 1, 2].map((idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        disabled={!selectedAgentId}
-                        onClick={async () => {
-                          const res = await runBridgeCommands([`dialogue_respond id=${selectedAgentId} choice=${idx}`]);
-                          setDialogueOut((prev) => `${prev}\n[choice ${idx}] ${res[0]?.output ?? ''}`);
-                          await loadAll();
-                        }}
-                        className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-mono text-mono-xs text-on-surface hover:border-primary disabled:opacity-40"
-                      >
-                        Choice {idx + 1}
-                      </button>
-                    ))}
+                    {(() => {
+                      const jsonIdx = dialogueOut.indexOf('{');
+                      let parsedResps: Array<{ id: string; text: string }> = [];
+                      if (jsonIdx >= 0) {
+                        try {
+                          const obj = JSON.parse(dialogueOut.slice(jsonIdx));
+                          if (Array.isArray(obj?.responses)) parsedResps = obj.responses;
+                        } catch { /* ignore */ }
+                      }
+                      if (parsedResps.length > 0) {
+                        return parsedResps.map((r) => (
+                          <button
+                            key={r.id}
+                            type="button"
+                            disabled={!selectedAgentId}
+                            onClick={async () => {
+                              const res = await runBridgeCommands([`dialogue_respond id=${selectedAgentId} response=${r.id}`]);
+                              setDialogueOut(res[0]?.output ?? '');
+                              await loadAll();
+                            }}
+                            className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-mono text-mono-xs text-on-surface hover:border-primary disabled:opacity-40"
+                          >
+                            {r.text}
+                          </button>
+                        ));
+                      }
+                      return [0, 1, 2].map((idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          disabled={!selectedAgentId}
+                          onClick={async () => {
+                            const res = await runBridgeCommands([`dialogue_respond id=${selectedAgentId} choice=${idx}`]);
+                            setDialogueOut(res[0]?.output ?? '');
+                            await loadAll();
+                          }}
+                          className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-mono text-mono-xs text-on-surface hover:border-primary disabled:opacity-40"
+                        >
+                          Choice {idx + 1}
+                        </button>
+                      ));
+                    })()}
                   </div>
                 </>
               )}

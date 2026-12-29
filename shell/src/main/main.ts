@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import * as crypto from 'crypto';
 import path from 'path';
 import * as fs from 'fs';
+import * as http from 'http';
 import readline from 'readline';
 
 // Enable WebGPU hardware/software adapter access in Electron 32
@@ -396,6 +397,28 @@ app.whenReady().then(() => {
     host: NET_HOST || null,
     client: NET_CLIENT || null,
   }));
+  ipcMain.handle('niu:scanDiskPlugins', () => {
+    try {
+      const root = pluginsRoot();
+      if (!fs.existsSync(root)) return [];
+      const entries = fs.readdirSync(root, { withFileTypes: true });
+      const out: Array<Record<string, unknown>> = [];
+      for (const e of entries) {
+        if (!e.isDirectory()) continue;
+        const manifestPath = path.join(root, e.name, 'plugin.json');
+        if (!fs.existsSync(manifestPath)) continue;
+        try {
+          const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+          out.push({ folder: e.name, manifestPath, ...raw });
+        } catch (err) {
+          out.push({ folder: e.name, manifestPath, name: e.name, error: String(err) });
+        }
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  });
   ipcMain.handle('niu:playerMode', () => PLAYER_MODE);
   // Frameless window controls (drawn in the editor top bar).
   ipcMain.handle('niu:winMinimize', (e) => {
@@ -680,6 +703,7 @@ const upsertIndex = (name: string, filePath: string, size: number): AssetIndexEn
     }
   });
   createWindow();
+  startAiRpcBridge();
   startLocalLlmIfPresent();
   // Autosave: every 2 minutes, snapshot via the core to userData (previous
   // autosave kept as .bak). Recovery is explicit (Open dialog on the
@@ -750,7 +774,68 @@ function stopLocalLlm(): void {
   localLlmProc = null;
 }
 
+let aiRpcServer: http.Server | null = null;
+
+function startAiRpcBridge(): void {
+  if (aiRpcServer || process.env.NIU_DISABLE_AI_RPC === '1') return;
+  const PORT = Number(process.env.NIU_AI_RPC_PORT || 19420);
+  const sendJson = (res: http.ServerResponse, code: number, payload: unknown) => {
+    res.writeHead(code, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+    res.end(JSON.stringify(payload));
+  };
+  const srv = http.createServer(async (req, res) => {
+    const urlPath = (req.url || '/').split('?')[0];
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' });
+      res.end();
+      return;
+    }
+    try {
+      if (urlPath === '/health') return sendJson(res, 200, { ok: true, app: 'NIU Engine Studio', port: PORT });
+      if (urlPath === '/capabilities') return sendJson(res, 200, await core.call({ type: 'capabilities' }));
+      if (urlPath === '/status') return sendJson(res, 200, await core.call({ type: 'status' }));
+      if (urlPath === '/physics_audit') return sendJson(res, 200, await core.call({ type: 'command', command: 'get_physics_audit', params: {} }));
+      if (urlPath === '/entities') return sendJson(res, 200, await core.call({ type: 'entities' }));
+      if (urlPath === '/events') return sendJson(res, 200, await core.call({ type: 'events' }));
+      if (urlPath === '/screenshot') {
+        const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+        if (!win) return sendJson(res, 503, { ok: false, error: 'no window' });
+        const img = await win.webContents.capturePage();
+        const buf = img.toPNG();
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': String(buf.length) });
+        res.end(buf);
+        return;
+      }
+      if (urlPath === '/command' && req.method === 'POST') {
+        let body = '';
+        for await (const chunk of req) body += String(chunk);
+        const parsed = body ? JSON.parse(body) : {};
+        const cmd = String(parsed.command || '');
+        const params = parsed.params && typeof parsed.params === 'object' ? parsed.params : {};
+        return sendJson(res, 200, await core.call({ type: 'command', command: cmd, params }));
+      }
+      sendJson(res, 404, { ok: false, error: `unknown endpoint ${urlPath}` });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+  srv.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE') {
+      console.log(`[ai-rpc] Port ${PORT} already in use; skipping bridge for secondary instance.`);
+    } else {
+      console.warn('[ai-rpc] Server error:', err.message);
+    }
+    aiRpcServer = null;
+  });
+  srv.listen(PORT, '127.0.0.1', () => {
+    console.log(`[ai-rpc] Listening on http://127.0.0.1:${PORT}`);
+  });
+  aiRpcServer = srv;
+}
+
 app.on('before-quit', () => {
+  try { aiRpcServer?.close(); } catch { /* noop */ }
+  aiRpcServer = null;
   stopLocalLlm();
   core.stop();
 });

@@ -41,7 +41,6 @@ const MODE_TABS: Array<{ id: WorkspaceId; label: string; title?: string; icon: s
 ];
 
 const EXTRA_LAB_IDS: WorkspaceId[] = [
-  'visualscripting',
   'physics',
   'softtissue',
   'particles',
@@ -66,6 +65,8 @@ const WorkbenchShell: React.FC = () => {
     redo,
     simState,
     simTick,
+    simSpeedScale,
+    setSimSpeedScale,
     worldTime,
     deterministicHash,
     startSim,
@@ -116,7 +117,8 @@ const WorkbenchShell: React.FC = () => {
   const [rightCollapsed, setRightCollapsed] = useState(() => boolOr(savedLayout.rightCollapsed, false));
   const [bottomHeight, setBottomHeight] = useState(() => numOr(savedLayout.bottomHeight, 124));
   const [bottomCollapsed, setBottomCollapsed] = useState(() => boolOr(savedLayout.bottomCollapsed, false));
-  const [splitLeftWidth, setSplitLeftWidth] = useState(460);
+  const [splitLeftPct, setSplitLeftPct] = useState(50);
+  const splitContainerRef = useRef<HTMLDivElement | null>(null);
   const [showLayoutEditor, setShowLayoutEditor] = useState(false);
   const [netInfo, setNetInfo] = useState<{ host: string | null; client: string | null } | null>(null);
   useEffect(() => {
@@ -145,51 +147,6 @@ const WorkbenchShell: React.FC = () => {
   };
 
   const fileLoadRef = useRef<HTMLInputElement | null>(null);
-
-  const startDragLeft = (e: React.PointerEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const initW = leftWidth;
-    const onMove = (ev: PointerEvent) => {
-      setLeftWidth(Math.max(160, Math.min(520, initW + (ev.clientX - startX))));
-    };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
-
-  const startDragRight = (e: React.PointerEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const initW = rightWidth;
-    const onMove = (ev: PointerEvent) => {
-      setRightWidth(Math.max(220, Math.min(620, initW - (ev.clientX - startX))));
-    };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
-
-  const startDragBottom = (e: React.PointerEvent) => {
-    e.preventDefault();
-    const startY = e.clientY;
-    const initH = bottomHeight;
-    const onMove = (ev: PointerEvent) => {
-      setBottomHeight(Math.max(60, Math.min(420, initH - (ev.clientY - startY))));
-    };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
 
   const downloadSave = () => {
     // Browser-preview convenience only: downloads the last Rust-shaped scene snapshot.
@@ -682,12 +639,23 @@ const WorkbenchShell: React.FC = () => {
               onClick={stopSim}
               title="Stop (F8) — exits play mode, restores the pre-play scene"
               aria-label="Stop simulation"
-              className="flex h-6 w-6 items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-error"
+              className="flex h-6 w-6 items-center justify-center border-r border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-error"
             >
               <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                 stop
               </span>
             </button>
+            <select
+              aria-label="Simulation speed"
+              title="Simulation time scale"
+              value={simSpeedScale}
+              onChange={(e) => setSimSpeedScale(Number(e.target.value))}
+              className="h-6 bg-surface-container-lowest px-1 font-mono text-mono-xs text-primary focus:outline-none"
+            >
+              {[0.5, 1, 2, 4].map((s) => (
+                <option key={s} value={s}>{s}×</option>
+              ))}
+            </select>
           </div>
           <button
             type="button"
@@ -724,10 +692,10 @@ const WorkbenchShell: React.FC = () => {
               </>
             )}
 
-            <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+            <div ref={splitContainerRef} className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
               <div
                 className={displayFlags.splitView ? 'min-w-0 shrink-0' : 'min-w-0 flex-1'}
-                style={displayFlags.splitView ? { width: splitLeftWidth } : undefined}
+                style={displayFlags.splitView ? { width: `${splitLeftPct}%` } : undefined}
               >
                 <ErrorBoundary>
                   <SceneViewport3D
@@ -740,11 +708,14 @@ const WorkbenchShell: React.FC = () => {
                 <>
                   <PanelResizeRail
                     orientation="vertical"
-                    width={splitLeftWidth}
-                    minWidth={220}
-                    maxWidth={960}
-                    defaultSize={460}
-                    onWidthChange={setSplitLeftWidth}
+                    width={Math.round(((splitContainerRef.current?.clientWidth ?? 800) * splitLeftPct) / 100)}
+                    minWidth={200}
+                    maxWidth={Math.round((splitContainerRef.current?.clientWidth ?? 800) * 0.75)}
+                    defaultSize={Math.round((splitContainerRef.current?.clientWidth ?? 800) * 0.5)}
+                    onWidthChange={(w) => {
+                      const total = Math.max(400, splitContainerRef.current?.clientWidth ?? 800);
+                      setSplitLeftPct(Math.max(25, Math.min(75, Math.round((w / total) * 100))));
+                    }}
                   />
                   <div className="min-w-0 flex-1">
                     <ErrorBoundary>
@@ -886,7 +857,7 @@ const WorkbenchShell: React.FC = () => {
                 <span className="w-36 shrink-0 text-on-surface-variant">Left panel width</span>
                 <input
                   aria-label="Layout left width"
-                  type="range" min={190} max={420} step={10} value={leftWidth}
+                  type="range" min={160} max={560} step={10} value={leftWidth}
                   onChange={(e) => setLeftWidth(Number(e.target.value))}
                   className="min-w-0 flex-1 accent-[#9ECAFF]"
                 />
@@ -896,7 +867,7 @@ const WorkbenchShell: React.FC = () => {
                 <span className="w-36 shrink-0 text-on-surface-variant">Right panel width</span>
                 <input
                   aria-label="Layout right width"
-                  type="range" min={240} max={460} step={10} value={rightWidth}
+                  type="range" min={220} max={640} step={10} value={rightWidth}
                   onChange={(e) => setRightWidth(Number(e.target.value))}
                   className="min-w-0 flex-1 accent-[#9ECAFF]"
                 />
@@ -906,7 +877,7 @@ const WorkbenchShell: React.FC = () => {
                 <span className="w-36 shrink-0 text-on-surface-variant">Bottom panel height</span>
                 <input
                   aria-label="Layout bottom height"
-                  type="range" min={76} max={320} step={8} value={bottomHeight}
+                  type="range" min={64} max={480} step={8} value={bottomHeight}
                   onChange={(e) => setBottomHeight(Number(e.target.value))}
                   className="min-w-0 flex-1 accent-[#9ECAFF]"
                 />

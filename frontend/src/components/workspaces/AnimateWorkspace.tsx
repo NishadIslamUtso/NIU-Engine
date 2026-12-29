@@ -161,13 +161,15 @@ export const AnimateWorkspace: React.FC = () => {
     resetRigToHumanoid,
     notify,
     world,
+    ualPreview,
+    setUalPreview,
   } = useNiuEngine();
 
   const [boneFilter, setBoneFilter] = useState('');
   // Resizable panels (PanelResizeRail <||> handles)
   const [rigLeftW, setRigLeftW] = useState(264);
   const [rigRightW, setRigRightW] = useState(296);
-  const [skeletonHeight, setSkeletonHeight] = useState(250);
+  const [skeletonHeight, setSkeletonHeight] = useState(175);
   const [dopesheetHeight, setDopesheetHeight] = useState(196);
   const [showTimelineAdvanced, setShowTimelineAdvanced] = useState(false);
   const activeSkeletonType: SkeletonType = rigState.skeletonType ?? detectSkeletonType(rigState.bones);
@@ -2004,12 +2006,20 @@ export const AnimateWorkspace: React.FC = () => {
   ];
 
   const [ualClips, setUalClips] = useState<string[]>([]);
+  const [ualCat, setUalCat] = useState<'all' | 'locomotion' | 'work' | 'combat' | 'sit'>('all');
   const [selectedUalClip, setSelectedUalClip] = useState<string>('Idle');
   useEffect(() => {
     void ensureUalLoaded().then((src) => {
       if (src) setUalClips(getUalClipNames());
     });
   }, []);
+  const filteredUalClips = useMemo(() => {
+    if (ualCat === 'all') return ualClips;
+    if (ualCat === 'locomotion') return ualClips.filter((c) => /walk|jog|sprint|run|jump|fall|roll|swim|crouch_fwd|push/i.test(c));
+    if (ualCat === 'work') return ualClips.filter((c) => /idle|talk|interact|pick|fix|dance|yes|no|wave|work/i.test(c));
+    if (ualCat === 'combat') return ualClips.filter((c) => /sword|punch|hit|death|spell|attack|block|shoot/i.test(c));
+    return ualClips.filter((c) => /sit|crouch|kneel|sleep/i.test(c));
+  }, [ualClips, ualCat]);
 
   return (
     <div className="flex h-full w-full min-h-0 bg-surface-dim select-none">
@@ -2038,20 +2048,60 @@ export const AnimateWorkspace: React.FC = () => {
             ))}
           </select>
           {activeSkeletonType === 'humanoid' && ualClips.length > 0 && (
-            <div className="flex flex-col gap-0.5 pt-1">
-              <span className="font-mono text-mono-xs text-primary">
-                CC0 UAL Library · {ualClips.length} Clips (Live on Villagers)
-              </span>
+            <div className="flex flex-col gap-1 pt-1">
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-mono text-mono-xs text-primary">
+                  UAL Library · {ualClips.length} Clips
+                </span>
+                <select
+                  aria-label="UAL clip category"
+                  value={ualCat}
+                  onChange={(e) => setUalCat(e.target.value as any)}
+                  className="rounded-xs border border-outline-variant bg-surface-container-lowest px-1 py-0.5 font-mono text-[10px] text-on-surface-variant"
+                >
+                  <option value="all">All</option>
+                  <option value="locomotion">Locomotion</option>
+                  <option value="work">Work/Social</option>
+                  <option value="combat">Combat</option>
+                  <option value="sit">Sit/Crouch</option>
+                </select>
+              </div>
               <select
                 aria-label="UAL animation clip library"
                 value={selectedUalClip}
                 onChange={(e) => setSelectedUalClip(e.target.value)}
                 className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-0.5 font-mono text-mono-xs text-on-surface focus:border-primary focus:outline-none"
               >
-                {ualClips.map((c) => (
+                {filteredUalClips.map((c) => (
                   <option key={c} value={c}>{c}</option>
                 ))}
               </select>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setUalPreview((p) => ({ ...p, clip: selectedUalClip, paused: false, scrub: null, targetMode: 'all' }))}
+                  className={`flex-1 rounded-xs border px-1 py-0.5 font-mono text-[10px] ${
+                    ualPreview.clip === selectedUalClip ? 'border-primary bg-primary/20 text-primary' : 'border-outline-variant bg-surface-container-high text-on-surface hover:border-primary'
+                  }`}
+                >
+                  Preview Live
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUalPreview((p) => ({ ...p, paused: !p.paused }))}
+                  disabled={!ualPreview.clip}
+                  className="rounded-xs border border-outline-variant bg-surface-container-high px-1.5 py-0.5 font-mono text-[10px] text-on-surface hover:border-primary disabled:opacity-40"
+                >
+                  {ualPreview.paused ? 'Resume' : 'Pause'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUalPreview((p) => ({ ...p, clip: null, scrub: null }))}
+                  className="rounded-xs border border-outline-variant bg-surface-container px-1.5 py-0.5 font-mono text-[10px] text-on-surface-variant hover:border-primary hover:text-on-surface"
+                >
+                  Auto AI
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -2311,7 +2361,7 @@ export const AnimateWorkspace: React.FC = () => {
       {/* CENTER: 3D RIGGING VIEWPORT + MULTI-TRACK DOPESHEET TIMELINE */}
       <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface-container-lowest">
         {/* Rig Viewport Toolbar */}
-        <div className="flex h-8 shrink-0 items-center justify-between gap-gutter-sm border-b border-outline-variant bg-surface-container-low px-gutter-sm">
+        <div className="toolbar-scroll flex h-8 shrink-0 items-center justify-between gap-gutter-sm overflow-x-auto border-b border-outline-variant bg-surface-container-low px-gutter-sm">
           <div className="flex items-center gap-gutter-xs">
             <div className="flex items-center overflow-hidden rounded-xs border border-outline-variant bg-surface-container font-label text-label-sm">
               {(
@@ -2420,7 +2470,7 @@ export const AnimateWorkspace: React.FC = () => {
             {selectedBone?.name ?? 'Root'} · {SKELETON_LABELS[activeSkeletonType]}
           </div>
           <div className="pointer-events-none absolute bottom-2 left-2 rounded-xs border border-outline-variant bg-surface-dim/80 px-2 py-0.5 font-mono text-mono-xs text-on-surface-variant">
-            Drag: Orbit · Click: Select Bone · Scroll: Zoom
+            Left-drag: Pose Bone · Right/Alt-drag: Orbit · Scroll: Zoom
           </div>
         </div>
 

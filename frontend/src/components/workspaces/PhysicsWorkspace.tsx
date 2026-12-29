@@ -40,12 +40,36 @@ export const PhysicsWorkspace: React.FC = () => {
   const [showContacts, setShowContacts] = useState(true);
   const [showBuoyancy, setShowBuoyancy] = useState(true);
   const [dropFixture, setDropFixture] = useState<'coastal' | 'stack' | 'slope'>('coastal');
-  const [solverStatus, setSolverStatus] = useState<string>('solvers: analytic (core tick)');
+  const [solverStatus, setSolverStatus] = useState<string>('solvers: ready (click Probe or toggle)');
   const [chronoOn, setChronoOn] = useState(false);
   const [demOn, setDemOn] = useState(false);
   const [sphOn, setSphOn] = useState(false);
   const [demBackend, setDemBackend] = useState<string>('CUDA sm_86');
-  const [chemSummary, setChemSummary] = useState<string>('Cantera 3.2 + Reaktoro 2.13 ready');
+  const [chemSummary, setChemSummary] = useState<string>('Cantera 3.2 + Reaktoro 2.13');
+  const [solverMs, setSolverMs] = useState<{ chrono: number; dem: number; sph: number }>({ chrono: 0, dem: 0, sph: 0 });
+  const camSavedRef = useRef<{ pos: [number, number, number]; tgt: [number, number, number] } | null>(null);
+
+  const refreshPhysicsAudit = async () => {
+    try {
+      const res = await runBridgeCommands(['get_physics_audit']);
+      if (res[0]?.ok && res[0].output) {
+        const raw = res[0].output as unknown;
+        const d = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (typeof d.chrono_active === 'boolean') setChronoOn(d.chrono_active);
+        if (typeof d.dem_active === 'boolean') setDemOn(d.dem_active);
+        if (typeof d.sph_active === 'boolean') setSphOn(d.sph_active);
+        if (typeof d.dem_backend === 'string') setDemBackend(d.dem_backend);
+        setSolverMs({
+          chrono: Number(d.chrono_last_ms ?? 0),
+          dem: Number(d.dem_last_ms ?? 0),
+          sph: Number(d.sph_last_ms ?? 0),
+        });
+      }
+    } catch { /* ignore on older core */ }
+  };
+  useEffect(() => {
+    void refreshPhysicsAudit();
+  }, []);
   const [jointA, setJointA] = useState<string>('');
   const [jointB, setJointB] = useState<string>('');
   const [jointStiffness, setJointStiffness] = useState(0.5);
@@ -105,6 +129,7 @@ export const PhysicsWorkspace: React.FC = () => {
       } else setSphOn(!on);
       setSolverStatus(first.output);
       notify(first.output, 'success');
+      void refreshPhysicsAudit();
     } else {
       setSolverStatus(first?.output ?? 'solver command failed');
       notify(first?.output ?? 'Solver command failed (release core needed?)', 'warn');
@@ -149,9 +174,17 @@ export const PhysicsWorkspace: React.FC = () => {
     scene.background = new THREE.Color('#0A0E15');
 
     const cam = new THREE.PerspectiveCamera(45, w / h, 0.1, 200);
-    cam.position.set(11.5, 8.2, 12.8);
+    if (camSavedRef.current) cam.position.set(...camSavedRef.current.pos);
+    else cam.position.set(11.5, 8.2, 12.8);
     const controls = new OrbitControls(cam, renderer.domElement);
-    controls.target.set(0, 0.8, 0);
+    if (camSavedRef.current) controls.target.set(...camSavedRef.current.tgt);
+    else controls.target.set(0, 0.8, 0);
+    controls.addEventListener('change', () => {
+      camSavedRef.current = {
+        pos: [cam.position.x, cam.position.y, cam.position.z],
+        tgt: [controls.target.x, controls.target.y, controls.target.z],
+      };
+    });
 
     scene.add(new THREE.HemisphereLight('#c4daf4', '#312b23', 0.7));
     const sun = new THREE.DirectionalLight('#fff2da', 2.0);
@@ -388,8 +421,8 @@ export const PhysicsWorkspace: React.FC = () => {
     setDropFixture(k);
     const t = world.terrain;
     const csM = Math.max(1, t.cellSizeM || 1);
-    const cx = csM > 1 ? (t.originX + t.width * 0.45) * csM : 0;
-    const cz = csM > 1 ? (t.originZ + t.depth * 0.49) * csM : 0.5;
+    const cx = (t.originX + t.width * 0.45) * csM;
+    const cz = (t.originZ + t.depth * 0.49) * csM;
     const groundY = sampleTerrainHeight(t, cx, cz);
     const specs: Record<string, string[]> = {
       coastal: [-2.0, 0, 2.0].map(
@@ -435,13 +468,13 @@ export const PhysicsWorkspace: React.FC = () => {
       >
       {/* Left Dock: Physics Bodies + Chrono Test Fixtures */}
       <aside className="bg-surface-container-low border-r border-outline-variant flex flex-col min-h-0 overflow-y-auto">
-        <section className="flex flex-col border-b border-outline-variant min-h-0" style={{ flex: 1.2 }}>
-          <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between">
+        <section className="flex flex-col border-b border-outline-variant min-h-[120px] max-h-[200px] shrink-0">
+          <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between shrink-0">
             <span className="font-title text-title-sm text-on-surface">Physics Bodies</span>
             <span className="font-mono text-mono-sm text-success">{activeBodies.length} Rigid/DEM</span>
           </div>
           <div className="flex-1 overflow-y-auto py-gutter-2xs font-mono text-mono-sm">
-            {activeBodies.map((b) => (
+            {activeBodies.slice(0, 120).map((b) => (
               <div
                 key={b.id}
                 onClick={() => selectEntity(b.id)}
@@ -454,8 +487,8 @@ export const PhysicsWorkspace: React.FC = () => {
           </div>
         </section>
 
-        <section className="flex flex-col min-h-0" style={{ flex: 0.85 }}>
-          <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between">
+        <section className="flex flex-col shrink-0">
+          <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between shrink-0">
             <span className="font-title text-title-sm text-on-surface">Core Drop Fixtures</span>
             <span className="font-mono text-mono-sm text-on-surface-variant">PLAN §2</span>
           </div>
@@ -526,7 +559,7 @@ export const PhysicsWorkspace: React.FC = () => {
             >
               Cantera 3.2 + Reaktoro 2.13 Probe
             </button>
-            <div className="px-gutter-sm py-gutter-2xs text-on-surface-variant break-words">{solverStatus}</div>
+            <div title={solverStatus} className="h-6 overflow-hidden truncate rounded-xs bg-surface-container-lowest px-gutter-xs py-1 text-mono-xs text-on-surface-variant">{solverStatus}</div>
           </div>
         </section>
 
@@ -725,6 +758,10 @@ export const PhysicsWorkspace: React.FC = () => {
           <div className="flex justify-between">
             <span className="text-on-surface-variant">DEM Substep</span>
             <span className="text-tertiary tabular-nums">{settings.demStepSize} s</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-on-surface-variant">Last Step (ms)</span>
+            <span className="text-on-surface tabular-nums">C:{solverMs.chrono.toFixed(1)} D:{solverMs.dem.toFixed(1)} S:{solverMs.sph.toFixed(1)}</span>
           </div>
         </div>
 

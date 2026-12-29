@@ -17,14 +17,17 @@ export const MedicalWorkspace: React.FC = () => {
   const [disorders, setDisorders] = useState<Array<Record<string, string>>>([]);
   const [treatments, setTreatments] = useState<Array<Record<string, string>>>([]);
   const [agentConditions, setAgentConditions] = useState<Array<Record<string, string>>>([]);
-  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(() => {
+    if (selectedEntity?.partKind === 'agent') return selectedEntity.id;
+    return world.entities.find((e) => e.partKind === 'agent')?.id ?? null;
+  });
   const [selectedCondition, setSelectedCondition] = useState<string | null>(null);
   const [selectedDisorder, setSelectedDisorder] = useState<string | null>(null);
   const [selectedTreatment, setSelectedTreatment] = useState<string | null>(null);
   const [treatmentItemId, setTreatmentItemId] = useState('');
   const [disorderToContract, setDisorderToContract] = useState('');
   const [contractSeverity, setContractSeverity] = useState('1.0');
-  const [conditionsHeight, setConditionsHeight] = useState(260);
+  const [conditionsHeight, setConditionsHeight] = useState(185);
   const [leftWidth, setLeftWidth] = useState(260);
   const [midWidth, setMidWidth] = useState(280);
   const [filter, setFilter] = useState('');
@@ -239,7 +242,7 @@ export const MedicalWorkspace: React.FC = () => {
                 {filteredConditions.map((c) => (
                   <div
                     key={c.id}
-                    onClick={() => { setSelectedCondition(c.id); setActiveTab('conditions'); }}
+                    onClick={() => { setSelectedCondition(c.id); setSelectedDisorder(null); setSelectedTreatment(null); setActiveTab('conditions'); }}
                     className={`p-gutter-xs rounded cursor-pointer transition-colors ${
                       selectedCondition === c.id 
                         ? 'bg-primary-container text-on-primary-container' 
@@ -259,7 +262,7 @@ export const MedicalWorkspace: React.FC = () => {
                 {filteredDisorders.map((d) => (
                   <div
                     key={d.id}
-                    onClick={() => { setSelectedDisorder(d.id); setActiveTab('disorders'); }}
+                    onClick={() => { setSelectedDisorder(d.id); setSelectedCondition(null); setSelectedTreatment(null); setActiveTab('disorders'); }}
                     className={`p-gutter-xs rounded cursor-pointer transition-colors ${
                       selectedDisorder === d.id 
                         ? 'bg-primary-container text-on-primary-container' 
@@ -282,7 +285,7 @@ export const MedicalWorkspace: React.FC = () => {
                 {filteredTreatments.map((t) => (
                   <div
                     key={t.id}
-                    onClick={() => { setSelectedTreatment(t.id); setTreatmentItemId(t.id); }}
+                    onClick={() => { setSelectedTreatment(t.id); setSelectedCondition(null); setSelectedDisorder(null); setTreatmentItemId(t.id); }}
                     className={`p-gutter-xs rounded cursor-pointer transition-colors ${
                       selectedTreatment === t.id 
                         ? 'bg-primary-container text-on-primary-container' 
@@ -315,14 +318,10 @@ export const MedicalWorkspace: React.FC = () => {
               Agent Conditions
             </span>
             <button
-              onClick={() => handleTabChange(activeTab === 'agent' ? 'conditions' : 'agent')}
-              className={`px-gutter-xs py-gutter-xxs rounded-xs font-label text-label-sm ${
-                activeTab === 'agent'
-                  ? 'bg-primary text-on-primary'
-                  : 'bg-surface-container-high text-on-surface hover:bg-surface-container-highest'
-              }`}
+              onClick={() => handleTabChange(activeTab === 'conditions' ? 'disorders' : 'conditions')}
+              className="px-gutter-xs py-gutter-xxs rounded-xs font-label text-label-sm bg-surface-container-high text-on-surface hover:bg-surface-container-highest"
             >
-              Agent View
+              {activeTab === 'conditions' ? 'Disorders' : 'Conditions'}
             </button>
           </div>
 

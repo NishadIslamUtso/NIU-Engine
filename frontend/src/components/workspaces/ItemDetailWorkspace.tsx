@@ -94,6 +94,8 @@ export const ItemDetailWorkspace: React.FC = () => {
   const spinRef = useRef(true);
   spinRef.current = autoSpin;
   const grpRef = useRef<THREE.Group | null>(null);
+  const camRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
 
   const inspectableEntities = useMemo(
     () =>
@@ -125,10 +127,12 @@ export const ItemDetailWorkspace: React.FC = () => {
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#0A0E15');
-    const cam = new THREE.PerspectiveCamera(40, w / h, 0.1, 100);
+    const cam = new THREE.PerspectiveCamera(40, w / h, 0.1, 200);
     cam.position.set(3.8, 2.6, 4.4);
+    camRef.current = cam;
     const controls = new OrbitControls(cam, renderer.domElement);
     controls.target.set(0, 0.9, 0);
+    controlsRef.current = controls;
 
     scene.add(new THREE.GridHelper(6, 12, 0x3a7ab9, 0x262a31));
     scene.add(new THREE.HemisphereLight('#c4daf4', '#312b23', 0.8));
@@ -179,6 +183,25 @@ export const ItemDetailWorkspace: React.FC = () => {
     if (activeItem) {
       const mesh = buildEntityMeshGroup(activeItem, materialSpecs, false, rigState.bones);
       container.add(mesh);
+      // Auto-frame camera via bounding box so large buildings like Grand Town Hall never trap camera inside walls!
+      const box = new THREE.Box3().setFromObject(mesh);
+      if (!box.isEmpty()) {
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+        const radius = Math.max(0.8, size.length() * 0.55);
+        const cam = camRef.current;
+        const ctrls = controlsRef.current;
+        if (cam && ctrls) {
+          cam.near = Math.max(0.05, radius * 0.01);
+          cam.far = Math.max(200, radius * 20);
+          cam.updateProjectionMatrix();
+          ctrls.target.copy(center);
+          cam.position.set(center.x + radius * 1.45, center.y + radius * 0.9, center.z + radius * 1.65);
+          ctrls.update();
+        }
+      }
     }
   }, [activeItem, materialSpecs]);
 
@@ -282,14 +305,10 @@ export const ItemDetailWorkspace: React.FC = () => {
                 onClick={() => {
                   const next = !lodBaked[activeItem.id];
                   setLodBaked((p) => ({ ...p, [activeItem.id]: next }));
-                  if (next) {
                     notify(
-                      `Baked LOD0–LOD2 proxy markers for ${activeItem.name} (mesh decimation runs in the Rust exporter)`,
-                      'success'
+                      `LOD preview markers ${next ? 'enabled' : 'cleared'} for ${activeItem.name}`,
+                      next ? 'success' : 'info'
                     );
-                  } else {
-                    notify(`Cleared baked LOD markers for ${activeItem.name}`, 'info');
-                  }
                 }}
                 className="whitespace-nowrap px-gutter-xs py-0.5 rounded-xs bg-surface-container border border-outline-variant text-success hover:border-success"
               >
@@ -384,14 +403,14 @@ export const ItemDetailWorkspace: React.FC = () => {
                   key={r.id}
                   type="button"
                   onClick={() => setSelSpecies(Number(r.id))}
-                  className={`flex flex-wrap items-center gap-gutter-2xs rounded-xs border px-gutter-xs py-1 text-left ${selSpecies === Number(r.id) ? 'border-primary bg-secondary-container text-on-secondary-container' : 'border-outline-variant text-on-surface-variant hover:border-primary'}`}
+                  className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xs border px-gutter-xs py-1 text-left ${selSpecies === Number(r.id) ? 'border-primary bg-secondary-container text-on-secondary-container' : 'border-outline-variant text-on-surface-variant hover:border-primary'}`}
                 >
-                  <span className="text-on-surface">#{r.id} {r.name}</span>
-                  <span className="truncate max-w-[160px]">{(r.sci ?? '').replace(/_/g, ' ')}</span>
-                  <span>diet {r.diet} · {r.cat}</span>
+                  <span className="text-on-surface">#{r.id}&nbsp;{r.name}</span>{' '}
+                  <span className="truncate max-w-[160px]">{(r.sci ?? '').replace(/_/g, ' ')}</span>{' '}
+                  <span>diet {r.diet} · {r.cat}</span>{' '}
                   <span>detail {r.detail} · beh {r.beh}</span>
-                  {r.tags && r.tags !== '[]' && <span>tags {r.tags}</span>}
-                  {Number(r.parent) !== 255 && <span>parent #{r.parent}</span>}
+                  {r.tags && r.tags !== '[]' && <span> · tags {r.tags}</span>}
+                  {Number(r.parent) !== 255 && <span> · parent #{r.parent}</span>}
                 </button>
               ))}
               {selSpecies != null && (() => {
@@ -425,18 +444,19 @@ export const ItemDetailWorkspace: React.FC = () => {
                     <span className="text-on-surface">
                       {r.name} <span className="text-on-surface-variant">({(r.sci ?? '').replace(/_/g, ' ')}) · parent #{r.parent} · diet {r.diet} · {r.cat}</span>
                     </span>
-                    <div className="grid grid-cols-2 gap-gutter-2xs">
+                    <div className="flex flex-col gap-1">
                       {fields.map(([label, keyName, setField]) => (
-                        <label key={setField} className="flex items-center gap-1 min-w-0">
-                          <span className="text-on-surface-variant w-24 shrink-0 truncate" title={label}>{label}</span>
+                        <label key={`${r.id}-${setField}`} className="flex items-center justify-between gap-2 min-w-0">
+                          <span className="text-on-surface-variant truncate" title={label}>{label}</span>
                           <input
+                            key={`${r.id}-${setField}-inp`}
                             aria-label={`${r.name} ${label}`}
                             defaultValue={r[keyName] ?? ''}
                             onBlur={(e) => {
                               const v = e.target.value.trim();
                               if (v !== '') void speciesCmd(`species_set id=${r.id} field=${setField} value=${v}`);
                             }}
-                            className="w-20 min-w-0 bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-0.5 text-on-surface tabular-nums focus:border-primary focus:outline-none"
+                            className="w-24 shrink-0 bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-0.5 text-on-surface tabular-nums focus:border-primary focus:outline-none"
                           />
                         </label>
                       ))}

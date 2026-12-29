@@ -687,13 +687,13 @@ export const LeftDock: React.FC = () => {
       </section>
 
       {paletteOpen && (treeOpen || fsOpen) && (
-        <PanelResizeRail orientation="horizontal" width={paletteHeight} minWidth={120} maxWidth={560} onWidthChange={setPaletteHeight} invert />
+        <PanelResizeRail orientation="horizontal" width={paletteHeight} minWidth={110} maxWidth={520} onWidthChange={setPaletteHeight} invert />
       )}
 
       {/* 3. NIU PALETTE (Crisp Flat Technical List) */}
       <section
         className="flex min-h-0 flex-col"
-        style={paletteOpen ? { flex: 1, minHeight: 110 } : { flexShrink: 0 }}
+        style={paletteOpen ? { height: paletteHeight, flexShrink: 0, minHeight: 110 } : { flexShrink: 0 }}
       >
         <div className="flex items-center justify-between gap-1 border-b border-outline-variant bg-surface-container-lowest px-gutter-xs py-gutter-2xs">
           <button
@@ -708,10 +708,17 @@ export const LeftDock: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={handlePlaceArmed}
+            onClick={() => {
+              if (!armedPaletteId) {
+                const first = filteredPalette[0] ?? paletteItems[0];
+                if (first) setArmedPaletteId(first.id);
+              } else {
+                handlePlaceArmed();
+              }
+            }}
             className="truncate rounded-xs bg-primary-container px-gutter-xs py-gutter-2xs font-label text-label-sm text-on-primary-container hover:bg-primary hover:text-on-primary"
           >
-            {armedItem?.category === 'materials' ? 'Paint ' : 'Place '}{armedItem?.name ?? 'Item'}
+            {armedPaletteId ? `${armedItem?.category === 'materials' ? 'Paint ' : 'Place '}${armedItem?.name ?? 'Item'}` : 'Arm Item'}
           </button>
         </div>
 

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNiuEngine } from '../../state/useNiuEngine';
 import { playPop, playThud, playCrackle, playClick, playChime, playBuzz, playPickup, getSfxVolume, setSfxVolume, isSfxMuted, setSfxMuted } from '../../utils/sfx';
 
-type BottomTab = 'output' | 'debugger' | 'audio' | 'bridge';
+type BottomTab = 'output' | 'debugger' | 'audio' | 'anim' | 'bridge';
 
 export const BottomDock: React.FC<{
   collapsed: boolean;
@@ -23,6 +23,10 @@ export const BottomDock: React.FC<{
     applyWeatherScrub,
     setActiveWorkspace,
     appendLog,
+    ualPreview,
+    setUalPreview,
+    displayFlags,
+    setDisplayFlags,
   } = useNiuEngine();
 
   const [tab, setTab] = useState<BottomTab>('output');
@@ -142,8 +146,8 @@ export const BottomDock: React.FC<{
 
           {tab === 'debugger' && (
             <>
-              <div className="flex items-center justify-between gap-gutter-md text-on-surface">
-                <div className="flex items-center gap-gutter-md">
+              <div className="flex flex-wrap items-center justify-between gap-gutter-sm text-on-surface">
+                <div className="flex flex-wrap items-center gap-x-gutter-md gap-y-1">
                   <span>Frame: {runtimeMetrics.frameMs.toFixed(1)} ms</span>
                   <span className="text-success">Core: {runtimeMetrics.simTickMs.toFixed(2)} ms</span>
                   <span className="text-primary">Render: {runtimeMetrics.renderMs.toFixed(2)} ms</span>
@@ -327,6 +331,50 @@ export const BottomDock: React.FC<{
             </div>
           )}
 
+          {tab === 'anim' && (
+            <div className="flex flex-wrap items-center justify-between gap-gutter-sm text-on-surface">
+              <div className="flex flex-wrap items-center gap-gutter-sm">
+                <span className="text-primary">Live Skeletons:</span>
+                <span className="text-on-surface-variant">
+                  Humans {displayFlags.skelHumans !== false ? 'ON' : 'OFF'} · Livestock {displayFlags.skelLivestock !== false ? 'ON' : 'OFF'} · Wildlife {displayFlags.skelWildlife !== false ? 'ON' : 'OFF'} · Small {displayFlags.skelSmallAnimals ? 'ON' : 'OFF'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setDisplayFlags((f) => ({ ...f, skelHumans: true, skelLivestock: true, skelWildlife: true, skelSelectedOnly: false }))}
+                  className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm hover:border-primary"
+                >
+                  All On
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDisplayFlags((f) => ({ ...f, skelHumans: false, skelLivestock: false, skelWildlife: false, skelSmallAnimals: false }))}
+                  className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm text-error hover:border-error"
+                >
+                  All Off
+                </button>
+                <span className="text-on-surface-variant">
+                  UAL Preview: <strong className="text-primary">{ualPreview.clip ?? 'Auto AI'}</strong>
+                </span>
+                {ualPreview.clip && (
+                  <button
+                    type="button"
+                    onClick={() => setUalPreview((p) => ({ ...p, clip: null, scrub: null }))}
+                    className="rounded-xs border border-outline-variant bg-surface-container-high px-gutter-xs py-0.5 font-label text-label-sm hover:border-primary"
+                  >
+                    Restore Auto AI
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveWorkspace('animate')}
+                className="rounded-xs bg-primary-container px-gutter-sm py-0.5 font-label text-label-sm text-on-primary-container"
+              >
+                Open Animate Lab →
+              </button>
+            </div>
+          )}
+
           {tab === 'bridge' && (
             <>
               <div className="flex items-center justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-2xs">
@@ -382,7 +430,7 @@ export const BottomDock: React.FC<{
 
       {/* Godot-4 Bottom Tab Bar */}
       <div className="flex h-7 shrink-0 items-center justify-between border-t border-outline-variant bg-surface-container-low px-gutter-sm">
-        <div className="flex items-center gap-gutter-xs">
+        <div className="toolbar-scroll flex min-w-0 items-center gap-gutter-xs overflow-x-auto">
           {(
             [
               ['output', 'Output'],
@@ -397,7 +445,7 @@ export const BottomDock: React.FC<{
                 setTab(id);
                 if (collapsed) onToggleCollapse();
               }}
-              className={`px-gutter-sm py-gutter-2xs font-label text-label-sm ${
+              className={`shrink-0 whitespace-nowrap px-gutter-sm py-gutter-2xs font-label text-label-sm ${
                 tab === id && !collapsed
                   ? 'bg-surface-container-high text-primary'
                   : 'text-on-surface-variant hover:text-on-surface'
@@ -408,8 +456,15 @@ export const BottomDock: React.FC<{
           ))}
           <button
             type="button"
-            onClick={() => setActiveWorkspace('animate')}
-            className="px-gutter-sm py-gutter-2xs font-label text-label-sm text-on-surface-variant hover:text-on-surface"
+            onClick={() => {
+              setTab('anim');
+              if (collapsed) onToggleCollapse();
+            }}
+            className={`shrink-0 whitespace-nowrap px-gutter-sm py-gutter-2xs font-label text-label-sm ${
+              tab === 'anim' && !collapsed
+                ? 'bg-surface-container-high text-primary'
+                : 'text-on-surface-variant hover:text-on-surface'
+            }`}
           >
             Animation
           </button>

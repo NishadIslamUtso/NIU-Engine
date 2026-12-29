@@ -53,8 +53,41 @@ function canConnectPortTypes(fromPort: any, toPort: any): boolean {
 }
 
 export const VisualScriptingWorkspace: React.FC<VisualScriptingWorkspaceProps> = ({ onClose }) => {
-  const { notify, executeCliCommand, stepSimTicks } = useNiuEngine();
-  const [graph, setGraph] = useState<VisualScriptGraph>(() => createDefaultGraph());
+  const { notify, executeCliCommand, stepSimTicks, visualScriptGraph, setVisualScriptGraph } = useNiuEngine();
+  const [graph, setGraph] = useState<VisualScriptGraph>(() => {
+    if (visualScriptGraph && typeof visualScriptGraph === 'object') {
+      return visualScriptGraph as VisualScriptGraph;
+    }
+    const g = createDefaultGraph();
+    if (!g.nodes || g.nodes.length === 0) {
+      const tickDef = getNodeDefinition('on_tick') ?? VISUAL_SCRIPT_STDLIB.find((d) => d.category === 'event');
+      const randDef = getNodeDefinition('random') ?? VISUAL_SCRIPT_STDLIB.find((d) => d.category === 'data');
+      const logDef = getNodeDefinition('log') ?? VISUAL_SCRIPT_STDLIB.find((d) => d.category === 'action');
+      const nodes: any[] = [];
+      const edges: any[] = [];
+      if (tickDef) {
+        const n1 = createNodeFromDefinition(tickDef, { x: 80, y: 120 });
+        nodes.push(n1);
+        g.entryPoints = [n1.id];
+        if (logDef) {
+          const n2 = createNodeFromDefinition(logDef, { x: 360, y: 120 });
+          nodes.push(n2);
+          const outExec = n1.outputs.find((p: any) => p.type === 'exec');
+          const inExec = n2.inputs.find((p: any) => p.type === 'exec');
+          if (outExec && inExec) {
+            edges.push({ id: `e_init_1`, fromNodeId: n1.id, fromPortId: outExec.id, toNodeId: n2.id, toPortId: inExec.id });
+          }
+        }
+      }
+      if (randDef) nodes.push(createNodeFromDefinition(randDef, { x: 180, y: 270 }));
+      g.nodes = nodes;
+      g.edges = edges;
+    }
+    return g;
+  });
+  useEffect(() => {
+    setVisualScriptGraph(graph);
+  }, [graph, setVisualScriptGraph]);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [pan, setPan] = useState({ x: 40, y: 40 });
@@ -137,6 +170,7 @@ export const VisualScriptingWorkspace: React.FC<VisualScriptingWorkspaceProps> =
     setGraph((g) => ({
       ...g,
       nodes: [...g.nodes, newNode],
+      entryPoints: def.category === 'event' ? [...(g.entryPoints ?? []), newNode.id] : (g.entryPoints ?? []),
     }));
     setSelectedNodeId(newNode.id);
   }, [pan, zoom, graph.nodes.length]);
@@ -277,8 +311,23 @@ export const VisualScriptingWorkspace: React.FC<VisualScriptingWorkspaceProps> =
   const handlePlay = () => {
     setIsPlaying(true);
     try {
-      if (executor) executor.continue();
-      notify('Visual script execution started', 'info');
+      const entries = (graph.entryPoints?.length ?? 0) > 0
+        ? graph.entryPoints
+        : graph.nodes.filter((n) => (n as any).category === 'event').map((n) => n.id);
+      if (entries.length === 0) {
+        setExecLogs((prev) => ['[warn] Add an Event node (e.g. On Tick) before running.', ...prev.slice(0, 49)]);
+        notify('Add an Event node first', 'warn');
+        setIsPlaying(false);
+        return;
+      }
+      if (executor) {
+        executor.continue();
+        if (typeof (executor as any).tick === 'function') {
+          void (executor as any).tick();
+        }
+      }
+      setExecLogs((prev) => [`[exec] Triggered ${entries.length} entry node(s) across ${graph.nodes.length} nodes`, ...prev.slice(0, 49)]);
+      notify(`Executed visual script (${entries.length} entry node)`, 'success');
     } catch (err) {
       notify(`Execution error: ${String(err)}`, 'error');
     }

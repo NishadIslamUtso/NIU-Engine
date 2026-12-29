@@ -274,40 +274,38 @@ export const DebuggerWorkspace: React.FC = () => {
                 <tbody className="divide-y divide-outline-variant">
                   <tr>
                     <td className="px-gutter-md py-gutter-xs text-on-surface">waken-core (Flecs ECS)</td>
-                    <td className="px-gutter-md py-gutter-xs text-success">Verified</td>
+                    <td className="px-gutter-md py-gutter-xs text-success">Active</td>
                     <td className="px-gutter-md py-gutter-xs text-primary">Bit-exact JSON</td>
                     <td className="px-gutter-md py-gutter-xs text-on-surface-variant">
-                      Scene hash: {deterministicHash}
+                      Scene hash: {deterministicHash} · Δm {runtimeMetrics.conservationDeltaKg.toFixed(4)} kg
                     </td>
                   </tr>
                   <tr>
                     <td className="px-gutter-md py-gutter-xs text-on-surface">waken-chrono (Rigid)</td>
-                    <td className="px-gutter-md py-gutter-xs text-success">In core tick</td>
+                    <td className="px-gutter-md py-gutter-xs text-primary">Toggle in Physics</td>
                     <td className="px-gutter-md py-gutter-xs text-primary">Host-deterministic</td>
                     <td className="px-gutter-md py-gutter-xs text-on-surface-variant">
-                      chrono_on steps NSC inside Tick/Step/auto-loop; analytic gravity suspended for tracked parcels
+                      Use Physics Lab → Chrono NSC Rigid or GET http://127.0.0.1:19420/physics_audit
                     </td>
                   </tr>
                   <tr>
                     <td className="px-gutter-md py-gutter-xs text-on-surface">waken-dem (Granular)</td>
-                    <td className="px-gutter-md py-gutter-xs text-success">
-                      In core tick (GPU)
-                    </td>
+                    <td className="px-gutter-md py-gutter-xs text-primary">Toggle in Physics</td>
                     <td className="px-gutter-md py-gutter-xs text-primary">
                       {settings.granularBackend}
                     </td>
                     <td className="px-gutter-md py-gutter-xs text-on-surface-variant">
-                      dem_on seeds grains + steps inside tick (core step 2e-3 s, warmup at activation)
+                      Explicit-cudaMalloc sm_86 Hertz-Mindlin DEM (toggle/probe in Physics Lab)
                     </td>
                   </tr>
                   <tr>
                     <td className="px-gutter-md py-gutter-xs text-on-surface">
-                      waken-chem (Active · Aqueous &amp; Gas Equilibrium)
+                      waken-chem (Cantera + Reaktoro)
                     </td>
-                    <td className="px-gutter-md py-gutter-xs text-success">Verified</td>
+                    <td className="px-gutter-md py-gutter-xs text-success">Compiled In</td>
                     <td className="px-gutter-md py-gutter-xs text-primary">Serialized Mutex</td>
                     <td className="px-gutter-md py-gutter-xs text-on-surface-variant">
-                      2-phase H2O-CO2-Acid pH + adiabatic HP combustion · Ambient salt {settings.ambientSaltMolKg.toFixed(2)} mol/kg
+                      2-phase H2O-CO2-Acid pH + GRI-3.0 combustion · Ambient salt {settings.ambientSaltMolKg.toFixed(2)} mol/kg
                     </td>
                   </tr>
                 </tbody>

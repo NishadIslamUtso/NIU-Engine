@@ -277,8 +277,9 @@ export const AgentBridgeWorkspace: React.FC = () => {
 
         {/* Column 3: Batch Macros & CLI Undo Stream */}
         <section className="flex flex-col min-h-0 shrink-0 bg-surface-container-low" style={{ width: rightWidth }}>
-          <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface shrink-0">
-            Zero-Repetition Batch Macros
+          <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface flex items-center justify-between gap-2 shrink-0">
+            <span className="truncate">Batch Macros</span>
+            <span className="rounded-xs border border-success/50 bg-success/10 px-1.5 py-0.5 font-mono text-[10px] text-success shrink-0">RPC :19420</span>
           </div>
           <div className="p-gutter-sm flex flex-col gap-gutter-xs overflow-y-auto shrink-0" style={{ height: macroHeight }}>
             <button
