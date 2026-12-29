@@ -609,6 +609,12 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     interiorWindows: true,
     snowMode: false,
     occlusionCulling: true,
+    skelHumans: true,
+    skelLivestock: true,
+    skelWildlife: true,
+    skelSmallAnimals: false,
+    skelSelectedOnly: false,
+    skelOverrides: {},
   });
 
   const [modules, setModules] = useState<EngineModules>({

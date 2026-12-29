@@ -10,7 +10,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import { CHUNK_SIZE_M, sampleTerrainHeight } from '../data/initialWorld';
 import { useNiuEngine } from '../state/useNiuEngine';
-import { CameraPreset, EntityShaderMaterial, ObjectTool, TerrainBrush, ViewMode } from '../types/niu';
+import { CameraPreset, DisplayFlags, EntityShaderMaterial, ObjectTool, TerrainBrush, ViewMode } from '../types/niu';
 import {
   buildEntityMeshGroup,
   buildProxyMeshGroup,
@@ -74,6 +74,40 @@ type GraphUniforms = {
   uFresnelPow: { value: number };
   uMicroDetail: { value: number };
 };
+
+type SkelCategory = 'human' | 'livestock' | 'wildlife' | 'small' | 'none';
+
+function classifySkelCategory(partKind: string | undefined, keyLow: string): SkelCategory {
+  if (partKind === 'agent') return 'human';
+  if (partKind !== 'plant') return 'none';
+  if (/(bacteria|virus|plankton|tree|oak|pine|palm|birch|willow|grass|plant|shrub|fungi|mushroom|fern)/i.test(keyLow)) {
+    return 'none';
+  }
+  if (/(cow|horse|sheep|goat|pig|bull|calf|lamb|foal)/i.test(keyLow)) return 'livestock';
+  if (/(rat|mouse|frog|snake|chicken|bird|insect|ant|beetle|butterfly|worm|crab|lizard)/i.test(keyLow)) return 'small';
+  if (/(dog|cat|fox|wolf|deer|stag|fish|salmon|trout|carp|grazer|predator|rabbit|boar|bear|elk)/i.test(keyLow)) {
+    return 'wildlife';
+  }
+  return 'none';
+}
+
+function shouldAnimateSkeleton(
+  id: string,
+  cat: SkelCategory,
+  flags: DisplayFlags,
+  selectedId: string | null | undefined,
+): boolean {
+  if (cat === 'none') return false;
+  const ov = flags.skelOverrides?.[id];
+  if (ov === 'on') return true;
+  if (ov === 'off') return false;
+  if (flags.skelSelectedOnly) return id === selectedId;
+  if (cat === 'human') return flags.skelHumans !== false;
+  if (cat === 'livestock') return flags.skelLivestock !== false;
+  if (cat === 'wildlife') return flags.skelWildlife !== false;
+  if (cat === 'small') return Boolean(flags.skelSmallAnimals);
+  return false;
+}
 
 /**
  * Shader-graph rendering in the WebGL viewport: injects GLSL compiled
@@ -225,6 +259,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     >
   >(new Map());
   const ualReadyRef = useRef<boolean>(false);
+  const activeSkelCountsRef = useRef<{ humans: number; animals: number }>({ humans: 0, animals: 0 });
   const humanMixersRef = useRef<
     Map<
       string,
@@ -461,6 +496,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [showViewMenu, setShowViewMenu] = useState(false);
   const [showDisplayPopover, setShowDisplayPopover] = useState(false);
+  const [showSkeletonPopover, setShowSkeletonPopover] = useState(false);
+  const [skelHudCounts, setSkelHudCounts] = useState<{ humans: number; animals: number }>({ humans: 0, animals: 0 });
   const [showFxPopover, setShowFxPopover] = useState(false);
   const [showExpandMenu, setShowExpandMenu] = useState(false);
   const [showSunPopover, setShowSunPopover] = useState(false);
@@ -468,11 +505,18 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
   const closeAllPopovers = () => {
     setShowViewMenu(false);
     setShowDisplayPopover(false);
+    setShowSkeletonPopover(false);
     setShowFxPopover(false);
     setShowExpandMenu(false);
     setShowSunPopover(false);
     setShowCameraPopover(false);
   };
+  useEffect(() => {
+    if (!showSkeletonPopover) return;
+    setSkelHudCounts({ ...activeSkelCountsRef.current });
+    const id = window.setInterval(() => setSkelHudCounts({ ...activeSkelCountsRef.current }), 400);
+    return () => window.clearInterval(id);
+  }, [showSkeletonPopover]);
   useEffect(() => {
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeAllPopovers();
@@ -2074,6 +2118,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         ualClipsCount: getUalClipNames().length,
         humanMixersCount: humanMixersRef.current.size,
         animalMixersCount: mixersRef.current.size,
+        activeHumanSkels: activeSkelCountsRef.current.humans,
+        activeAnimalSkels: activeSkelCountsRef.current.animals,
         animalCount,
         sampleHeights,
         activityCounts,
@@ -2355,6 +2401,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       let lodA = 0;
       let lodL = 0;
       let occludedCount = 0;
+      let activeHumanSkels = 0;
+      let activeAnimalSkels = 0;
       // Angular building-shadow occlusion culling list (up to 12 nearest close large buildings)
       const occluders: Array<{ dx: number; dy: number; dz: number; dist: number; halfAng: number }> = [];
       if (stLoop.displayFlags.occlusionCulling !== false) {
@@ -2642,30 +2690,39 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         // Skip distant skeletal / mixer updates beyond 42 m from camera for smooth FPS
         if (distSq > 42 * 42) return;
 
+        // Category + per-entity Skeleton Selector gating
+        const skelCat = (grp.userData?.skelCategory as SkelCategory | undefined) ?? (pk === 'agent' ? 'human' : 'none');
+        const skelOn = shouldAnimateSkeleton(id, skelCat, stLoop.displayFlags, stLoop.world.selectedId);
+
         // Drive embedded GLB AnimationMixers (animals: Cow, Horse, Dog, Deer, Sheep, Snake, Fish, Rat, Frog)
         // Freeze cleanly when simulation is paused so animals never keep falling/moving while paused.
         const mxEntry = mixersRef.current.get(id);
         if (mxEntry) {
-          if (stLoop.simState === 'running') {
-            const wantMode: 'walk' | 'idle' = speedXZ > 0.04 ? 'walk' : 'idle';
-            if (wantMode !== mxEntry.mode) {
-              mxEntry.mode = wantMode;
-              const fromAct = wantMode === 'walk' ? mxEntry.idleAction : mxEntry.walkAction;
-              const toAct = wantMode === 'walk' ? mxEntry.walkAction : mxEntry.idleAction;
-              if (toAct) {
-                toAct.reset().fadeIn(0.25).play();
-                if (fromAct && fromAct !== toAct) fromAct.fadeOut(0.25);
+          if (skelOn) {
+            activeAnimalSkels++;
+            if (stLoop.simState === 'running') {
+              const wantMode: 'walk' | 'idle' = speedXZ > 0.04 ? 'walk' : 'idle';
+              if (wantMode !== mxEntry.mode) {
+                mxEntry.mode = wantMode;
+                const fromAct = wantMode === 'walk' ? mxEntry.idleAction : mxEntry.walkAction;
+                const toAct = wantMode === 'walk' ? mxEntry.walkAction : mxEntry.idleAction;
+                if (toAct) {
+                  toAct.reset().fadeIn(0.25).play();
+                  if (fromAct && fromAct !== toAct) fromAct.fadeOut(0.25);
+                }
               }
+              mxEntry.mixer.update(dtSec);
+            } else if (!mxEntry.idleAction?.isRunning()) {
+              mxEntry.mixer.update(0);
             }
-            mxEntry.mixer.update(dtSec);
-          } else if (!mxEntry.idleAction?.isRunning()) {
-            mxEntry.mixer.update(0);
           }
         }
 
         // Drive retargeted 45-clip CC0 UAL AnimationMixer on rigged Human NPCs (falls back to procedural pose if UAL still loading)
         const hb = grp.userData?.humanBones as Record<string, HumanBoneBinding> | null | undefined;
+        if (hb && !skelOn) return;
         if (hb && pk === 'agent') {
+          activeHumanSkels++;
           const isRunning = stLoop.simState === 'running';
           const seedOff = Number(grp.userData?.animPhase ?? 0);
           const tickSec = Math.max(0.08, tickIntervalRef.current / 1000);
@@ -2912,6 +2969,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       ctx.lodLanternsIM.instanceMatrix.needsUpdate = true;
       lodCounts = { buildings: lodB, trees: lodT, agents: lodA };
       ctx.lastOccludedCount = occludedCount;
+      activeSkelCountsRef.current = { humans: activeHumanSkels, animals: activeAnimalSkels };
 
       if ((ctx.isDraggingGizmo && timeMs - lastShadowTick > 250) || (stLoop.simState === 'running' && timeMs - lastShadowTick > 2500)) {
         lastShadowTick = timeMs;
@@ -3692,6 +3750,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         existing.userData.partKind = ent.partKind;
         existing.userData.entActivity = ent.activity ?? '';
         existing.userData.orgHeightM = ent.orgHeightM ?? 0;
+        existing.userData.skelCategory = classifySkelCategory(ent.partKind, `${ent.name} ${ent.sourcePath ?? ''}`.toLowerCase());
         if (!ent.visible) existing.visible = false;
         continue;
       }
@@ -3733,6 +3792,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       const isTreeOrg = ent.partKind === 'plant' && /(tree|oak|pine|palm|birch|willow)/i.test(entKeyLow);
       const isTinyOrg = ent.partKind === 'plant' && !isTreeOrg && !isMicroOrg && /(grass|plant|shrub|fungi|mushroom|fern|insect|ant|beetle|butterfly|frog|rat|bird|chicken)/i.test(entKeyLow);
       const isAnimal = ent.partKind === 'plant' && !isTreeOrg && !isMicroOrg && !isTinyOrg;
+      const skelCategory = classifySkelCategory(ent.partKind, entKeyLow);
       const isLantern = /lantern/i.test(entKeyLow);
       let lodDims: [number, number, number] | undefined;
       if (ent.partKind === 'structure' && !isSmallProp && !skipBuildingLod) {
@@ -3754,6 +3814,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         isMicroOrg,
         isTinyOrg,
         isAnimal,
+        skelCategory,
         isLantern,
         lodDims,
         lastYaw: THREE.MathUtils.degToRad(ent.rotation[1]),
@@ -4615,6 +4676,118 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                 >
                   Renderer: {rendererBackend === 'webgpu' ? 'WebGPU' : 'WebGL'}
                 </button>
+              </div>
+            )}
+          </div>
+
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showSkeletonPopover;
+                closeAllPopovers();
+                setShowSkeletonPopover(next);
+              }}
+              className="whitespace-nowrap rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-gutter-2xs font-label text-label-sm text-on-surface-variant hover:border-primary hover:text-on-surface"
+            >
+              Skeletons ▾
+            </button>
+            {showSkeletonPopover && (
+              <div className="absolute left-0 top-full z-40 mt-1 flex w-64 flex-col gap-1.5 rounded-xs border border-outline-variant bg-surface-container-high p-gutter-sm font-body text-body-sm shadow-xl">
+                <div className="flex items-center justify-between border-b border-outline-variant pb-1 font-title text-title-sm text-on-surface">
+                  <span>Skeleton Selector</span>
+                  <button type="button" onClick={() => setShowSkeletonPopover(false)} className="text-on-surface-variant hover:text-on-surface">×</button>
+                </div>
+                <div className="flex items-center justify-between rounded-xs bg-surface-container-lowest px-gutter-xs py-1 font-mono text-mono-xs text-on-surface-variant">
+                  <span>Active (≤42m)</span>
+                  <span className="text-on-surface">{skelHudCounts.humans} H · {skelHudCounts.animals} A</span>
+                </div>
+                {(
+                  [
+                    ['skelHumans', 'Humans', true],
+                    ['skelLivestock', 'Livestock (Cow/Horse/Sheep)', true],
+                    ['skelWildlife', 'Wildlife & Pets (Dog/Cat/Deer/Wolf/Fish)', true],
+                    ['skelSmallAnimals', 'Small Creatures (Rat/Frog/Snake)', false],
+                    ['skelSelectedOnly', 'Selected Entity Only', false],
+                  ] as const
+                ).map(([key, label, defOn]) => (
+                  <label key={key} className="flex cursor-pointer items-center justify-between gap-2 text-on-surface">
+                    <span className="leading-tight">{label}</span>
+                    <input
+                      type="checkbox"
+                      checked={defOn ? displayFlags[key] !== false : Boolean(displayFlags[key])}
+                      onChange={() =>
+                        setDisplayFlags((f) => ({
+                          ...f,
+                          [key]: defOn ? f[key] === false : !f[key],
+                        }))
+                      }
+                      className="accent-primary shrink-0"
+                    />
+                  </label>
+                ))}
+                <div className="grid grid-cols-2 gap-1 border-t border-outline-variant pt-1.5 font-label text-label-sm">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDisplayFlags((f) => ({
+                        ...f,
+                        skelHumans: true,
+                        skelLivestock: true,
+                        skelWildlife: true,
+                        skelSmallAnimals: true,
+                        skelSelectedOnly: false,
+                      }))
+                    }
+                    className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 text-on-surface hover:border-primary"
+                  >
+                    All On
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDisplayFlags((f) => ({
+                        ...f,
+                        skelHumans: true,
+                        skelLivestock: false,
+                        skelWildlife: false,
+                        skelSmallAnimals: false,
+                        skelSelectedOnly: false,
+                      }))
+                    }
+                    className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 text-on-surface hover:border-primary"
+                  >
+                    Humans Only
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDisplayFlags((f) => ({
+                        ...f,
+                        skelSelectedOnly: true,
+                      }))
+                    }
+                    className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 text-on-surface hover:border-primary"
+                  >
+                    Selected Only
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDisplayFlags((f) => ({
+                        ...f,
+                        skelHumans: false,
+                        skelLivestock: false,
+                        skelWildlife: false,
+                        skelSmallAnimals: false,
+                        skelSelectedOnly: false,
+                      }))
+                    }
+                    className="rounded-xs border border-outline-variant bg-surface-container px-gutter-xs py-0.5 text-error hover:border-error"
+                  >
+                    All Off (Max FPS)
+                  </button>
+                </div>
               </div>
             )}
           </div>

@@ -64,6 +64,7 @@ export const RightDock: React.FC = () => {
     updateVirtualFileContent,
     setActiveChunk,
     displayFlags,
+    setDisplayFlags,
     toggleDisplayFlag,
     setShowWorkshopModal,
     settings,
@@ -371,6 +372,50 @@ export const RightDock: React.FC = () => {
           </div>
 
           {/* Type-specific Quick Actions (live Rust core commands) */}
+          {(selectedEntity.partKind === 'agent' ||
+            (selectedEntity.partKind === 'plant' &&
+              /(cow|horse|sheep|goat|pig|bull|calf|lamb|foal|dog|cat|fox|wolf|deer|stag|fish|salmon|trout|carp|grazer|predator|rabbit|boar|bear|elk|rat|mouse|frog|snake|chicken|bird)/i.test(
+                selectedEntity.name || ''
+              ))) && (
+            <div className="flex items-center justify-between gap-2 border-b border-outline-variant bg-surface-container-low px-gutter-sm py-gutter-xs">
+              <span className="font-label text-label-sm text-on-surface-variant shrink-0">Live Skeleton</span>
+              <div className="flex items-center gap-1">
+                {(
+                  [
+                    ['auto', 'Auto'],
+                    ['on', 'Force ON'],
+                    ['off', 'Force OFF'],
+                  ] as const
+                ).map(([mode, label]) => {
+                  const cur = displayFlags.skelOverrides?.[selectedEntity.id] ?? 'auto';
+                  const active = cur === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() =>
+                        setDisplayFlags((prev) => {
+                          const nextOv = { ...(prev.skelOverrides ?? {}) };
+                          if (mode === 'auto') delete nextOv[selectedEntity.id];
+                          else nextOv[selectedEntity.id] = mode;
+                          return { ...prev, skelOverrides: nextOv };
+                        })
+                      }
+                      className={`rounded-xs border px-gutter-xs py-0.5 font-mono text-mono-xs ${
+                        active
+                          ? mode === 'off'
+                            ? 'border-error bg-error/15 text-error'
+                            : 'border-primary bg-primary/15 text-primary'
+                          : 'border-outline-variant bg-surface-container text-on-surface-variant hover:border-primary hover:text-on-surface'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {selectedEntity.partKind === 'agent' && (
             <div className="flex flex-col gap-1 border-b border-outline-variant bg-surface-container-low px-gutter-sm py-gutter-xs">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-mono-xs text-on-surface-variant">

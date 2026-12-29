@@ -346,6 +346,13 @@ export interface DisplayFlags {
   snowMode?: boolean;
   /** Angular building-shadow occlusion culling for props/agents behind close buildings. */
   occlusionCulling?: boolean;
+  /** Category & per-entity live skeleton / AnimationMixer controls. */
+  skelHumans?: boolean;
+  skelLivestock?: boolean;
+  skelWildlife?: boolean;
+  skelSmallAnimals?: boolean;
+  skelSelectedOnly?: boolean;
+  skelOverrides?: Record<string, 'on' | 'off'>;
 }
 
 export interface CausalEvent {
