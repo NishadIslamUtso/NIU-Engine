@@ -107,6 +107,23 @@ mod native {
     pub fn equilibrate_aqueous_generic(
         temp_c: f64, pressure_bar: f64, h2o_kg: f64, co2_mol: f64, acid_mol: f64,
     ) -> Result<AqueousEquil, String> {
+        use std::collections::HashMap;
+        use std::sync::OnceLock;
+        type AqKey = (u64, u64, u64, u64, u64);
+        static AQ_CACHE: OnceLock<Mutex<HashMap<AqKey, AqueousEquil>>> = OnceLock::new();
+        let key: AqKey = (
+            temp_c.to_bits(),
+            pressure_bar.to_bits(),
+            h2o_kg.to_bits(),
+            co2_mol.to_bits(),
+            acid_mol.to_bits(),
+        );
+        let cache = AQ_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(guard) = cache.lock() {
+            if let Some(hit) = guard.get(&key) {
+                return Ok(hit.clone());
+            }
+        }
         let _guard = engine_lock();
         let (mut t, mut pp, mut h, mut co2aq, mut hco3) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
         let mut ns = 0i32;
@@ -119,7 +136,12 @@ mod native {
         if rc != 0 { return Err("reaktoro generic equilibrate failed".into()); }
         let molality = if h2o_kg > 0.0 { h / h2o_kg } else { 0.0 };
         let ph = if molality > 0.0 { (-molality.log10()).clamp(0.0, 14.0) } else { 14.0 };
-        Ok(AqueousEquil { t_k: t, p_pa: pp, ph, h_mol: h, co2aq_mol: co2aq, hco3_mol: hco3, n_species: ns })
+        let res = AqueousEquil { t_k: t, p_pa: pp, ph, h_mol: h, co2aq_mol: co2aq, hco3_mol: hco3, n_species: ns };
+        if let Ok(mut guard) = cache.lock() {
+            if guard.len() > 4096 { guard.clear(); }
+            guard.insert(key, res.clone());
+        }
+        Ok(res)
     }
 }
 

@@ -1,0 +1,23 @@
+[package]
+name = "niu-godot"
+version = "0.1.0"
+edition = "2021"
+description = "Clean-slate Godot 4.4.1 GDExtension hosting the authoritative NIU real-physics/chem/bio/NPC simulation core and live AI agent HTTP bridge."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+godot = { version = "0.5.6", features = ["api-4-4"] }
+waken-core = { path = "../core" }
+waken-chem = { path = "../solvers/chem" }
+waken-chrono = { path = "../solvers/chrono", optional = true }
+waken-fsi = { path = "../solvers/fsi", optional = true }
+serde = { workspace = true }
+serde_json = "1"
+
+[features]
+default = ["chem"]
+chem = ["waken-core/chem"]
+chrono = ["dep:waken-chrono"]
+sph = ["dep:waken-fsi"]

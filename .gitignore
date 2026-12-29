@@ -78,3 +78,14 @@ tools/eigen-3.4.0/
 tools/cuda-root/
 shell/resources/core/*.dll
 shell/resources/core/*.exe
+
+# Godot 4.4.1 portable engine & generated editor artifacts
+tools/godot/
+godot-editor/.godot/
+godot-editor/bin/*.dll
+godot-editor/bin/*.pdb
+godot-editor/bin/*.lib
+godot-editor/bin/*.exp
+godot-editor/assets/
+frontend/public/assets/**/*.import
+godot-editor/**/*.uid

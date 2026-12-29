@@ -17,6 +17,8 @@ commits are pinned in `vendor/README.md`.
 | physicallybased.info (`AntonPalmqvist/physically-based-api` v2) | 122 measured materials, 25 lightsources, and 125 cameras (`data/physically_based_db.json`, `frontend/public/assets/pbr/physically_based_db.json`) | CC0 1.0 Universal |
 | ambientCG (ambientcg.com) | 27 distinct 1K-JPG PBR texture sets (with displacement maps, `duplicates: 0`) bundled in `frontend/public/assets/textures/` (`manifest.json`, `123.48 MB` total) alongside 3 kept Poly Haven CC0 sets (`clay`, `farmland`, `stonewall`) = 30 default texture sets | CC0 1.0 Universal |
 | Material Maker `.ptex` format compatibility (RodZill4/material-maker) | Built-in `.ptex` JSON graph import/export & procedural PBR synthesizer (`frontend/src/utils/materialMakerEngine.ts`; original TypeScript implementation, no Godot/upstream code copied) | MIT (format reference) |
+| Godot Engine `4.4.1-stable` | Clean-slate Vulkan Forward+ renderer, audio, controls & editor host (`tools/godot/`, downloaded portable binary, not committed) | MIT |
+| `godot-rust` (`gdext` `0.5.6`) | Rust GDExtension bindings hosting `NiuSimulation` inside Godot 4.4.1 (`niu-godot/`) | MPL-2.0 |
 || three-mesh-bvh | BVH acceleration for ray-tracing in WebGPU viewport | MIT, `vendor-external/three-mesh-bvh/LICENSE` ||
 
 Local patches on top of upstream (recorded in `PLAN.md` §14; this project

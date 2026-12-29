@@ -1,0 +1,911 @@
+//! Clean-slate Godot 4.4.1 GDExtension hosting the authoritative NIU
+//! real-physics / chemistry / biology / NPC simulation core.
+//!
+//! Architectural invariant:
+//! - Godot is strictly the renderer, audio host, input handler, and editor UI.
+//! - `waken-core` (Flecs ECS) + native C++/CUDA solvers (Project Chrono NSC,
+//!   Chrono::FSI::SPH CUDA, Cantera 3.2.0, Reaktoro 2.13.0) are the sole
+//!   source of physical truth in real SI units (m, kg, s, K, Pa, J, mol).
+
+mod ai_bridge;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use godot::classes::{INode, Node};
+use godot::prelude::*;
+
+use waken_core::{apply_editor_command, EntityId, World};
+
+use ai_bridge::AiBridge;
+
+struct NiuExtension;
+
+#[gdextension]
+unsafe impl ExtensionLibrary for NiuExtension {}
+
+fn find_engine_root() -> PathBuf {
+    // Walk up from current exe or cwd to locate the workspace `data/` folder.
+    let mut starts: Vec<PathBuf> = Vec::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        starts.push(cwd);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            starts.push(dir.to_path_buf());
+        }
+    }
+    for s in starts {
+        let mut cur = s.as_path();
+        for _ in 0..6 {
+            if cur.join("data").join("grand_village_150km2.json").exists() {
+                return cur.to_path_buf();
+            }
+            match cur.parent() {
+                Some(p) => cur = p,
+                None => break,
+            }
+        }
+    }
+    PathBuf::from(".")
+}
+
+fn load_registries(world: &mut World, engine_root: &Path) {
+    let data_dir = engine_root.join("data");
+    if !data_dir.exists() {
+        return;
+    }
+    let try_load = |name: &str, f: &mut dyn FnMut(&str) -> Result<(), String>| {
+        let p = data_dir.join(name);
+        if p.exists() {
+            match fs::read_to_string(&p) {
+                Ok(text) => {
+                    if let Err(e) = f(&text) {
+                        godot_warn!("[niu-godot] failed to load {}: {}", p.display(), e);
+                    }
+                }
+                Err(e) => godot_warn!("[niu-godot] failed to read {}: {}", p.display(), e),
+            }
+        }
+    };
+    if world.disorders_data.is_none() {
+        try_load("disorders.json", &mut |t| world.load_disorders_json(t));
+    }
+    if world.dialogue_data.is_none() {
+        try_load("dialogue.json", &mut |t| world.load_dialogue_json(t));
+    }
+    if world.skill_tree_data.is_none() {
+        try_load("skill_tree.json", &mut |t| world.load_skill_tree_json(t));
+    }
+    let sp_prof = data_dir.join("species_profiles.json");
+    if sp_prof.exists() {
+        if let Ok(text) = fs::read_to_string(&sp_prof) {
+            let _ = world.load_species_profiles_json(&text);
+        }
+    }
+    try_load("materials_extended.json", &mut |t| world.load_materials_json(t));
+    try_load("species.json", &mut |t| world.load_species_json(t));
+    try_load("recipes.json", &mut |t| world.load_recipes_json(t));
+}
+
+fn terrain_bounds(world: &World) -> (f64, f64, f64, f64, f64) {
+    let snap = world.terrain_snapshot();
+    if snap.is_empty() {
+        return (0.0, 0.0, 64.0, 64.0, 0.0);
+    }
+    let cs = world.cell_size_m.max(1.0);
+    let mut min_x = f64::MAX;
+    let mut max_x = f64::MIN;
+    let mut min_z = f64::MAX;
+    let mut max_z = f64::MIN;
+    let mut sum_h = 0.0;
+    for c in &snap {
+        let wx = (c.gx as f64 + 0.5) * cs;
+        let wz = (c.gz as f64 + 0.5) * cs;
+        min_x = min_x.min(wx);
+        max_x = max_x.max(wx);
+        min_z = min_z.min(wz);
+        max_z = max_z.max(wz);
+        sum_h += c.height;
+    }
+    let cx = (min_x + max_x) * 0.5;
+    let cz = (min_z + max_z) * 0.5;
+    let sx = (max_x - min_x + cs).max(8.0);
+    let sz = (max_z - min_z + cs).max(8.0);
+    let gy = sum_h / snap.len() as f64;
+    (cx, cz, sx, sz, gy)
+}
+
+fn command_dirties_terrain(cmd: &str) -> bool {
+    let head = cmd.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+    matches!(
+        head.as_str(),
+        "raise"
+            | "lower"
+            | "dig"
+            | "flatten"
+            | "smooth"
+            | "paint"
+            | "water"
+            | "pour"
+            | "pollute"
+            | "terrace"
+            | "erode_hydraulic"
+            | "expand_terrain"
+            | "climate"
+            | "undo"
+            | "redo"
+    )
+}
+
+fn gri30_path(engine_root: &Path) -> String {
+    let candidate = engine_root.join("build").join("cantera-install").join("data").join("gri30.yaml");
+    if candidate.exists() {
+        return candidate.to_string_lossy().into_owned();
+    }
+    let fallback = engine_root
+        .join("tools")
+        .join("conda-envs")
+        .join("reaktoro-build")
+        .join("Lib")
+        .join("site-packages")
+        .join("cantera")
+        .join("data")
+        .join("gri30.yaml");
+    fallback.to_string_lossy().into_owned()
+}
+
+#[derive(GodotClass)]
+#[class(base=Node)]
+pub struct NiuSimulation {
+    base: Base<Node>,
+    engine_root: PathBuf,
+    world: World,
+    last_scenario_path: String,
+    running: bool,
+    time_scale: f64,
+    tick_accum: f64,
+    fixed_dt: f64,
+    last_tick_ms: f64,
+    #[cfg(feature = "chrono")]
+    chrono: Option<waken_chrono::ChronoSession>,
+    #[cfg(feature = "sph")]
+    sph: Option<waken_fsi::SphSession>,
+    #[cfg(feature = "sph")]
+    sph_seeded: Vec<u64>,
+    ai_bridge: Option<AiBridge>,
+}
+
+#[godot_api]
+impl INode for NiuSimulation {
+    fn init(base: Base<Node>) -> Self {
+        let engine_root = find_engine_root();
+        let mut world = World::new(42);
+        load_registries(&mut world, &engine_root);
+        Self {
+            base,
+            engine_root,
+            world,
+            last_scenario_path: String::new(),
+            running: false,
+            time_scale: 1.0,
+            tick_accum: 0.0,
+            fixed_dt: 1.0,
+            last_tick_ms: 0.0,
+            #[cfg(feature = "chrono")]
+            chrono: None,
+            #[cfg(feature = "sph")]
+            sph: None,
+            #[cfg(feature = "sph")]
+            sph_seeded: Vec::new(),
+            ai_bridge: None,
+        }
+    }
+}
+
+impl NiuSimulation {
+    fn step_solvers(&mut self, dt: f64) {
+        #[cfg(feature = "chrono")]
+        if let Some(c) = &mut self.chrono {
+            if let Err(e) = c.step_world(&mut self.world, dt) {
+                godot_warn!("[niu-godot] Chrono step failed: {}", e);
+            }
+        }
+        #[cfg(feature = "sph")]
+        if let Some(s) = &mut self.sph {
+            if let Err(e) = s.step(dt) {
+                godot_warn!("[niu-godot] SPH step failed: {}", e);
+            } else {
+                let mut poses = Vec::new();
+                for id in &self.sph_seeded {
+                    if let Ok((pos, quat)) = s.body_pose(*id) {
+                        poses.push((
+                            EntityId(*id),
+                            waken_fsi::SphSession::to_world_pos(pos),
+                            waken_fsi::SphSession::to_world_quat(quat),
+                        ));
+                    }
+                }
+                for (eid, pos, quat) in poses {
+                    self.world.set_pose(eid, pos, quat);
+                }
+            }
+        }
+        #[cfg(not(any(feature = "chrono", feature = "sph")))]
+        let _ = dt;
+    }
+
+    fn run_solver_cmd(&mut self, cmd: &str) -> Option<Result<String, String>> {
+        let head = cmd.split_whitespace().next().unwrap_or("");
+        match head {
+            "chem_probe" => {
+                let gri = gri30_path(&self.engine_root);
+                let t0 = Instant::now();
+                let flame = waken_chem::equilibrate_hp_gas(&gri, 298.15, 101325.0, "CH4:1, O2:2, N2:7.52");
+                let gas = waken_chem::equilibrate_gas(&gri, 1200.0, 101325.0, "CH4:1, O2:2, N2:7.52");
+                let clean = waken_chem::equilibrate_aqueous_generic(25.0, 1.0, 1.0, 0.0, 0.0);
+                let co2 = waken_chem::equilibrate_aqueous_generic(25.0, 1.0, 1.0, 0.05, 0.0);
+                let acid = waken_chem::equilibrate_aqueous_generic(25.0, 1.0, 1.0, 0.0, 0.002);
+                let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+                match (flame, gas, clean, co2, acid) {
+                    (Ok(fl), Ok(gs), Ok(cl), Ok(c2), Ok(ac)) => Some(Ok(format!(
+                        "{{\"ok\":true,\"backend\":\"native_cpp_cantera_reaktoro\",\"elapsed_ms\":{:.2},\"adiabatic_flame_k\":{:.1},\"gas_rho\":{:.6},\"gas_species\":{},\"ph_clean\":{:.3},\"ph_co2\":{:.3},\"ph_acid\":{:.3},\"aq_species\":{}}}",
+                        elapsed_ms, fl.t, gs.rho, gs.n_species, cl.ph, c2.ph, ac.ph, cl.n_species
+                    ))),
+                    (fl, gs, cl, c2, ac) => Some(Err(format!(
+                        "chem_probe error: flame={:?} gas={:?} clean={:?} co2={:?} acid={:?}",
+                        fl.err(),
+                        gs.err(),
+                        cl.err(),
+                        c2.err(),
+                        ac.err()
+                    ))),
+                }
+            }
+            "chrono_on" => {
+                #[cfg(feature = "chrono")]
+                {
+                    if self.chrono.is_some() {
+                        return Some(Ok("ok: Chrono NSC already active".into()));
+                    }
+                    let (cx, cz, sx, sz, gy) = terrain_bounds(&self.world);
+                    match waken_chrono::ChronoSession::new() {
+                        Ok(mut s) => {
+                            if let Err(e) = s.add_ground([cx, gy, cz], [sx, 2.0, sz], 0.8) {
+                                return Some(Err(e));
+                            }
+                            let count = self.world.parcels().len();
+                            self.chrono = Some(s);
+                            Some(Ok(format!("ok: Chrono NSC active ({} parcels coupled)", count)))
+                        }
+                        Err(e) => Some(Err(e)),
+                    }
+                }
+                #[cfg(not(feature = "chrono"))]
+                {
+                    Some(Err("Chrono NSC not compiled in this build".into()))
+                }
+            }
+            "chrono_off" => {
+                #[cfg(feature = "chrono")]
+                {
+                    self.chrono = None;
+                    Some(Ok("ok: Chrono NSC off".into()))
+                }
+                #[cfg(not(feature = "chrono"))]
+                {
+                    Some(Ok("ok: Chrono NSC not compiled".into()))
+                }
+            }
+            "chrono_status" => {
+                #[cfg(feature = "chrono")]
+                {
+                    let active = self.chrono.is_some();
+                    Some(Ok(format!("ok: chrono compiled=true active={}", active)))
+                }
+                #[cfg(not(feature = "chrono"))]
+                {
+                    Some(Ok("ok: chrono compiled=false active=false".into()))
+                }
+            }
+            "sph_on" => {
+                #[cfg(feature = "sph")]
+                {
+                    if self.sph.is_some() {
+                        return Some(Ok("ok: Chrono::FSI::SPH CUDA already active".into()));
+                    }
+                    let (cx, cz, sx, sz, gy) = terrain_bounds(&self.world);
+                    let dom_x = sx.clamp(0.4, 2.0);
+                    let dom_z = sz.clamp(0.4, 2.0);
+                    match waken_fsi::SphSession::open(0.05, 1e-4, 4.0) {
+                        Ok(mut s) => {
+                            if let Err(e) = s.construct([dom_x, dom_z, 0.8], [0.0, 0.0, 0.0]) {
+                                return Some(Err(e));
+                            }
+                            if let Err(e) = s.initialize() {
+                                return Some(Err(e));
+                            }
+                            let _ = (cx, cz, gy);
+                            self.sph = Some(s);
+                            self.sph_seeded.clear();
+                            Some(Ok("ok: Chrono::FSI::SPH CUDA active (local 3D fluid pocket)".into()))
+                        }
+                        Err(e) => Some(Err(e)),
+                    }
+                }
+                #[cfg(not(feature = "sph"))]
+                {
+                    Some(Err("Chrono::FSI::SPH not compiled in this build".into()))
+                }
+            }
+            "sph_off" => {
+                #[cfg(feature = "sph")]
+                {
+                    self.sph = None;
+                    self.sph_seeded.clear();
+                    Some(Ok("ok: Chrono::FSI::SPH off".into()))
+                }
+                #[cfg(not(feature = "sph"))]
+                {
+                    Some(Ok("ok: Chrono::FSI::SPH not compiled".into()))
+                }
+            }
+            "sph_status" => {
+                #[cfg(feature = "sph")]
+                {
+                    let active = self.sph.is_some();
+                    Some(Ok(format!("ok: sph compiled=true active={}", active)))
+                }
+                #[cfg(not(feature = "sph"))]
+                {
+                    Some(Ok("ok: sph compiled=false active=false".into()))
+                }
+            }
+            _ => None,
+        }
+    }
+}
+
+#[godot_api]
+impl NiuSimulation {
+    #[func]
+    fn get_engine_root(&self) -> GString {
+        GString::from(self.engine_root.to_string_lossy().as_ref())
+    }
+
+    #[func]
+    fn load_scenario(&mut self, path: GString) -> VarDictionary {
+        let mut out = VarDictionary::new();
+        let req = path.to_string();
+        let resolved = if req.is_empty() {
+            self.engine_root.join("data").join("grand_village_150km2.json")
+        } else {
+            let p = PathBuf::from(&req);
+            if p.is_absolute() {
+                p
+            } else {
+                self.engine_root.join(p)
+            }
+        };
+
+        #[cfg(feature = "chrono")]
+        {
+            self.chrono = None;
+        }
+        #[cfg(feature = "sph")]
+        {
+            self.sph = None;
+            self.sph_seeded.clear();
+        }
+
+        match World::from_scenario_file(&resolved) {
+            Ok(mut w) => {
+                load_registries(&mut w, &self.engine_root);
+                let entity_count = w.get_all_entities_for_scene().len() as i64;
+                let terrain_cells = w.terrain_snapshot().len() as i64;
+                let tick = w.clock.tick as i64;
+                let cs = w.cell_size_m;
+                self.world = w;
+                self.last_scenario_path = resolved.to_string_lossy().into_owned();
+                self.tick_accum = 0.0;
+                self.running = false;
+
+                out.set("ok", true);
+                out.set("path", &GString::from(self.last_scenario_path.as_str()).to_variant());
+                out.set("tick", tick);
+                out.set("entity_count", entity_count);
+                out.set("terrain_cells", terrain_cells);
+                out.set("cell_size_m", cs);
+                godot_print!(
+                    "[niu-godot] Loaded {} ({} entities, {} terrain cells, tick {}, cell_size {} m)",
+                    self.last_scenario_path,
+                    entity_count,
+                    terrain_cells,
+                    tick,
+                    cs
+                );
+            }
+            Err(e) => {
+                out.set("ok", false);
+                out.set("error", &GString::from(e.as_str()).to_variant());
+                godot_error!("[niu-godot] Failed to load {}: {}", resolved.display(), e);
+            }
+        }
+        out
+    }
+
+    #[func]
+    fn reset_world(&mut self) -> bool {
+        if !self.last_scenario_path.is_empty() {
+            let p = GString::from(self.last_scenario_path.as_str());
+            let res = self.load_scenario(p);
+            return res.get("ok").map(|v| v.to::<bool>()).unwrap_or(false);
+        }
+        let mut w = World::new(42);
+        load_registries(&mut w, &self.engine_root);
+        self.world = w;
+        self.tick_accum = 0.0;
+        self.running = false;
+        true
+    }
+
+    #[func]
+    fn set_running(&mut self, v: bool) {
+        self.running = v;
+    }
+
+    #[func]
+    fn is_running(&self) -> bool {
+        self.running
+    }
+
+    #[func]
+    fn set_time_scale(&mut self, scale: f64) {
+        self.time_scale = scale.clamp(0.1, 20.0);
+    }
+
+    #[func]
+    fn get_time_scale(&self) -> f64 {
+        self.time_scale
+    }
+
+    #[func]
+    fn step_ticks(&mut self, n: i32, dt: f64) -> i64 {
+        let count = n.clamp(1, 200) as usize;
+        let step_dt = if dt > 0.0 { dt } else { self.fixed_dt };
+        let t0 = Instant::now();
+        for _ in 0..count {
+            self.world.tick_all(step_dt);
+            self.world.clock.advance(1);
+            self.step_solvers(step_dt);
+        }
+        self.last_tick_ms = t0.elapsed().as_secs_f64() * 1000.0 / count as f64;
+        self.world.clock.tick as i64
+    }
+
+    /// Fixed-timestep accumulator called every Godot frame.
+    /// Returns true if one or more authoritative simulation ticks ran.
+    #[func]
+    fn advance_frame(&mut self, delta: f64) -> bool {
+        if !self.running {
+            return false;
+        }
+        self.tick_accum += delta.clamp(0.0, 0.25) * self.time_scale;
+        // 4 sim ticks per real second at 1x speed (decoupled from render FPS).
+        let interval = 0.25;
+        let mut stepped = false;
+        let mut guard = 0;
+        while self.tick_accum >= interval && guard < 4 {
+            self.tick_accum -= interval;
+            let t0 = Instant::now();
+            self.world.tick_all(self.fixed_dt);
+            self.world.clock.advance(1);
+            self.step_solvers(self.fixed_dt);
+            self.last_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            stepped = true;
+            guard += 1;
+        }
+        stepped
+    }
+
+    #[func]
+    fn get_tick(&self) -> i64 {
+        self.world.clock.tick as i64
+    }
+
+    #[func]
+    fn get_day_time(&self) -> VarDictionary {
+        let tpd = self.world.calendar.ticks_per_day.max(1) as f64;
+        let tick = self.world.clock.tick as f64;
+        let day = (tick / tpd).floor() as i64 + 1;
+        let frac = (tick % tpd) / tpd;
+        let total_min = (frac * 24.0 * 60.0).floor() as i64;
+        let mut d = VarDictionary::new();
+        d.set("day", day);
+        d.set("hour", total_min / 60);
+        d.set("minute", total_min % 60);
+        d.set("day_frac", frac);
+        d.set("ticks_per_day", tpd as i64);
+        d.set("day_length_irl_sec", self.world.day_length_irl_sec);
+        d
+    }
+
+    /// Flat typed terrain arrays for zero-JSON Godot ArrayMesh construction.
+    #[func]
+    fn get_terrain_grid(&self) -> VarDictionary {
+        let mut out = VarDictionary::new();
+        let cells = self.world.terrain_snapshot();
+        if cells.is_empty() {
+            out.set("ok", false);
+            return out;
+        }
+        let mut min_gx = i32::MAX;
+        let mut max_gx = i32::MIN;
+        let mut min_gz = i32::MAX;
+        let mut max_gz = i32::MIN;
+        for c in &cells {
+            min_gx = min_gx.min(c.gx);
+            max_gx = max_gx.max(c.gx);
+            min_gz = min_gz.min(c.gz);
+            max_gz = max_gz.max(c.gz);
+        }
+        let width = (max_gx - min_gx + 1) as usize;
+        let depth = (max_gz - min_gz + 1) as usize;
+        let n = width * depth;
+
+        let mut heights = vec![0.0f32; n];
+        let mut materials = vec![0u8; n];
+        let mut moisture = vec![0.0f32; n];
+        let mut heat = vec![0.0f32; n];
+        let mut pollution = vec![0.0f32; n];
+
+        let mut min_h = f64::INFINITY;
+        let mut basin_sum = 0.0f64;
+        let mut basin_count = 0usize;
+        let mut wet_count = 0usize;
+
+        for c in &cells {
+            let idx = (c.gz - min_gz) as usize * width + (c.gx - min_gx) as usize;
+            heights[idx] = c.height as f32;
+            materials[idx] = c.material;
+            moisture[idx] = c.water.clamp(0.0, 1.0) as f32;
+            heat[idx] = c.heat as f32;
+            pollution[idx] = c.pollution as f32;
+            if c.height < min_h {
+                min_h = c.height;
+            }
+            if c.water > 0.05 {
+                wet_count += 1;
+                if c.height <= 0.25 {
+                    basin_sum += (c.height + c.water.min(0.35)).min(0.18);
+                    basin_count += 1;
+                }
+            }
+        }
+        let has_water = wet_count > 0 || basin_count > 0;
+        let water_level = if has_water {
+            if min_h < -0.5 {
+                -0.35
+            } else if basin_count > 0 {
+                basin_sum / basin_count as f64
+            } else {
+                min_h + 0.35
+            }
+        } else if min_h.is_finite() {
+            min_h - 0.5
+        } else {
+            -0.5
+        };
+
+        out.set("ok", true);
+        out.set("width", width as i64);
+        out.set("depth", depth as i64);
+        out.set("origin_x", min_gx as i64);
+        out.set("origin_z", min_gz as i64);
+        out.set("cell_size_m", self.world.cell_size_m.max(1.0));
+        out.set("water_level", water_level);
+        out.set("has_water", has_water);
+        out.set("heights", &PackedFloat32Array::from(heights.as_slice()).to_variant());
+        out.set("materials", &PackedByteArray::from(materials.as_slice()).to_variant());
+        out.set("moisture", &PackedFloat32Array::from(moisture.as_slice()).to_variant());
+        out.set("heat", &PackedFloat32Array::from(heat.as_slice()).to_variant());
+        out.set("pollution", &PackedFloat32Array::from(pollution.as_slice()).to_variant());
+        out
+    }
+
+    /// Flat typed entity arrays for zero-JSON Godot MultiMesh / Node sync.
+    #[func]
+    fn get_entities_packed(&self) -> VarDictionary {
+        let ents = self.world.get_all_entities_for_scene();
+        let mut ids = PackedStringArray::new();
+        let mut names = PackedStringArray::new();
+        let mut types = PackedStringArray::new();
+        let mut models = PackedStringArray::new();
+        let mut jobs = PackedStringArray::new();
+        let mut activities = PackedStringArray::new();
+        let mut positions = PackedVector3Array::new();
+        let mut rotations = PackedVector3Array::new();
+        let mut scales = PackedVector3Array::new();
+        let mut masses = PackedFloat32Array::new();
+        let mut healths = PackedFloat32Array::new();
+        let mut ages = PackedFloat32Array::new();
+        let mut heights = PackedFloat32Array::new();
+        let mut sickness = PackedFloat32Array::new();
+        let mut visible = PackedByteArray::new();
+
+        for e in &ents {
+            ids.push(&GString::from(e.id.as_str()));
+            names.push(&GString::from(e.name.as_str()));
+            types.push(&GString::from(e.entity_type.as_str()));
+            models.push(&GString::from(e.model_path.as_deref().unwrap_or("")));
+            jobs.push(&GString::from(e.job.as_str()));
+            activities.push(&GString::from(e.activity.as_str()));
+            positions.push(Vector3::new(e.position[0], e.position[1], e.position[2]));
+            rotations.push(Vector3::new(e.rotation[0], e.rotation[1], e.rotation[2]));
+            scales.push(Vector3::new(e.scale[0], e.scale[1], e.scale[2]));
+            masses.push(e.mass as f32);
+            healths.push(e.health as f32);
+            ages.push(e.age as f32);
+            heights.push(e.org_height_m as f32);
+            sickness.push(e.org_sick as f32);
+            visible.push(if e.visible { 1 } else { 0 });
+        }
+
+        let mut out = VarDictionary::new();
+        out.set("count", ents.len() as i64);
+        out.set("tick", self.world.clock.tick as i64);
+        out.set("ids", &ids.to_variant());
+        out.set("names", &names.to_variant());
+        out.set("types", &types.to_variant());
+        out.set("models", &models.to_variant());
+        out.set("jobs", &jobs.to_variant());
+        out.set("activities", &activities.to_variant());
+        out.set("positions", &positions.to_variant());
+        out.set("rotations", &rotations.to_variant());
+        out.set("scales", &scales.to_variant());
+        out.set("masses", &masses.to_variant());
+        out.set("healths", &healths.to_variant());
+        out.set("ages", &ages.to_variant());
+        out.set("heights", &heights.to_variant());
+        out.set("sickness", &sickness.to_variant());
+        out.set("visible", &visible.to_variant());
+        out
+    }
+
+    #[func]
+    fn run_command(&mut self, cmd: GString) -> VarDictionary {
+        let s = cmd.to_string();
+        let trimmed = s.trim();
+        let mut out = VarDictionary::new();
+        if trimmed.is_empty() {
+            out.set("ok", false);
+            out.set("error", "empty command");
+            out.set("terrain_dirty", false);
+            return out;
+        }
+        if let Some(res) = self.run_solver_cmd(trimmed) {
+            match res {
+                Ok(msg) => {
+                    out.set("ok", true);
+                    out.set("output", &GString::from(msg.as_str()).to_variant());
+                    out.set("error", "");
+                    out.set("terrain_dirty", false);
+                }
+                Err(e) => {
+                    out.set("ok", false);
+                    out.set("output", "");
+                    out.set("error", &GString::from(e.as_str()).to_variant());
+                    out.set("terrain_dirty", false);
+                }
+            }
+            return out;
+        }
+        match apply_editor_command(&mut self.world, trimmed) {
+            Ok(msg) => {
+                out.set("ok", true);
+                out.set("output", &GString::from(msg.as_str()).to_variant());
+                out.set("error", "");
+                out.set("terrain_dirty", command_dirties_terrain(trimmed));
+            }
+            Err(e) => {
+                out.set("ok", false);
+                out.set("output", "");
+                out.set("error", &GString::from(e.as_str()).to_variant());
+                out.set("terrain_dirty", false);
+            }
+        }
+        out
+    }
+
+    #[func]
+    fn get_entity_detail(&mut self, id_str: GString) -> VarDictionary {
+        let target = id_str.to_string();
+        let mut out = VarDictionary::new();
+        let ents = self.world.get_all_entities_for_scene();
+        if let Some(e) = ents.into_iter().find(|x| x.id == target) {
+            out.set("ok", true);
+            out.set("id", &GString::from(e.id.as_str()).to_variant());
+            out.set("name", &GString::from(e.name.as_str()).to_variant());
+            out.set("type", &GString::from(e.entity_type.as_str()).to_variant());
+            out.set("model", &GString::from(e.model_path.as_deref().unwrap_or("")).to_variant());
+            out.set("position", Vector3::new(e.position[0], e.position[1], e.position[2]));
+            out.set("rotation", Vector3::new(e.rotation[0], e.rotation[1], e.rotation[2]));
+            out.set("scale", Vector3::new(e.scale[0], e.scale[1], e.scale[2]));
+            out.set("mass_kg", e.mass);
+            out.set("health", e.health);
+            out.set("age", e.age);
+            out.set("job", &GString::from(e.job.as_str()).to_variant());
+            out.set("activity", &GString::from(e.activity.as_str()).to_variant());
+            out.set("org_height_m", e.org_height_m);
+            out.set("org_sick", e.org_sick);
+            out.set("env_water", e.org_env_water);
+            out.set("env_temp_c", e.org_env_temp_c);
+            out.set("env_pollution", e.org_env_pollution);
+            out.set("env_ph", e.org_env_ph);
+
+            if e.entity_type == "agent" {
+                let emo = apply_editor_command(&mut self.world, &format!("agent_emotions id={}", target)).unwrap_or_default();
+                let bod = apply_editor_command(&mut self.world, &format!("agent_bodily id={}", target)).unwrap_or_default();
+                let reg = apply_editor_command(&mut self.world, &format!("agent_regulation id={}", target)).unwrap_or_default();
+                out.set("emotions_raw", &GString::from(emo.as_str()).to_variant());
+                out.set("bodily_raw", &GString::from(bod.as_str()).to_variant());
+                out.set("regulation_raw", &GString::from(reg.as_str()).to_variant());
+            }
+        } else {
+            out.set("ok", false);
+            out.set("error", "entity not found");
+        }
+        out
+    }
+
+    #[func]
+    fn get_events_recent(&self, limit: i32) -> Array<VarDictionary> {
+        let mut arr = Array::new();
+        for ev in self.world.events.recent(limit.clamp(1, 200) as usize) {
+            let mut d = VarDictionary::new();
+            d.set("id", ev.id as i64);
+            d.set("tick", ev.tick as i64);
+            d.set("kind", &GString::from(ev.kind.as_str()).to_variant());
+            d.set("text", &GString::from(ev.text.as_str()).to_variant());
+            d.set("cause_id", ev.cause.map(|c| c as i64).unwrap_or(-1));
+            arr.push(&d);
+        }
+        arr
+    }
+
+    #[func]
+    fn get_physics_audit(&self) -> VarDictionary {
+        let cells = self.world.terrain_snapshot();
+        let cs = self.world.cell_size_m.max(1.0);
+        let cell_area = cs * cs;
+        let mut total_water_m3 = 0.0f64;
+        let mut total_pollution = 0.0f64;
+        for c in &cells {
+            if c.water > 0.0 {
+                total_water_m3 += c.water * cell_area;
+            }
+            if c.pollution > 0.0 {
+                total_pollution += c.pollution;
+            }
+        }
+        let parcels = self.world.parcels();
+        let mut total_parcel_mass_kg = 0.0f64;
+        for (_, _, p) in &parcels {
+            total_parcel_mass_kg += p.mass;
+        }
+        let ent_count = self.world.get_all_entities_for_scene().len() as i64;
+        let bridge_url = self
+            .ai_bridge
+            .as_ref()
+            .map(|b| format!("http://127.0.0.1:{}", b.port))
+            .unwrap_or_default();
+
+        let mut d = VarDictionary::new();
+        d.set("tick", self.world.clock.tick as i64);
+        d.set("last_tick_ms", self.last_tick_ms);
+        d.set("entity_count", ent_count);
+        d.set("parcel_count", parcels.len() as i64);
+        d.set("terrain_cells", cells.len() as i64);
+        d.set("cell_size_m", cs);
+        d.set("total_parcel_mass_kg", total_parcel_mass_kg);
+        d.set("total_water_m3", total_water_m3);
+        d.set("total_pollution", total_pollution);
+        d.set("chem_backend", "native_cpp_cantera_reaktoro");
+        d.set("chrono_available", cfg!(feature = "chrono"));
+        #[cfg(feature = "chrono")]
+        d.set("chrono_active", self.chrono.is_some());
+        #[cfg(not(feature = "chrono"))]
+        d.set("chrono_active", false);
+        d.set("sph_available", cfg!(feature = "sph"));
+        #[cfg(feature = "sph")]
+        d.set("sph_active", self.sph.is_some());
+        #[cfg(not(feature = "sph"))]
+        d.set("sph_active", false);
+        d.set("ai_bridge_url", &GString::from(bridge_url.as_str()).to_variant());
+        d.set("event_count", self.world.events.len() as i64);
+        d
+    }
+
+    #[func]
+    fn save_world(&self, path: GString) -> VarDictionary {
+        let mut out = VarDictionary::new();
+        match self.world.save_to_file(Path::new(&path.to_string())) {
+            Ok(()) => {
+                out.set("ok", true);
+                out.set("path", &path.to_variant());
+            }
+            Err(e) => {
+                out.set("ok", false);
+                out.set("error", &GString::from(e.as_str()).to_variant());
+            }
+        }
+        out
+    }
+
+    #[func]
+    fn load_saved_world(&mut self, path: GString) -> VarDictionary {
+        let mut out = VarDictionary::new();
+        let s = path.to_string();
+        match fs::read_to_string(&s).and_then(|t| World::from_json(&t).map_err(|e| std::io::Error::other(e))) {
+            Ok(mut w) => {
+                load_registries(&mut w, &self.engine_root);
+                self.world = w;
+                self.running = false;
+                out.set("ok", true);
+                out.set("tick", self.world.clock.tick as i64);
+            }
+            Err(e) => {
+                out.set("ok", false);
+                out.set("error", &GString::from(e.to_string().as_str()).to_variant());
+            }
+        }
+        out
+    }
+
+    #[func]
+    fn start_ai_bridge(&mut self, port: i32) -> bool {
+        if self.ai_bridge.is_some() {
+            return true;
+        }
+        let p = port.clamp(1024, 65535) as u16;
+        match AiBridge::start(p) {
+            Ok(b) => {
+                godot_print!("[niu-godot] AI Agent HTTP bridge listening on http://127.0.0.1:{}", b.port);
+                self.ai_bridge = Some(b);
+                true
+            }
+            Err(e) => {
+                godot_error!("[niu-godot] {}", e);
+                false
+            }
+        }
+    }
+
+    #[func]
+    fn poll_ai_request(&mut self) -> VarDictionary {
+        let mut out = VarDictionary::new();
+        let Some(bridge) = &mut self.ai_bridge else {
+            out.set("has_request", false);
+            return out;
+        };
+        if let Some((id, method, path, query, body)) = bridge.poll() {
+            out.set("has_request", true);
+            out.set("id", id as i64);
+            out.set("method", &GString::from(method.as_str()).to_variant());
+            out.set("path", &GString::from(path.as_str()).to_variant());
+            out.set("query", &GString::from(query.as_str()).to_variant());
+            out.set("body", &GString::from(body.as_str()).to_variant());
+        } else {
+            out.set("has_request", false);
+        }
+        out
+    }
+
+    #[func]
+    fn reply_ai_request(&mut self, req_id: i64, status: i32, json_body: GString) {
+        if let Some(bridge) = &mut self.ai_bridge {
+            bridge.reply(req_id.max(0) as u64, status.clamp(100, 599) as u16, json_body.to_string());
+        }
+    }
+}

@@ -6,7 +6,7 @@ members = [
     "solvers/fsi",
     "solvers/chem",
     "solvers/chrono",
-    "godot-viewer",
+    "niu-godot",
     "engine-bin",
 ]
 
