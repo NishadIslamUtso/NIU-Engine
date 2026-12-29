@@ -115,10 +115,29 @@ try {
   report.checks.demStep = demStep;
   if (!demOn.ok || !String(demSt.output).includes('active=true') || !demOff.ok) report.errors.push('dem_on/step/off failed');
 
-  // 3. Native Project Chrono NSC toggle, step 1 tick, & disable before live village run
+  // 2c. Safe WDDM CUDA FSI-SPH pocket: sph_on + 3 live steps + sph_off (ZERO TDR crash!)
+  const sphOn = (await postJson('/command', { cmd: 'sph_on' })).data;
+  const sphStep = (await postJson('/control', { action: 'step', ticks: 3 })).data;
+  const sphAudit = (await getJson('/physics_audit')).data;
+  const sphOff = (await postJson('/command', { cmd: 'sph_off' })).data;
+  report.checks.sphStress = { on: sphOn, step: sphStep, sph_last_ms: sphAudit.sph_last_ms, off: sphOff };
+  if (!sphOn.ok || !sphStep.ok || !sphOff.ok) report.errors.push('sph_on/3-step/off failed');
+
+  // 2d. Verify all 8 unified workspaces switch cleanly
+  const workspaces = ['world', 'entities', 'skeletons', 'npcs', 'physics', 'environment', 'audio', 'settings'];
+  const wsOk = [];
+  for (const ws of workspaces) {
+    const wr = (await postJson('/control', { action: 'workspace', name: ws })).data;
+    if (wr.ok && wr.workspace === ws) wsOk.push(ws);
+    else report.errors.push(`workspace switch failed: ${ws}`);
+  }
+  report.checks.workspacesVerified = wsOk;
+  await postJson('/control', { action: 'workspace', name: 'physics' });
+
+  // 3. Native Project Chrono NSC toggle, step 2 ticks, & disable before live village run
   const chOn = (await postJson('/command', { cmd: 'chrono_on' })).data;
   const chSt = (await postJson('/command', { cmd: 'chrono_status' })).data;
-  const chStep = (await postJson('/control', { action: 'step', ticks: 1 })).data;
+  const chStep = (await postJson('/control', { action: 'step', ticks: 2 })).data;
   const chOff = (await postJson('/command', { cmd: 'chrono_off' })).data;
   report.checks.chronoOn = chOn;
   report.checks.chronoStatus = chSt;
@@ -194,7 +213,10 @@ try {
     await postJson('/control', { action: 'camera', pos: [hx + 2.8, hy + 1.8, hz + 3.2], target: [hx, hy + 1.0, hz] });
     await sleep(900);
   }
+  await postJson('/control', { action: 'workspace', name: 'skeletons' });
+  await sleep(600);
   await screenshot('godot_villager_stride.png');
+  await postJson('/control', { action: 'workspace', name: 'physics' });
 
   // 9. Meadow + Golden Wheat + Ranch + River view
   await postJson('/control', { action: 'camera', pos: [355, 22, 772], target: [425, 5.2, 706] });

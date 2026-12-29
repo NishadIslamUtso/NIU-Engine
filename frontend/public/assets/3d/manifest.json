@@ -7,11 +7,11 @@
     "https://github.com/trebeljahr/quaternius-showcase (CC0 1.0)"
   ],
   "downloaded_at": "2026-12-29T08:37:16.255Z",
-  "count": 75,
+  "count": 78,
   "texture_sets": 13,
-  "total_model_bytes": 65000448,
+  "total_model_bytes": 65165572,
   "total_texture_bytes": 27326813,
-  "total_bytes": 92327261,
+  "total_bytes": 92492385,
   "textures": [
     {
       "name": "grass",
@@ -818,6 +818,33 @@
       "targetHeightM": 0.45,
       "label": "Fungi / Mushroom",
       "bytes": 11388,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "boat.glb",
+      "source": "quaternius:ships_pack/Boat.glb",
+      "category": "prop",
+      "targetHeightM": 1.65,
+      "label": "Wooden Rowboat",
+      "bytes": 11828,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "barge.glb",
+      "source": "quaternius:ships_pack/Viking_boat.glb",
+      "category": "prop",
+      "targetHeightM": 2.6,
+      "label": "River Barge / Longboat",
+      "bytes": 95164,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "sailboat.glb",
+      "source": "quaternius:ships_pack/BoatWSail.glb",
+      "category": "prop",
+      "targetHeightM": 4.5,
+      "label": "Sailing Boat",
+      "bytes": 58132,
       "provider": "Quaternius (CC0 1.0)"
     }
   ]

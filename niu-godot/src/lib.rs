@@ -314,8 +314,11 @@ struct WorldSnapshot {
     total_pollution: f64,
     event_count: i64,
     chrono_active: bool,
+    chrono_last_ms: f64,
     sph_active: bool,
+    sph_last_ms: f64,
     dem_active: bool,
+    dem_last_ms: f64,
     dem_backend: String,
     entities: Vec<EntitySnapshot>,
     events: Vec<EventSnapshot>,
@@ -373,6 +376,7 @@ enum SimCmd {
     GetEntityDetail { id: String, reply: SyncSender<EntityDetailReply> },
     SaveWorld { path: String, reply: SyncSender<Result<String, String>> },
     LoadSavedWorld { path: String, reply: SyncSender<Result<i64, String>> },
+    SetDayTimeFrac { frac: f64 },
     Wake,
     Shutdown,
 }
@@ -391,14 +395,17 @@ struct SimWorkerState {
     total_pollution: f64,
     #[cfg(feature = "chrono")]
     chrono: Option<waken_chrono::ChronoSession>,
+    chrono_last_ms: f64,
     #[cfg(feature = "dem")]
     dem: Option<waken_dem::DemSession>,
     #[cfg(feature = "dem")]
     dem_backend: String,
+    dem_last_ms: f64,
     #[cfg(feature = "sph")]
     sph: Option<waken_fsi::SphSession>,
     #[cfg(feature = "sph")]
     sph_seeded: Vec<u64>,
+    sph_last_ms: f64,
 }
 
 impl SimWorkerState {
@@ -421,14 +428,17 @@ impl SimWorkerState {
             total_pollution,
             #[cfg(feature = "chrono")]
             chrono: None,
+            chrono_last_ms: 0.0,
             #[cfg(feature = "dem")]
             dem: None,
             #[cfg(feature = "dem")]
             dem_backend: "auto".into(),
+            dem_last_ms: 0.0,
             #[cfg(feature = "sph")]
             sph: None,
             #[cfg(feature = "sph")]
             sph_seeded: Vec::new(),
+            sph_last_ms: 0.0,
         }
     }
 
@@ -437,35 +447,51 @@ impl SimWorkerState {
         {
             self.chrono = None;
         }
+        self.chrono_last_ms = 0.0;
         #[cfg(feature = "dem")]
         {
             self.dem = None;
         }
+        self.dem_last_ms = 0.0;
         #[cfg(feature = "sph")]
         {
             self.sph = None;
             self.sph_seeded.clear();
         }
+        self.sph_last_ms = 0.0;
     }
 
     fn step_solvers(&mut self, dt: f64) {
         #[cfg(feature = "chrono")]
         if let Some(c) = &mut self.chrono {
-            if let Err(e) = c.step_world(&mut self.world, dt) {
-                eprintln!("[niu-godot] Chrono step failed: {}", e);
+            let t0 = Instant::now();
+            let ch_dt = dt.clamp(0.005, 0.05);
+            if let Err(e) = c.step_world(&mut self.world, ch_dt) {
+                eprintln!("[niu-godot] Chrono step failed (disabling safely): {}", e);
+                self.chrono = None;
             }
+            self.chrono_last_ms = t0.elapsed().as_secs_f64() * 1000.0;
         }
         #[cfg(feature = "dem")]
         if let Some(d) = &mut self.dem {
-            let dem_dt = dt.clamp(0.005, 0.02);
+            let t0 = Instant::now();
+            let dem_dt = dt.clamp(0.005, 0.015);
             if let Err(e) = d.advance(dem_dt) {
-                eprintln!("[niu-godot] DEM step failed: {}", e);
+                eprintln!("[niu-godot] DEM step failed (disabling safely): {}", e);
+                self.dem = None;
             }
+            self.dem_last_ms = t0.elapsed().as_secs_f64() * 1000.0;
         }
         #[cfg(feature = "sph")]
         if let Some(s) = &mut self.sph {
-            if let Err(e) = s.step(dt) {
-                eprintln!("[niu-godot] SPH step failed: {}", e);
+            let t0 = Instant::now();
+            // Cap SPH meta-step to <= 0.004 s (max 20 CUDA substeps @ 2e-4 s)
+            // so Windows WDDM's 2-second GPU TDR watchdog is NEVER triggered!
+            let sph_dt = dt.clamp(0.001, 0.004);
+            if let Err(e) = s.step(sph_dt) {
+                eprintln!("[niu-godot] SPH step failed (disabling safely): {}", e);
+                self.sph = None;
+                self.sph_seeded.clear();
             } else {
                 let mut poses = Vec::new();
                 for id in &self.sph_seeded {
@@ -481,6 +507,7 @@ impl SimWorkerState {
                     self.world.set_pose(eid, pos, quat);
                 }
             }
+            self.sph_last_ms = t0.elapsed().as_secs_f64() * 1000.0;
         }
         #[cfg(not(any(feature = "chrono", feature = "dem", feature = "sph")))]
         let _ = dt;
@@ -548,8 +575,11 @@ impl SimWorkerState {
             total_pollution: self.total_pollution,
             event_count: self.world.events.len() as i64,
             chrono_active,
+            chrono_last_ms: self.chrono_last_ms,
             sph_active,
+            sph_last_ms: self.sph_last_ms,
             dem_active,
+            dem_last_ms: self.dem_last_ms,
             dem_backend,
             entities,
             events,
@@ -644,35 +674,63 @@ impl SimWorkerState {
                     if self.dem.is_some() {
                         return Some(Ok(format!("ok: DEM already active ({})", self.dem_backend)));
                     }
+                    // Gather real grain pile points FIRST so the enclosing DEM domain box
+                    // is centered directly on the grains (fixes the 66 m out-of-bounds NaN bug!).
+                    let mut pts = self.world.grain_particle_positions(64);
                     let (cx, cz, _sx, _sz, gy) = terrain_bounds(&self.world);
-                    let mut s = match waken_dem::DemSession::new(0.05, 2500.0, [cx, gy + 0.75, cz], [1.2, 1.5, 1.2], 0.6, 5e-4) {
+                    let (box_cx, box_cz, floor_y) = if !pts.is_empty() {
+                        let mut sx = 0.0;
+                        let mut sz = 0.0;
+                        let mut min_y = f64::INFINITY;
+                        for p in &pts {
+                            if p[0].is_finite() && p[1].is_finite() && p[2].is_finite() {
+                                sx += p[0];
+                                sz += p[2];
+                                min_y = min_y.min(p[1]);
+                            }
+                        }
+                        let inv = 1.0 / pts.len() as f64;
+                        let bcx = sx * inv;
+                        let bcz = sz * inv;
+                        let fy = if min_y.is_finite() { min_y - 0.12 } else { gy };
+                        // Clamp any outlier grains safely inside the 2.4x2.0x2.4 m domain box.
+                        for p in &mut pts {
+                            p[0] = p[0].clamp(bcx - 0.95, bcx + 0.95);
+                            p[2] = p[2].clamp(bcz - 0.95, bcz + 0.95);
+                            p[1] = p[1].clamp(fy + 0.08, fy + 1.80);
+                        }
+                        (bcx, bcz, fy)
+                    } else {
+                        for layer in 0..2 {
+                            for i in 0..16 {
+                                let ox = -0.24 + (i % 4) as f64 * 0.16;
+                                let oz = -0.24 + (i / 4) as f64 * 0.16;
+                                pts.push([cx + ox, gy + 0.35 + layer as f64 * 0.13, cz + oz]);
+                            }
+                        }
+                        (cx, cz, gy)
+                    };
+                    let mut s = match waken_dem::DemSession::new(
+                        0.05,
+                        2500.0,
+                        [box_cx, floor_y + 1.0, box_cz],
+                        [2.4, 2.0, 2.4],
+                        0.6,
+                        5e-4,
+                    ) {
                         Ok(s) => s,
                         Err(e) => return Some(Err(e)),
                     };
                     let backend = s.backend_name();
-                    let count = match s.seed_from_world(&self.world, 64) {
-                        Ok(n) => n,
-                        Err(_) => {
-                            let mut pts = Vec::with_capacity(32);
-                            for layer in 0..2 {
-                                for i in 0..16 {
-                                    let ox = -0.24 + (i % 4) as f64 * 0.16;
-                                    let oz = -0.24 + (i / 4) as f64 * 0.16;
-                                    pts.push([cx + ox, gy + 0.35 + layer as f64 * 0.13, cz + oz]);
-                                }
-                            }
-                            if let Err(e) = s.set_particles(&pts) {
-                                return Some(Err(e));
-                            }
-                            pts.len()
-                        }
-                    };
+                    if let Err(e) = s.set_particles(&pts) {
+                        return Some(Err(e));
+                    }
                     if let Err(e) = s.initialize() {
                         return Some(Err(e));
                     }
                     self.dem_backend = backend.clone();
                     self.dem = Some(s);
-                    Some(Ok(format!("ok: DEM active ({}, {} grains)", backend, count)))
+                    Some(Ok(format!("ok: DEM active ({}, {} grains, centered)", backend, pts.len())))
                 }
                 #[cfg(not(feature = "dem"))]
                 {
@@ -755,12 +813,11 @@ impl SimWorkerState {
                     if self.sph.is_some() {
                         return Some(Ok("ok: Chrono::FSI::SPH CUDA already active".into()));
                     }
-                    let (_cx, _cz, sx, sz, _gy) = terrain_bounds(&self.world);
-                    let dom_x = sx.clamp(0.4, 2.0);
-                    let dom_z = sz.clamp(0.4, 2.0);
-                    match waken_fsi::SphSession::open(0.05, 1e-4, 4.0) {
+                    // Safe WDDM pocket: 0.06 m spacing, 2e-4 s step, 0.72 x 0.72 x 0.42 m (~1,000 particles)
+                    // Keeps GPU execution well under Windows 2 s TDR timeout alongside Godot Vulkan!
+                    match waken_fsi::SphSession::open(0.06, 2e-4, 4.0) {
                         Ok(mut s) => {
-                            if let Err(e) = s.construct([dom_x, dom_z, 0.8], [0.0, 0.0, 0.0]) {
+                            if let Err(e) = s.construct([0.72, 0.72, 0.42], [0.0, 0.0, 0.0]) {
                                 return Some(Err(e));
                             }
                             if let Err(e) = s.initialize() {
@@ -768,7 +825,7 @@ impl SimWorkerState {
                             }
                             self.sph = Some(s);
                             self.sph_seeded.clear();
-                            Some(Ok("ok: Chrono::FSI::SPH CUDA active (local 3D fluid pocket)".into()))
+                            Some(Ok("ok: Chrono::FSI::SPH CUDA active (safe 0.72m fluid pocket)".into()))
                         }
                         Err(e) => Some(Err(e)),
                     }
@@ -997,6 +1054,13 @@ impl SimWorkerState {
                     }
                 }
             }
+            SimCmd::SetDayTimeFrac { frac } => {
+                let tpd = self.world.calendar.ticks_per_day.max(1) as f64;
+                let cur_day = (self.world.clock.tick as f64 / tpd).floor();
+                let new_tick = (cur_day * tpd + frac.clamp(0.0, 0.999) * tpd).round().max(0.0) as u64;
+                self.world.clock.tick = new_tick;
+                self.publish_snapshot(shared, false);
+            }
             SimCmd::Wake => {}
             SimCmd::Shutdown => return false,
         }
@@ -1132,8 +1196,11 @@ impl INode for NiuSimulation {
             total_pollution: 0.0,
             event_count: 0,
             chrono_active: false,
+            chrono_last_ms: 0.0,
             sph_active: false,
+            sph_last_ms: 0.0,
             dem_active: false,
+            dem_last_ms: 0.0,
             dem_backend: "auto".into(),
             entities: Vec::new(),
             events: Vec::new(),
@@ -1491,14 +1558,49 @@ impl NiuSimulation {
         d.set("chem_backend", "native_cpp_cantera_reaktoro");
         d.set("chrono_available", cfg!(feature = "chrono"));
         d.set("chrono_active", snap.chrono_active);
+        d.set("chrono_last_ms", snap.chrono_last_ms);
         d.set("dem_available", cfg!(feature = "dem"));
         d.set("dem_active", snap.dem_active);
+        d.set("dem_last_ms", snap.dem_last_ms);
         d.set("dem_backend", &GString::from(snap.dem_backend.as_str()).to_variant());
         d.set("sph_available", cfg!(feature = "sph"));
         d.set("sph_active", snap.sph_active);
+        d.set("sph_last_ms", snap.sph_last_ms);
         d.set("ai_bridge_url", &GString::from(bridge_url.as_str()).to_variant());
         d.set("event_count", snap.event_count);
         d
+    }
+
+    #[func]
+    fn set_day_time_frac(&mut self, frac: f64) {
+        let _ = self.cmd_tx.send(SimCmd::SetDayTimeFrac { frac });
+    }
+
+    #[func]
+    fn get_registries_json(&self) -> GString {
+        let data_dir = self.engine_root.join("data");
+        let read_or = |name: &str, fallback: &str| -> String {
+            let p = data_dir.join(name);
+            fs::read_to_string(&p).unwrap_or_else(|_| fallback.to_string())
+        };
+        let mats = if data_dir.join("materials_extended.json").exists() {
+            read_or("materials_extended.json", "[]")
+        } else {
+            read_or("materials.json", "[]")
+        };
+        let species = read_or("species.json", "[]");
+        let recipes = read_or("recipes.json", "[]");
+        let disorders = read_or("disorders.json", "[]");
+        let skills = read_or("skill_tree.json", "{}");
+        let json = format!(
+            "{{\"materials\":{},\"species\":{},\"recipes\":{},\"disorders\":{},\"skills\":{}}}",
+            mats.trim(),
+            species.trim(),
+            recipes.trim(),
+            disorders.trim(),
+            skills.trim()
+        );
+        GString::from(json.as_str())
     }
 
     #[func]

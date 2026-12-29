@@ -55,21 +55,21 @@ func rebuild(terrain: TerrainRenderer, building_centers: Array[Vector3]) -> void
 				var d := Vector2(wx, wz).distance_to(tc)
 				if d < 520.0:
 					grass_cells.append({"x": wx, "z": wz, "d": d})
-			elif mat_id == 8 and wheat_pts.size() < 3600: # Farmland -> crisp golden wheat rows
+			elif mat_id == 8 and wheat_pts.size() < 4800: # Farmland -> crisp golden wheat rows
 				for r in range(4):
-					for c in range(3):
-						if wheat_pts.size() >= 3600:
+					for c in range(4):
+						if wheat_pts.size() >= 4800:
 							break
-						var px := wx + ((float(r) / 3.0) - 0.5) * cs * 0.8 + (rng.randf() - 0.5) * 0.35
-						var pz := wz + ((float(c) / 2.0) - 0.5) * cs * 0.72 + (rng.randf() - 0.5) * 0.55
+						var px := wx + ((float(r) / 3.0) - 0.5) * cs * 0.82 + (rng.randf() - 0.5) * 0.32
+						var pz := wz + ((float(c) / 3.0) - 0.5) * cs * 0.78 + (rng.randf() - 0.5) * 0.42
 						var py := terrain.sample_height(px, pz)
 						if terrain.has_water and py < terrain.water_level + 0.55:
 							continue
-						var s := 0.85 + rng.randf() * 0.38
+						var s := 0.90 + rng.randf() * 0.42
 						var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), Vector3(px, py, pz))
 						wheat_pts.append(xf)
 						wheat_cols.append(wheat_pal[wheat_pts.size() % wheat_pal.size()])
-			elif (mat_id == 3 or mat_id == 7) and rock_pts.size() < 450 and rng.randf() < 0.25:
+			elif (mat_id == 3 or mat_id == 7) and rock_pts.size() < 600 and rng.randf() < 0.32:
 				var px := wx + (rng.randf() - 0.5) * cs * 0.85
 				var pz := wz + (rng.randf() - 0.5) * cs * 0.85
 				var py := terrain.sample_height(px, pz)
@@ -77,9 +77,9 @@ func rebuild(terrain: TerrainRenderer, building_centers: Array[Vector3]) -> void
 				var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s * 1.2, s * 0.72, s)), Vector3(px, py + 0.14 * s, pz))
 				rock_pts.append(xf)
 				rock_cols.append(rock_pal[rock_pts.size() % rock_pal.size()])
-			elif (mat_id == 5 or mat_id == 2) and h < terrain.water_level + 3.2 and reed_pts.size() < 350:
-				for _k in range(2):
-					if reed_pts.size() >= 350:
+			elif (mat_id == 5 or mat_id == 2) and h < terrain.water_level + 3.4 and reed_pts.size() < 650:
+				for _k in range(3):
+					if reed_pts.size() >= 650:
 						break
 					var px := wx + (rng.randf() - 0.5) * cs * 0.85
 					var pz := wz + (rng.randf() - 0.5) * cs * 0.85
@@ -96,27 +96,27 @@ func rebuild(terrain: TerrainRenderer, building_centers: Array[Vector3]) -> void
 	var flower_cols: Array[Color] = []
 
 	for gc in grass_cells:
-		if grass_pts.size() >= 22000:
+		if grass_pts.size() >= 24000:
 			break
-		var n_tufts := 16 if gc["d"] < 260.0 else 4
+		var n_tufts := 18 if gc["d"] < 260.0 else 5
 		for _k in range(n_tufts):
-			if grass_pts.size() >= 22000:
+			if grass_pts.size() >= 24000:
 				break
-			var px: float = gc["x"] + (rng.randf() - 0.5) * cs * 0.96
-			var pz: float = gc["z"] + (rng.randf() - 0.5) * cs * 0.96
+			var px: float = gc["x"] + (rng.randf() - 0.5) * cs * 0.98
+			var pz: float = gc["z"] + (rng.randf() - 0.5) * cs * 0.98
 			if _near_building(px, pz, building_centers, 5.2):
 				continue
 			var py := terrain.sample_height(px, pz)
 			if terrain.has_water and py < terrain.water_level + 0.45:
 				continue
-			var s := 0.72 + rng.randf() * 0.70
+			var s := 0.78 + rng.randf() * 0.78
 			grass_pts.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), Vector3(px, py, pz)))
 			grass_cols.append(grass_pal[grass_pts.size() % grass_pal.size()])
-		if gc["d"] < 260.0 and flower_pts.size() < 1200 and rng.randf() < 0.40:
+		if gc["d"] < 260.0 and flower_pts.size() < 1500 and rng.randf() < 0.44:
 			var cx: float = gc["x"] + (rng.randf() - 0.5) * cs * 0.7
 			var cz: float = gc["z"] + (rng.randf() - 0.5) * cs * 0.7
 			for _f in range(3):
-				if flower_pts.size() >= 1200:
+				if flower_pts.size() >= 1500:
 					break
 				var fx := cx + (rng.randf() - 0.5) * 3.0
 				var fz := cz + (rng.randf() - 0.5) * 3.0
@@ -129,9 +129,9 @@ func rebuild(terrain: TerrainRenderer, building_centers: Array[Vector3]) -> void
 				flower_pts.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), Vector3(fx, fy, fz)))
 				flower_cols.append(flower_pal[flower_pts.size() % flower_pal.size()])
 
-	_spawn_layer("GrassTufts", _make_crossed_tuft_mesh(0.42, 0.58, 0.14), _make_wind_mat(Color("#366622"), Color("#78bd3e"), 0.16, 2.0, 0.58, true), grass_pts, grass_cols)
+	_spawn_layer("GrassTufts", _make_crossed_tuft_mesh(0.64, 0.60, 0.16, 3), _make_wind_mat(Color("#366622"), Color("#7fc242"), 0.15, 2.0, 0.60, true), grass_pts, grass_cols)
 	_spawn_layer("Wildflowers", _make_flower_mesh(), _make_wind_mat(Color("#f4ead4"), Color("#ffffff"), 0.10, 2.2, 0.52, true), flower_pts, flower_cols)
-	_spawn_layer("WheatSheaves", _make_crossed_tuft_mesh(0.46, 0.92, 0.24), _make_wind_mat(Color("#8c6a1e"), Color("#ebbf48"), 0.22, 1.7, 0.92, true), wheat_pts, wheat_cols)
+	_spawn_layer("WheatSheaves", _make_crossed_tuft_mesh(0.58, 0.98, 0.26, 3), _make_wind_mat(Color("#8c6a1e"), Color("#ebbf48"), 0.22, 1.7, 0.98, true), wheat_pts, wheat_cols)
 
 	var rock_mat := StandardMaterial3D.new()
 	rock_mat.roughness = 0.88
@@ -163,20 +163,21 @@ func _near_building(px: float, pz: float, centers: Array[Vector3], pad: float) -
 			return true
 	return false
 
-func _make_crossed_tuft_mesh(w: float, h: float, tip_scale: float) -> ArrayMesh:
+func _make_crossed_tuft_mesh(w: float, h: float, tip_scale: float, blades: int = 3) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var hw := w * 0.5
 	var htw := hw * tip_scale
-	for i in range(3):
-		var ang := float(i) * (PI / 3.0)
+	for i in range(blades):
+		var ang := float(i) * (PI / float(blades))
 		var ca := cos(ang)
 		var sa := sin(ang)
-		var n := Vector3(-sa, 0.25, ca).normalized()
+		var n := Vector3(-sa, 0.28, ca).normalized()
+		var lean := 0.08 * h * (1.0 if (i % 2 == 0) else -1.0)
 		var p0 := Vector3(-hw * ca, 0.0, -hw * sa)
 		var p1 := Vector3(hw * ca, 0.0, hw * sa)
-		var p2 := Vector3(htw * ca, h, htw * sa)
-		var p3 := Vector3(-htw * ca, h, -htw * sa)
+		var p2 := Vector3(htw * ca - sa * lean, h, htw * sa + ca * lean)
+		var p3 := Vector3(-htw * ca - sa * lean, h, -htw * sa + ca * lean)
 		st.set_normal(n); st.add_vertex(p0)
 		st.set_normal(n); st.add_vertex(p1)
 		st.set_normal(n); st.add_vertex(p2)

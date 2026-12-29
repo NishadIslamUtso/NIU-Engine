@@ -1,8 +1,10 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, specular_schlick_ggx;
 
-uniform vec3 shallow_color : source_color = vec3(0.12, 0.44, 0.58);
-uniform vec3 deep_color : source_color = vec3(0.04, 0.18, 0.32);
+uniform sampler2D depth_tex : hint_depth_texture, filter_linear_mipmap;
+uniform vec3 shallow_color : source_color = vec3(0.14, 0.46, 0.56);
+uniform vec3 deep_color : source_color = vec3(0.03, 0.15, 0.28);
+uniform vec3 sky_reflect_color : source_color = vec3(0.64, 0.80, 0.94);
 uniform float wave_amp = 0.14;
 uniform float time_scale = 1.0;
 
@@ -26,25 +28,48 @@ void vertex() {
 	vec3 tan_v = vec3(1.0, 0.0, 0.0);
 	vec3 bin_v = vec3(0.0, 0.0, 1.0);
 	vec3 disp = vec3(0.0);
-	disp += gerstner(wp.xz, vec2(0.8, 0.6), 0.14 * wave_amp, 11.0, t, tan_v, bin_v);
-	disp += gerstner(wp.xz, vec2(-0.5, 0.85), 0.11 * wave_amp, 6.2, t * 1.15, tan_v, bin_v);
-	disp += gerstner(wp.xz, vec2(0.25, -0.95), 0.08 * wave_amp, 3.8, t * 1.35, tan_v, bin_v);
+	disp += gerstner(wp.xz, vec2(0.82, 0.57), 0.12 * wave_amp, 12.0, t, tan_v, bin_v);
+	disp += gerstner(wp.xz, vec2(-0.48, 0.88), 0.09 * wave_amp, 6.8, t * 1.18, tan_v, bin_v);
+	disp += gerstner(wp.xz, vec2(0.28, -0.96), 0.07 * wave_amp, 4.1, t * 1.38, tan_v, bin_v);
 	VERTEX += disp;
-	v_crest = clamp(disp.y * 4.5, 0.0, 1.0);
+	v_crest = clamp(disp.y * 5.0, 0.0, 1.0);
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	NORMAL = normalize(cross(bin_v, tan_v));
 }
 
 void fragment() {
-	float fresnel = pow(1.0 - max(dot(NORMAL, VIEW), 0.0), 4.0);
-	// Real water IOR = 1.333 => F0 = 0.02
-	float refl = mix(0.02, 0.92, fresnel);
-	vec3 col = mix(deep_color, shallow_color, 0.45 + 0.35 * sin(v_world_pos.x * 0.08 + TIME * 0.6));
-	vec3 sky_tint = vec3(0.60, 0.78, 0.95);
-	col = mix(col, sky_tint, refl * 0.62);
-	float foam = smoothstep(0.62, 0.95, v_crest) * 0.38;
-	ALBEDO = mix(col, vec3(0.92, 0.96, 1.0), foam);
-	ROUGHNESS = mix(0.06, 0.25, foam);
-	SPECULAR = 0.85;
-	ALPHA = mix(0.82, 0.96, refl);
+	// Linearized water depth for crisp shoreline blending & foam
+	float scene_depth = texture(depth_tex, SCREEN_UV).r;
+	vec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, scene_depth);
+	vec4 view_pos = INV_PROJECTION_MATRIX * vec4(ndc, 1.0);
+	view_pos.xyz /= max(view_pos.w, 0.0001);
+	float depth_diff = max(0.0, -view_pos.z - (-VERTEX.z));
+
+	// Dual-layer procedural ripple normal perturbation for sunlit glints
+	vec2 p1 = v_world_pos.xz * 0.42 + vec2(TIME * 0.24, TIME * 0.13);
+	vec2 p2 = v_world_pos.xz * 0.78 + vec2(-TIME * 0.19, TIME * 0.29);
+	float rx = (cos(p1.x * 2.1 + sin(p1.y * 1.7)) + cos(p2.x * 2.6 - p2.y * 1.9)) * 0.045;
+	float rz = (sin(p1.y * 2.3 - p1.x * 1.4) + sin(p2.y * 2.4 + p2.x * 1.8)) * 0.045;
+	NORMAL = normalize(NORMAL + vec3(rx, 0.0, rz));
+
+	float ndv = max(dot(NORMAL, VIEW), 0.0);
+	float fresnel = pow(1.0 - ndv, 4.0);
+	float refl = mix(0.03, 0.94, fresnel);
+
+	// Subtle shallow caustics tint near banks
+	float shallow_fac = 1.0 - clamp(depth_diff / 4.2, 0.0, 1.0);
+	float caustic = 0.5 + 0.5 * sin(p1.x * 3.1 + p2.y * 2.7) * cos(p2.x * 2.4 - p1.y * 3.3);
+	vec3 water_col = mix(deep_color, shallow_color, shallow_fac * 0.85 + 0.18);
+	water_col += vec3(0.08, 0.14, 0.16) * caustic * shallow_fac * 0.65;
+	water_col = mix(water_col, sky_reflect_color, refl * 0.68);
+
+	// Shoreline edge foam + wave crest highlights
+	float shore_foam = (1.0 - smoothstep(0.0, 0.72, depth_diff)) * (0.45 + 0.35 * sin(v_world_pos.x * 0.9 + v_world_pos.z * 0.7 + TIME * 1.8));
+	float crest_foam = smoothstep(0.68, 0.98, v_crest) * 0.32;
+	float foam = clamp(shore_foam * 0.78 + crest_foam, 0.0, 1.0);
+
+	ALBEDO = mix(water_col, vec3(0.92, 0.96, 0.99), foam);
+	ROUGHNESS = mix(0.05, 0.28, foam);
+	SPECULAR = 0.92;
+	ALPHA = clamp(smoothstep(0.0, 0.45, depth_diff) * mix(0.76, 0.97, refl) + foam * 0.35, 0.0, 0.98);
 }
