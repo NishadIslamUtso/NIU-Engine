@@ -59,8 +59,14 @@ const PRESET_RGB: Record<'wood' | 'water' | 'sand' | 'copper', [string, string]>
 };
 
 export const ShadersWorkspace: React.FC = () => {
-  const { shaderGraph, setShaderGraph, selectedEntity, applyMaterialExposure, notify } =
+  const { shaderGraph, setShaderGraph, selectedEntity, materialSpecs, applyMaterialExposure, notify } =
     useNiuEngine();
+  const [libTab, setLibTab] = useState<'textures' | 'pb' | 'elements'>('textures');
+  const [libSearch, setLibSearch] = useState('');
+  const [libCat, setLibCat] = useState('all');
+  const [texManifest, setTexManifest] = useState<Array<{ id: string; label: string; category: string; source: string; maps: Record<string, string> }>>([]);
+  const [activeTexPreview, setActiveTexPreview] = useState<{ id: string; label: string; maps: Record<string, string> } | null>(null);
+  const [activePbPreview, setActivePbPreview] = useState<PbNormalizedMaterial | null>(null);
   const [nodes, setNodes] = useState<GraphNode[]>(() => {
     try {
       const raw = localStorage.getItem('niu-shader-graph-v1');
@@ -118,7 +124,124 @@ export const ShadersWorkspace: React.FC = () => {
 
   useEffect(() => {
     loadPhysicallyBasedDb().then((db) => setPbList(db.materials)).catch(() => {});
+    fetch('./assets/textures/manifest.json')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j && Array.isArray(j.textures)) setTexManifest(j.textures);
+      })
+      .catch(() => {});
   }, []);
+
+  const CHEM_ELEMENTS: Array<{ sym: string; name: string; kind: string; hex: string; density: number; rough: number; metal: number; note: string }> = [
+    { sym: 'Si', name: 'Silicon', kind: 'metalloid', hex: '#7A8390', density: 2330, rough: 0.35, metal: 0.65, note: 'Primary soil/sand silicate base' },
+    { sym: 'O', name: 'Oxygen', kind: 'nonmetal', hex: '#6FB8E8', density: 1.43, rough: 0.25, metal: 0.0, note: 'Oxidizer & rust/water constituent' },
+    { sym: 'Al', name: 'Aluminum', kind: 'metal', hex: '#C6CDD6', density: 2700, rough: 0.28, metal: 0.92, note: 'Clay aluminosilicate mineral' },
+    { sym: 'Fe', name: 'Iron', kind: 'metal', hex: '#8A8D91', density: 7874, rough: 0.38, metal: 0.92, note: 'Oxidizes to Fe₂O₃ rust when wet' },
+    { sym: 'Cu', name: 'Copper', kind: 'metal', hex: '#C67B52', density: 8960, rough: 0.26, metal: 0.96, note: 'Patina/verdigris weathered bronze' },
+    { sym: 'Au', name: 'Gold', kind: 'metal', hex: '#E6B84C', density: 19300, rough: 0.14, metal: 1.0, note: 'Currency & noble metalwork' },
+    { sym: 'Ag', name: 'Silver', kind: 'metal', hex: '#DCE0E6', density: 10490, rough: 0.16, metal: 0.98, note: 'Coinage & reflective mirror' },
+    { sym: 'C', name: 'Carbon', kind: 'nonmetal', hex: '#2D3138', density: 2260, rough: 0.88, metal: 0.04, note: 'Charcoal fuel, timber & biomass' },
+    { sym: 'H', name: 'Hydrogen', kind: 'nonmetal', hex: '#C9E7F8', density: 0.09, rough: 0.2, metal: 0.0, note: 'Water & organic fuel chemistry' },
+    { sym: 'Ca', name: 'Calcium', kind: 'metal', hex: '#D8D4C8', density: 1550, rough: 0.72, metal: 0.15, note: 'Limestone, bone & soil pH buffer' },
+    { sym: 'N', name: 'Nitrogen', kind: 'nonmetal', hex: '#7FA1C9', density: 1.25, rough: 0.4, metal: 0.0, note: 'Soil fertility & amino acids' },
+    { sym: 'Mg', name: 'Magnesium', kind: 'metal', hex: '#B4BCC4', density: 1738, rough: 0.36, metal: 0.88, note: 'Chlorophyll & basalt bedrock' },
+    { sym: 'K', name: 'Potassium', kind: 'metal', hex: '#A8A2B8', density: 862, rough: 0.48, metal: 0.82, note: 'Ash alkali & plant growth' },
+    { sym: 'Na', name: 'Sodium', kind: 'metal', hex: '#B8C2CC', density: 968, rough: 0.44, metal: 0.84, note: 'Marine salt weathering ion' },
+    { sym: 'S', name: 'Sulfur', kind: 'nonmetal', hex: '#D4B844', density: 2070, rough: 0.68, metal: 0.02, note: 'Volcanic & acid-rain reagent' },
+    { sym: 'H2O', name: 'Water', kind: 'compound', hex: '#2C7FA8', density: 1000, rough: 0.06, metal: 0.05, note: 'IOR 1.333 · Aqueous pH solvent' },
+    { sym: 'SiO2', name: 'Quartz Sand', kind: 'compound', hex: '#C8B58A', density: 2650, rough: 0.84, metal: 0.0, note: 'Silica glass/sand/rock mineral' },
+    { sym: 'Fe2O3', name: 'Iron Oxide (Rust)', kind: 'compound', hex: '#8F4326', density: 5240, rough: 0.90, metal: 0.08, note: 'Corrosion patina on iron tools' },
+    { sym: 'CaCO3', name: 'Calcite / Chalk', kind: 'compound', hex: '#DEDCD4', density: 2710, rough: 0.82, metal: 0.0, note: 'Carbonate pH buffer in water' },
+  ];
+
+  const applyTextureSetToSelected = (tex: { id: string; label: string; maps: Record<string, string> }) => {
+    setActiveTexPreview(tex);
+    setActivePbPreview(null);
+    setShaderGraph((s) => ({ ...s, previewSource: 'tex' } as any));
+    if (!selectedEntity) {
+      notify(`Previewing ambientCG "${tex.label}" on sphere — select a 3D entity to apply`, 'info');
+      return;
+    }
+    const base = './assets/textures/';
+    setShaderGraph((s) => ({
+      ...s,
+      previewSource: 'tex',
+      entityTexturesPbr: {
+        ...(s.entityTexturesPbr ?? {}),
+        [selectedEntity.id]: {
+          map: tex.maps.diff ? `${base}${tex.maps.diff}` : undefined,
+          normal: tex.maps.nor ? `${base}${tex.maps.nor}` : undefined,
+          roughness: tex.maps.rough ? `${base}${tex.maps.rough}` : undefined,
+          ao: tex.maps.ao ? `${base}${tex.maps.ao}` : undefined,
+        },
+      },
+      entityPhysicalOverrides: {
+        ...(s.entityPhysicalOverrides ?? {}),
+        [selectedEntity.id]: {
+          name: tex.label,
+          color: '#ffffff',
+          roughness: 0.85,
+          metalness: tex.id.includes('metal') || tex.id === 'rust' ? 0.82 : 0.04,
+        },
+      },
+    } as any));
+    notify(`Applied 1K PBR texture "${tex.label}" to ${selectedEntity.name}`, 'success');
+  };
+
+  const applyPbToSelected = (pb: PbNormalizedMaterial) => {
+    setActivePbPreview(pb);
+    setActiveTexPreview(null);
+    setShaderGraph((s) => ({
+      ...s,
+      roughness: pb.roughness,
+      metallic: pb.metalness,
+      previewSource: 'pb',
+    } as any));
+    if (!selectedEntity) {
+      notify(`Previewing physicallybased.info "${pb.name}" (R ${pb.roughness.toFixed(2)}, M ${pb.metalness.toFixed(2)}, IOR ${pb.ior.toFixed(2)})`, 'info');
+      return;
+    }
+    setShaderGraph((s) => ({
+      ...s,
+      roughness: pb.roughness,
+      metallic: pb.metalness,
+      previewSource: 'pb',
+      entityPhysicalOverrides: {
+        ...(s.entityPhysicalOverrides ?? {}),
+        [selectedEntity.id]: {
+          name: pb.name,
+          color: pb.hex,
+          roughness: pb.roughness,
+          metalness: pb.metalness,
+        },
+      },
+    } as any));
+    notify(`Applied PB material "${pb.name}" to ${selectedEntity.name}`, 'success');
+  };
+
+  const applyElementToSelected = (name: string, hex: string, rough: number, metal: number) => {
+    setActiveTexPreview(null);
+    setActivePbPreview({ name, hex, linearRgb: [0.5, 0.5, 0.5], metalness: metal, roughness: rough, ior: 1.5, transmission: 0, densityKgM3: null, category: 'Element', tags: [], subsurfaceRadius: null, reference: '' });
+    setShaderGraph((s) => ({ ...s, roughness: rough, metallic: metal, previewSource: 'pb' } as any));
+    if (!selectedEntity) {
+      notify(`Previewing element "${name}" on sphere`, 'info');
+      return;
+    }
+    setShaderGraph((s) => ({
+      ...s,
+      roughness: rough,
+      metallic: metal,
+      previewSource: 'pb',
+      entityPhysicalOverrides: {
+        ...(s.entityPhysicalOverrides ?? {}),
+        [selectedEntity.id]: { name, color: hex, roughness: rough, metalness: metal },
+      },
+    } as any));
+    if (selectedEntity.partKind !== 'agent') {
+      applyMaterialExposure(selectedEntity.id, name, selectedEntity.years, selectedEntity.sunUv, selectedEntity.hydration, selectedEntity.saltMolKg);
+    }
+    notify(`Applied element "${name}" to ${selectedEntity.name}`, 'success');
+  };
 
   useEffect(() => {
     try {
@@ -299,7 +422,14 @@ export const ShadersWorkspace: React.FC = () => {
 
   useEffect(() => {
     if (!matRef.current) return;
-    if (ptexMaps && (shaderGraph as { previewSource?: string }).previewSource === 'ptex') {
+    const mat = matRef.current;
+    const clearMaps = () => {
+      if (mat.map) { mat.map.dispose(); mat.map = null; }
+      if (mat.normalMap) { mat.normalMap.dispose(); mat.normalMap = null; }
+      if (mat.roughnessMap) { mat.roughnessMap.dispose(); mat.roughnessMap = null; }
+      if (mat.aoMap) { mat.aoMap.dispose(); mat.aoMap = null; }
+    };
+    const bindMaps = (urls: { map?: string; normal?: string; roughness?: string; ao?: string }, roughVal: number, metalVal: number) => {
       const loader = new THREE.TextureLoader();
       const bind = (url: string, isColor: boolean) => {
         const tx = loader.load(url);
@@ -308,34 +438,52 @@ export const ShadersWorkspace: React.FC = () => {
         tx.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         return tx;
       };
-      const old = matRef.current;
-      old.map?.dispose();
-      old.normalMap?.dispose();
-      old.roughnessMap?.dispose();
-      old.aoMap?.dispose();
-      old.color.set('#ffffff');
-      old.map = bind(ptexMaps.map, true);
-      old.normalMap = bind(ptexMaps.normal, false);
-      old.roughnessMap = bind(ptexMaps.roughness, false);
-      old.aoMap = bind(ptexMaps.ao, false);
-      old.roughness = Math.max(0.08, Math.min(1.0, shaderGraph.roughness));
-      old.metalness = shaderGraph.metallic;
-      old.needsUpdate = true;
+      clearMaps();
+      mat.color.set('#ffffff');
+      if (urls.map) mat.map = bind(urls.map, true);
+      if (urls.normal) mat.normalMap = bind(urls.normal, false);
+      if (urls.roughness) mat.roughnessMap = bind(urls.roughness, false);
+      if (urls.ao) mat.aoMap = bind(urls.ao, false);
+      mat.roughness = Math.max(0.06, Math.min(1.0, roughVal));
+      mat.metalness = metalVal;
+      mat.needsUpdate = true;
+    };
+    const pSrc = (shaderGraph as { previewSource?: string }).previewSource;
+    if (activeTexPreview && pSrc === 'tex') {
+      const b = './assets/textures/';
+      bindMaps(
+        {
+          map: activeTexPreview.maps.diff ? `${b}${activeTexPreview.maps.diff}` : undefined,
+          normal: activeTexPreview.maps.nor ? `${b}${activeTexPreview.maps.nor}` : undefined,
+          roughness: activeTexPreview.maps.rough ? `${b}${activeTexPreview.maps.rough}` : undefined,
+          ao: activeTexPreview.maps.ao ? `${b}${activeTexPreview.maps.ao}` : undefined,
+        },
+        shaderGraph.roughness,
+        activeTexPreview.id.includes('metal') || activeTexPreview.id === 'rust' ? 0.8 : shaderGraph.metallic
+      );
       return;
     }
-    const oldClear = matRef.current;
-    if (oldClear.map) { oldClear.map.dispose(); oldClear.map = null; }
-    if (oldClear.normalMap) { oldClear.normalMap.dispose(); oldClear.normalMap = null; }
-    if (oldClear.roughnessMap) { oldClear.roughnessMap.dispose(); oldClear.roughnessMap = null; }
-    if (oldClear.aoMap) { oldClear.aoMap.dispose(); oldClear.aoMap = null; }
+    if (activePbPreview && pSrc === 'pb') {
+      clearMaps();
+      mat.color.set(activePbPreview.hex);
+      mat.roughness = Math.max(0.04, Math.min(1.0, shaderGraph.roughness));
+      mat.metalness = shaderGraph.metallic;
+      mat.needsUpdate = true;
+      return;
+    }
+    if (ptexMaps && pSrc === 'ptex') {
+      bindMaps(ptexMaps, shaderGraph.roughness, shaderGraph.metallic);
+      return;
+    }
+    clearMaps();
     const base = new THREE.Color(PRESET_COLORS[shaderGraph.activePreset]);
     const moss = new THREE.Color(0x4b7f42);
     base.lerp(moss, shaderGraph.mossBlend * 0.7);
-    matRef.current.color.copy(base);
-    matRef.current.roughness = Math.max(0.05, shaderGraph.roughness - shaderGraph.fresnel * 0.25);
-    matRef.current.metalness = shaderGraph.metallic;
-    matRef.current.needsUpdate = true;
-  }, [shaderGraph, ptexMaps, ptexGraph.metalness]);
+    mat.color.copy(base);
+    mat.roughness = Math.max(0.05, shaderGraph.roughness - shaderGraph.fresnel * 0.25);
+    mat.metalness = shaderGraph.metallic;
+    mat.needsUpdate = true;
+  }, [shaderGraph, ptexMaps, ptexGraph.metalness, activeTexPreview, activePbPreview]);
 
   const wgslSource = useMemo(() => {
     const activeLinks = edges.map(([a, b]) => `${a}->${b}`).join(', ');
@@ -866,39 +1014,178 @@ fn fs_niu_pbr(in: VertexOut) -> @location(0) vec4<f32> {
         <PanelResizeRail orientation="horizontal" value={nodesHeight} min={100} max={560} onChange={setNodesHeight} />
 
         <section className="flex flex-col min-h-0 flex-1">
-          <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between">
-            <span className="font-title text-title-sm text-on-surface">Material Presets</span>
-            <span className="font-mono text-mono-sm text-on-surface-variant">.niushader</span>
+          <div className="px-gutter-sm py-1 bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between gap-1">
+            <span className="font-title text-title-sm text-on-surface truncate">Library</span>
+            <span className="font-mono text-mono-xs text-primary shrink-0">
+              {texManifest.length}T · {pbList.length}P · {CHEM_ELEMENTS.length + materialSpecs.length}E
+            </span>
           </div>
-          <div className="flex-1 overflow-y-auto p-gutter-xs flex flex-col gap-gutter-2xs font-mono text-mono-sm">
-            {(
-              [
-                ['wood', 'WoodPlanks_Weathered'],
-                ['water', 'TealWater_Fresnel'],
-                ['sand', 'Sand_Wet'],
-                ['copper', 'Copper_Patina'],
-              ] as const
-            ).map(([p, lbl]) => (
+          <div className="flex border-b border-outline-variant bg-surface-container text-[10px] font-label">
+            {([
+              ['textures', `Textures (${texManifest.length})`],
+              ['pb', `PB (${pbList.length})`],
+              ['elements', 'Elements'],
+            ] as const).map(([id, lbl]) => (
               <button
-                key={p}
+                key={id}
                 type="button"
-                onClick={() =>
-                  setShaderGraph((s) => ({
-                    ...s,
-                    activePreset: p,
-                    metallic: p === 'copper' ? 0.85 : 0.05,
-                    roughness: p === 'water' ? 0.16 : p === 'sand' ? 0.92 : 0.68,
-                  }))
-                }
-                className={`text-left px-gutter-sm py-gutter-xs rounded-xs ${
-                  shaderGraph.activePreset === p
-                    ? 'bg-secondary-container text-on-secondary-container'
-                    : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
+                onClick={() => { setLibTab(id); setLibCat('all'); }}
+                className={`flex-1 py-1 text-center border-b-2 transition-colors ${
+                  libTab === id
+                    ? 'border-primary bg-surface-container-high text-on-surface'
+                    : 'border-transparent text-on-surface-variant hover:text-on-surface'
                 }`}
               >
                 {lbl}
               </button>
             ))}
+          </div>
+          <div className="p-gutter-xs border-b border-outline-variant flex flex-col gap-1 bg-surface-container-low">
+            <input
+              value={libSearch}
+              onChange={(e) => setLibSearch(e.target.value)}
+              placeholder={libTab === 'textures' ? 'Filter 30 PBR sets…' : libTab === 'pb' ? 'Filter 122 PB materials…' : 'Filter soils & elements…'}
+              className="w-full rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-0.5 font-mono text-mono-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+            />
+            {libTab === 'textures' && (
+              <div className="flex flex-wrap gap-0.5">
+                {['all', 'terrain', 'architecture', 'nature', 'fabric', 'metal'].map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setLibCat(c)}
+                    className={`rounded-xs px-1.5 py-0.5 text-[9px] capitalize ${libCat === c ? 'bg-primary-container text-on-primary-container' : 'bg-surface-container text-on-surface-variant hover:text-on-surface'}`}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+            )}
+            {libTab === 'pb' && (
+              <div className="flex flex-wrap gap-0.5">
+                {['all', 'Metal', 'Stone', 'Wood', 'Organic', 'Liquid', 'Fabric', 'Glass'].map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setLibCat(c)}
+                    className={`rounded-xs px-1.5 py-0.5 text-[9px] ${libCat === c ? 'bg-primary-container text-on-primary-container' : 'bg-surface-container text-on-surface-variant hover:text-on-surface'}`}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="flex-1 overflow-y-auto p-gutter-xs flex flex-col gap-1 font-mono text-mono-xs">
+            {libTab === 'textures' && texManifest
+              .filter((t) => (libCat === 'all' || t.category === libCat) && (`${t.id} ${t.label} ${t.category}`).toLowerCase().includes(libSearch.toLowerCase()))
+              .map((t) => (
+                <div
+                  key={t.id}
+                  data-tex-id={t.id}
+                  onClick={() => applyTextureSetToSelected(t)}
+                  className={`flex items-center gap-2 rounded-xs border p-1 cursor-pointer transition-colors ${
+                    activeTexPreview?.id === t.id
+                      ? 'border-primary bg-secondary-container/60 text-on-surface'
+                      : 'border-outline-variant bg-surface-container hover:border-primary/60 text-on-surface-variant'
+                  }`}
+                >
+                  <img
+                    src={`./assets/textures/${t.maps.diff}`}
+                    alt={t.label}
+                    loading="lazy"
+                    className="h-8 w-8 shrink-0 rounded-xs border border-white/10 object-cover"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-label text-label-sm text-on-surface">{t.label}</div>
+                    <div className="flex items-center justify-between text-[9px] text-on-surface-variant">
+                      <span className="capitalize">{t.category}</span>
+                      <span>{Object.keys(t.maps).map((m) => m.slice(0, 1).toUpperCase()).join('·')}</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    title={`Add PBR node for ${t.label}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      addShaderNode(`PBR_${t.id}`, 'INPUT', '#9ECAFF');
+                    }}
+                    className="shrink-0 rounded-xs border border-outline-variant bg-surface-container-highest px-1 py-0.5 text-[9px] text-primary hover:border-primary"
+                  >
+                    +Node
+                  </button>
+                </div>
+              ))}
+            {libTab === 'pb' && pbList
+              .filter((m) => (libCat === 'all' || m.category.toLowerCase().includes(libCat.toLowerCase())) && (`${m.name} ${m.category} ${m.tags.join(' ')}`).toLowerCase().includes(libSearch.toLowerCase()))
+              .map((m) => (
+                <div
+                  key={m.name}
+                  onClick={() => applyPbToSelected(m)}
+                  className={`flex items-center gap-2 rounded-xs border p-1 cursor-pointer transition-colors ${
+                    activePbPreview?.name === m.name
+                      ? 'border-primary bg-secondary-container/60 text-on-surface'
+                      : 'border-outline-variant bg-surface-container hover:border-primary/60 text-on-surface-variant'
+                  }`}
+                >
+                  <span className="h-6 w-6 shrink-0 rounded-xs border border-white/20" style={{ backgroundColor: m.hex }} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-label text-label-sm text-on-surface">{m.name}</div>
+                    <div className="text-[9px] text-on-surface-variant tabular-nums">
+                      R {m.roughness.toFixed(2)} · M {m.metalness.toFixed(2)} · IOR {m.ior.toFixed(2)}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    title={`Add node for ${m.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      addShaderNode(`PB_${m.name.replace(/\s+/g, '_')}`, 'INPUT', '#E5B26B');
+                    }}
+                    className="shrink-0 rounded-xs border border-outline-variant bg-surface-container-highest px-1 py-0.5 text-[9px] text-primary hover:border-primary"
+                  >
+                    +Node
+                  </button>
+                </div>
+              ))}
+            {libTab === 'elements' && (
+              <>
+                <div className="text-[9px] uppercase tracking-wider text-on-surface-variant px-0.5">Core Terrain &amp; Soils ({materialSpecs.length})</div>
+                {materialSpecs
+                  .filter((s) => (`${s.id} ${s.name}`).toLowerCase().includes(libSearch.toLowerCase()))
+                  .map((s) => (
+                    <div
+                      key={`soil_${s.id}`}
+                      onClick={() => applyElementToSelected(s.name, s.color || '#7D6A52', 0.88, 0.02)}
+                      className="flex items-center gap-2 rounded-xs border border-outline-variant bg-surface-container p-1 cursor-pointer hover:border-primary/60"
+                    >
+                      <span className="h-5 w-5 shrink-0 rounded-xs border border-white/20" style={{ backgroundColor: s.color || '#7D6A52' }} />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-label text-label-sm text-on-surface capitalize">{s.name}</div>
+                        <div className="text-[9px] text-on-surface-variant truncate">soil · core materials.json</div>
+                      </div>
+                    </div>
+                  ))}
+                <div className="text-[9px] uppercase tracking-wider text-on-surface-variant px-0.5 pt-1">Chemical Elements &amp; Compounds ({CHEM_ELEMENTS.length})</div>
+                {CHEM_ELEMENTS
+                  .filter((el) => (`${el.sym} ${el.name} ${el.kind} ${el.note}`).toLowerCase().includes(libSearch.toLowerCase()))
+                  .map((el) => (
+                    <div
+                      key={`el_${el.sym}`}
+                      onClick={() => applyElementToSelected(el.name, el.hex, el.rough, el.metal)}
+                      className="flex items-center gap-2 rounded-xs border border-outline-variant bg-surface-container p-1 cursor-pointer hover:border-primary/60"
+                    >
+                      <span className="flex h-6 w-7 shrink-0 items-center justify-center rounded-xs border border-white/20 font-mono text-[10px] font-bold text-white shadow-inner" style={{ backgroundColor: el.hex, textShadow: '0 1px 2px rgba(0,0,0,0.8)' }}>
+                        {el.sym}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-label text-label-sm text-on-surface">{el.name}</div>
+                        <div className="text-[9px] text-on-surface-variant truncate">{el.note}</div>
+                      </div>
+                    </div>
+                  ))}
+              </>
+            )}
           </div>
         </section>
       </aside>

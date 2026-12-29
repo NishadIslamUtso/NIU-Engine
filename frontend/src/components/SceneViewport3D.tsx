@@ -21,6 +21,8 @@ import { parseAndCacheMeshAsset, onBundledGlbLoaded, HumanBoneBinding, ensureUv1
 import { ensureUalLoaded, retargetUalClipsForRoot, pickUalClipName, getUalClipNames, UAL_ONE_SHOT_CLIPS } from '../utils/ualRetargeter';
 import { audioManager } from '../utils/audioManager';
 import { loadPhysicallyBasedDb } from '../utils/physicallyBasedDb';
+import { ClothPatchSim, getSharedClothParams, JiggleBodySim } from '../utils/clothPhysics';
+import { buildHeldPropMesh } from '../utils/heldPropFactory';
 import {
   evalGerstnerWave,
   buildGerstnerGlslVertex,
@@ -56,6 +58,7 @@ const TERRAIN_BRUSHES: Array<{ id: TerrainBrush; label: string }> = [
 ];
 
 interface SceneViewport3DProps {
+  isActive?: boolean;
   onToggleLeftDock?: () => void;
   onToggleRightDock?: () => void;
   /** Multi-viewport pane: fixed initial camera preset owned locally. */
@@ -171,12 +174,20 @@ function graphUniformsOf(mat: THREE.Material): GraphUniforms | null {
 }
 
 export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
+  isActive = true,
   onToggleLeftDock,
   onToggleRightDock,
   panePreset,
   paneLabel,
   lockRotate,
 }) => {
+  const isActiveRef = useRef(isActive);
+  isActiveRef.current = isActive;
+  const flyVelRef = useRef(new THREE.Vector3());
+  const rmbLastRef = useRef<{ x: number; y: number } | null>(null);
+  const clothSimListRef = useRef<Array<{ sim: ClothPatchSim; geo: THREE.BufferGeometry; pos: [number, number, number]; pinMode: 'leftEdge' | 'topEdge' | 'topCorners' }>>([]);
+  const jiggleSimsRef = useRef<Map<string, JiggleBodySim>>(new Map());
+  const liveSmokeSourcesRef = useRef<Array<[number, number, number]>>([]);
   const {
     sceneTabs,
     activeTabId,
@@ -792,6 +803,11 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     waterMesh: THREE.Mesh;
     terrainScatterGroup: THREE.Group;
     sunDiscMesh: THREE.Mesh;
+    skyDome: THREE.Mesh;
+    skyUniforms: { uSunDir: { value: THREE.Vector3 }; uTime: { value: number }; uNightFactor: { value: number }; uHorizonColor: { value: THREE.Color } };
+    clothGroup: THREE.Group;
+    smokeIM: THREE.InstancedMesh;
+    smokeSeeds: Float32Array;
     chunkGridGroup: THREE.Group;
     activeChunkBox: THREE.LineSegments;
     brushRing: THREE.Mesh;
@@ -960,10 +976,18 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
 
     const controls = new OrbitControls(perspCam, renderer.domElement);
     controls.enableDamping = !isSoftwareGl;
-    controls.dampingFactor = 0.08;
+    controls.dampingFactor = 0.06;
     controls.rotateSpeed = settings.mouseSensitivity ?? 0.45;
     controls.zoomSpeed = settings.zoomSensitivity ?? 0.65;
     controls.panSpeed = settings.panSensitivity ?? 0.65;
+    controls.mouseButtons = {
+      LEFT: THREE.MOUSE.ROTATE,
+      MIDDLE: THREE.MOUSE.PAN,
+      RIGHT: null as unknown as THREE.MOUSE,
+    };
+    if ('zoomToCursor' in controls) {
+      (controls as unknown as { zoomToCursor: boolean }).zoomToCursor = true;
+    }
     // Free 3-axis panning (X, Y vertical elevation, and Z) like Blender/Godot
     controls.screenSpacePanning = true;
     controls.target.set(0, 1.0, 0);
@@ -1214,6 +1238,92 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     );
     sunDiscMesh.name = 'niu_sun_disc';
     scene.add(sunDiscMesh);
+
+    // Procedural Atmospheric Sky Dome (Rayleigh gradient, Mie solar halo, drifting sunlit clouds, night stars)
+    const skyUniforms = {
+      uSunDir: { value: new THREE.Vector3(0.45, 0.72, 0.52).normalize() },
+      uTime: { value: 0 },
+      uNightFactor: { value: 0 },
+      uHorizonColor: { value: new THREE.Color('#C2D9EB') },
+    };
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: skyUniforms,
+      vertexShader: [
+        'varying vec3 vSkyDir;',
+        'void main() {',
+        '  vSkyDir = normalize(position);',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec3 uSunDir;',
+        'uniform float uTime;',
+        'uniform float uNightFactor;',
+        'uniform vec3 uHorizonColor;',
+        'varying vec3 vSkyDir;',
+        'float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+        'float sNoise(vec2 p) {',
+        '  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);',
+        '  return mix(mix(sHash(i), sHash(i + vec2(1.0, 0.0)), f.x), mix(sHash(i + vec2(0.0, 1.0)), sHash(i + vec2(1.0, 1.0)), f.x), f.y);',
+        '}',
+        'void main() {',
+        '  vec3 d = normalize(vSkyDir);',
+        '  float h = clamp(d.y, 0.0, 1.0);',
+        '  vec3 zenithDay = vec3(0.18, 0.41, 0.72);',
+        '  vec3 zenithNight = vec3(0.03, 0.06, 0.14);',
+        '  vec3 zenith = mix(zenithDay, zenithNight, uNightFactor);',
+        '  vec3 horizon = mix(uHorizonColor, vec3(0.08, 0.13, 0.22), uNightFactor);',
+        '  vec3 col = mix(horizon, zenith, pow(h, 0.56));',
+        '  vec3 sd = normalize(uSunDir);',
+        '  float sunCos = max(dot(d, sd), 0.0);',
+        '  col += mix(vec3(1.0, 0.88, 0.65), vec3(0.55, 0.68, 0.90), uNightFactor) * (pow(sunCos, 12.0) * 0.22 + pow(sunCos, 180.0) * 0.95);',
+        '  if (d.y > 0.04) {',
+        '    vec2 cuv = d.xz / (d.y + 0.18) * 1.4 + vec2(uTime * 0.012, uTime * 0.006);',
+        '    float cl = sNoise(cuv) * 0.6 + sNoise(cuv * 2.3 + 4.1) * 0.4;',
+        '    float mask = smoothstep(0.50, 0.78, cl) * smoothstep(0.04, 0.28, d.y);',
+        '    vec3 cloudCol = mix(vec3(0.95, 0.94, 0.90), vec3(0.18, 0.24, 0.34), uNightFactor);',
+        '    col = mix(col, cloudCol, mask * 0.58);',
+        '  }',
+        '  if (uNightFactor > 0.2 && d.y > 0.08) {',
+        '    float st = step(0.9965, sHash(floor(d.xz / max(0.08, d.y) * 260.0)));',
+        '    col += vec3(0.85, 0.90, 1.0) * st * (uNightFactor - 0.2) * 0.9;',
+        '  }',
+        '  gl_FragColor = vec4(col, 1.0);',
+        '}',
+      ].join('\n'),
+    });
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), skyMat);
+    skyDome.scale.setScalar(1800);
+    skyDome.frustumCulled = false;
+    skyDome.name = 'niu_sky_dome';
+    scene.add(skyDome);
+
+    // GPU-Instanced Village Hearth Smoke & Forge Embers (anchored over hot structures tempK > 380)
+    const SMOKE_COUNT = 220;
+    const smokeGeo = new THREE.DodecahedronGeometry(0.65, 1);
+    const smokeMat = new THREE.MeshStandardMaterial({
+      color: '#D5D8DC',
+      roughness: 0.98,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    });
+    const smokeIM = new THREE.InstancedMesh(smokeGeo, smokeMat, SMOKE_COUNT);
+    smokeIM.frustumCulled = false;
+    smokeIM.count = 0;
+    smokeIM.name = 'niu_village_smoke';
+    const smokeSeeds = new Float32Array(SMOKE_COUNT * 4);
+    for (let i = 0; i < SMOKE_COUNT; i++) {
+      smokeSeeds[i * 4 + 0] = Math.random(); // phase 0..1
+      smokeSeeds[i * 4 + 1] = (Math.random() - 0.5) * 0.9; // x jitter
+      smokeSeeds[i * 4 + 2] = (Math.random() - 0.5) * 0.9; // z jitter
+      smokeSeeds[i * 4 + 3] = 0.7 + Math.random() * 0.9; // size mul
+    }
+    scene.add(smokeIM);
 
     // Gerstner-wave realistic water shader (real rolling vertex waves + Fresnel + glints + foam)
     const waterMat = new THREE.MeshStandardMaterial({
@@ -1498,74 +1608,102 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     if (leavesInstanced.instanceColor) leavesInstanced.instanceColor.needsUpdate = true;
     scene.add(leavesInstanced);
 
-    // Live 3D cloth-physics banners pinned to poles across Town Hall, Plaza, Courthouse & Guild Hall
+    // Real 3D PBD Verlet Cloth Banners, Guild Flags & Draped Market Stall Canopies
     const clothGroup = new THREE.Group();
     clothGroup.name = 'niu_cloth_banners';
-    const bannerSpots: Array<[number, number, string]> = [
-      [534, 580, '#B54434'],
-      [560, 578, '#2C5F7D'],
-      [506, 638, '#C89236'],
-      [534, 616, '#3D6E46'],
-      [548, 608, '#943B32'],
-      [520, 608, '#34587A'],
+    const clothSims: Array<{ sim: ClothPatchSim; geo: THREE.BufferGeometry; pos: [number, number, number]; pinMode: 'leftEdge' | 'topEdge' | 'topCorners' }> = [];
+    const bannerSpots: Array<[number, number, string, 'leftEdge' | 'topEdge']> = [
+      [534, 580, '#B54434', 'leftEdge'],
+      [560, 578, '#2C5F7D', 'leftEdge'],
+      [506, 638, '#C89236', 'topEdge'],
+      [534, 616, '#3D6E46', 'topEdge'],
+      [548, 608, '#943B32', 'leftEdge'],
+      [520, 608, '#34587A', 'leftEdge'],
+      [482, 560, '#6E4C9A', 'leftEdge'], // Primary Academy banner
+      [576, 650, '#2E7D6F', 'leftEdge'], // Village College & Guild Academy banner
+    ];
+    const canopySpots: Array<[number, number, string]> = [
+      [514, 594, '#B84A39'],
+      [514, 603, '#D2A24C'],
+      [554, 594, '#2F6584'],
+      [554, 603, '#4E7D4A'],
     ];
     const poleGeo = new THREE.CylinderGeometry(0.06, 0.08, 6.2, 6);
     poleGeo.translate(0, 3.1, 0);
     const poleMat = new THREE.MeshStandardMaterial({ color: '#4E3926', roughness: 0.9 });
-    const clothGeo = new THREE.PlaneGeometry(1.1, 2.2, 6, 12);
-    clothGeo.translate(0.55, -1.1, 0);
-    const makeClothMat = (hex: string) => {
-      const cm = new THREE.MeshStandardMaterial({
+    const makePbdClothMat = (hex: string) =>
+      new THREE.MeshStandardMaterial({
         color: hex,
-        roughness: 0.82,
+        map: lodFabricPbr.map,
+        normalMap: lodFabricPbr.normalMap,
+        roughness: 0.88,
         metalness: 0.02,
         side: THREE.DoubleSide,
       });
-      cm.onBeforeCompile = (shader) => {
-        shader.uniforms.uWindTime = windUniforms.uWindTime;
-        shader.uniforms.uWindStrength = windUniforms.uWindStrength;
-        shader.uniforms.uSunDir = waterUniforms.uSunDir;
-        shader.vertexShader =
-          'uniform float uWindTime;\nuniform float uWindStrength;\nvarying vec3 vClothWP;\n' +
-          shader.vertexShader.replace(
-            '#include <begin_vertex>',
-            [
-              '#include <begin_vertex>',
-              '  float hang = clamp(-transformed.y / 2.2, 0.0, 1.0);',
-              '  float wave = sin(uWindTime * 3.8 + transformed.y * 2.7 + transformed.x * 1.9);',
-              '  float ripple = cos(uWindTime * 5.2 + transformed.y * 4.1 - transformed.x * 2.5) * 0.45;',
-              '  transformed.z += (wave + ripple) * hang * hang * (0.28 + uWindStrength * 0.45);',
-              '  transformed.x += sin(uWindTime * 2.4 + transformed.y * 1.8) * hang * 0.08;',
-              '  vClothWP = (modelMatrix * vec4(transformed, 1.0)).xyz;',
-            ].join('\n')
-          );
-        shader.fragmentShader =
-          'uniform vec3 uSunDir;\nvarying vec3 vClothWP;\n' +
-          shader.fragmentShader.replace(
-            '#include <dithering_fragment>',
-            [
-              '{',
-              '  // Backlit subsurface scattering through waving cloth fabric',
-              '  vec3 cV = normalize(cameraPosition - vClothWP);',
-              '  float cSss = pow(clamp(dot(cV, -normalize(uSunDir)), 0.0, 1.0), 2.6);',
-              '  gl_FragColor.rgb += gl_FragColor.rgb * vec3(1.15, 0.92, 0.62) * cSss * 0.72;',
-              '}',
-              '#include <dithering_fragment>',
-            ].join('\n')
-          );
-      };
-      cm.customProgramCacheKey = () => `niu-cloth-banner-v18-${hex}`;
-      return cm;
-    };
-    for (const [bx, bz, hex] of bannerSpots) {
+    const spInit = getSharedClothParams();
+    bannerSpots.forEach(([bx, bz, hex, pinMode], idx) => {
       const bp = new THREE.Group();
       const pole = new THREE.Mesh(poleGeo, poleMat);
-      const flag = new THREE.Mesh(clothGeo, makeClothMat(hex));
-      flag.position.set(0.06, 5.9, 0);
+      const sim = new ClothPatchSim(
+        {
+          cols: 7,
+          rows: 6,
+          widthM: pinMode === 'leftEdge' ? 1.85 : 1.15,
+          heightM: pinMode === 'leftEdge' ? 1.15 : 2.35,
+          stiffness: spInit.stiffness,
+          bendStiffness: 0.28,
+          damping: spInit.damping,
+          gravity: spInit.gravity,
+          windScale: spInit.windScale,
+          pinMode,
+          iterations: 4,
+        },
+        idx * 3.1 + 1.0
+      );
+      const geo = sim.buildGeometry();
+      const flag = new THREE.Mesh(geo, makePbdClothMat(hex));
+      flag.name = `niu_pbd_banner_${idx}`;
+      flag.position.set(pinMode === 'leftEdge' ? 0.08 : 0.0, 5.95, 0);
       bp.add(pole, flag);
       bp.position.set(bx, 5.2, bz);
       clothGroup.add(bp);
-    }
+      clothSims.push({ sim, geo, pos: [bx, 5.2, bz], pinMode });
+    });
+    const postGeo = new THREE.CylinderGeometry(0.055, 0.068, 3.1, 6);
+    postGeo.translate(0, -1.55, 0);
+    canopySpots.forEach(([cx, cz, hex], idx) => {
+      const cp = new THREE.Group();
+      cp.userData.isCanopy = true;
+      for (const [px, pz] of [[-1.6, -1.1], [1.6, -1.1], [-1.6, 1.1], [1.6, 1.1]] as Array<[number, number]>) {
+        const post = new THREE.Mesh(postGeo, poleMat);
+        post.position.set(px, 0, pz);
+        cp.add(post);
+      }
+      const sim = new ClothPatchSim(
+        {
+          cols: 7,
+          rows: 5,
+          widthM: 3.2,
+          heightM: 2.2,
+          stiffness: Math.max(0.75, spInit.stiffness),
+          bendStiffness: 0.35,
+          damping: Math.max(0.03, spInit.damping),
+          gravity: -7.5,
+          windScale: spInit.windScale * 0.65,
+          pinMode: 'topCorners',
+          iterations: 4,
+        },
+        40 + idx * 2.3
+      );
+      const geo = sim.buildGeometry();
+      const awning = new THREE.Mesh(geo, makePbdClothMat(hex));
+      awning.name = `niu_pbd_canopy_${idx}`;
+      cp.add(awning);
+      cp.position.set(cx, 8.25, cz);
+      clothGroup.add(cp);
+      clothSims.push({ sim, geo, pos: [cx, 8.25, cz], pinMode: 'topCorners' });
+    });
+    clothSimListRef.current = clothSims;
     scene.add(clothGroup);
 
     // Extra procedural & hero landmark group (L-System trees, Marching-Cubes caves, Voronoi shards)
@@ -1648,6 +1786,11 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       waterMesh,
       terrainScatterGroup,
       sunDiscMesh,
+      skyDome,
+      skyUniforms,
+      clothGroup,
+      smokeIM,
+      smokeSeeds,
       chunkGridGroup,
       activeChunkBox,
       brushRing,
@@ -1911,19 +2054,46 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     const onRmbDown = (ev: PointerEvent) => {
       if (ev.button === 2) {
         (window as unknown as { __niuRmbFlyActive?: boolean }).__niuRmbFlyActive = true;
+        rmbLastRef.current = { x: ev.clientX, y: ev.clientY };
+        controls.enableRotate = false;
       }
+    };
+    const onRmbMove = (ev: PointerEvent) => {
+      if (!rmbLastRef.current || !threeRef.current) return;
+      const dx = ev.clientX - rmbLastRef.current.x;
+      const dy = ev.clientY - rmbLastRef.current.y;
+      rmbLastRef.current = { x: ev.clientX, y: ev.clientY };
+      if (dx === 0 && dy === 0) return;
+      const ctxNow = threeRef.current;
+      const cam = ctxNow.activeCam;
+      const sens = stateRef.current.settings.mouseSensitivity ?? 0.45;
+      const invY = stateRef.current.settings.invertMouseY ? -1 : 1;
+      const euler = new THREE.Euler(0, 0, 0, 'YXZ').setFromQuaternion(cam.quaternion);
+      euler.y -= dx * 0.004 * sens;
+      euler.x = Math.max(-1.42, Math.min(1.42, euler.x - dy * 0.004 * sens * invY));
+      cam.quaternion.setFromEuler(euler);
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+      const tgtDist = Math.max(4, cam.position.distanceTo(ctxNow.controls.target));
+      ctxNow.controls.target.copy(cam.position).addScaledVector(fwd, tgtDist);
     };
     const onRmbUp = (ev: PointerEvent) => {
       if (ev.button === 2) {
         (window as unknown as { __niuRmbFlyActive?: boolean }).__niuRmbFlyActive = false;
+        rmbLastRef.current = null;
+        controls.enableRotate = !lockRotate;
       }
     };
+    const onContextMenu = (ev: MouseEvent) => ev.preventDefault();
     const onWindowBlur = () => {
       (window as unknown as { __niuRmbFlyActive?: boolean }).__niuRmbFlyActive = false;
+      rmbLastRef.current = null;
+      controls.enableRotate = !lockRotate;
       keysDownRef.current.clear();
     };
     renderer.domElement.addEventListener('pointerdown', onRmbDown);
+    renderer.domElement.addEventListener('contextmenu', onContextMenu);
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onRmbMove);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointerup', onRmbUp);
@@ -1931,12 +2101,13 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
 
-    // ResizeObserver
+    // ResizeObserver (ignores <16px hidden container so tab switching never corrupts aspect/camera!)
     const ro = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry || !threeRef.current) return;
-      const w = Math.max(100, entry.contentRect.width);
-      const h = Math.max(100, entry.contentRect.height);
+      if (entry.contentRect.width < 16 || entry.contentRect.height < 16) return;
+      const w = entry.contentRect.width;
+      const h = entry.contentRect.height;
       perspCam.aspect = w / h;
       perspCam.updateProjectionMatrix();
 
@@ -2170,6 +2341,11 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     const leafDummyFrame = new THREE.Object3D();
     const animate = (timeMs: number) => {
       rafId = requestAnimationFrame(animate);
+      // Skip ALL GPU/CPU work while hidden on another workspace tab (zero reset, zero lag!)
+      if (!isActiveRef.current || document.hidden) {
+        prevAnimMs = 0;
+        return;
+      }
       const frameDtSec = prevAnimMs > 0 ? Math.min(0.05, Math.max(0.0, (timeMs - prevAnimMs) * 0.001)) : 0.016;
       prevAnimMs = timeMs;
       const ctx = threeRef.current;
@@ -2185,34 +2361,37 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         if (u >= 1) camAnimRef.current = null;
       }
 
-      // Altitude-adaptive, frame-rate-independent fly camera (RMB+WASD/QE or arrow keys; never collides with Q/W/E/R gizmo hotkeys!)
+      // Exponentially damped, altitude-adaptive fly camera (RMB+WASD/QE or arrow keys)
       const kd = keysDownRef.current;
       const rmbFly = Boolean((window as unknown as { __niuRmbFlyActive?: boolean }).__niuRmbFlyActive);
       const anyArrow = kd.has('arrowup') || kd.has('arrowdown') || kd.has('arrowleft') || kd.has('arrowright');
+      const targetVel = new THREE.Vector3();
       if ((rmbFly || anyArrow) && !ctx.isDraggingGizmo && !ctx.isSculpting) {
         const tNow = stateRef.current.world.terrain;
         const groundY = tNow.hasTerrain ? sampleTerrainHeight(tNow, ctx.activeCam.position.x, ctx.activeCam.position.z) : 0;
         const alt = Math.max(2, ctx.activeCam.position.y - groundY);
-        const altSpeed = Math.max(4.5, Math.min(85, alt * 0.42));
+        const altSpeed = Math.max(6.0, Math.min(95, alt * 0.48));
         const flyMul = stateRef.current.settings.flySpeed ?? 0.8;
-        const mod = kd.has('shift') ? 2.5 : kd.has('control') ? 0.35 : 1.0;
-        const stepM = altSpeed * flyMul * mod * frameDtSec;
+        const mod = kd.has('shift') ? 2.6 : kd.has('control') ? 0.35 : 1.0;
+        const maxSpd = altSpeed * flyMul * mod;
         const fwd = new THREE.Vector3();
         ctx.activeCam.getWorldDirection(fwd);
         fwd.y = 0;
         if (fwd.lengthSq() > 1e-5) fwd.normalize();
         const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
-        const delta = new THREE.Vector3();
-        if ((rmbFly && kd.has('w')) || kd.has('arrowup')) delta.addScaledVector(fwd, stepM);
-        if ((rmbFly && kd.has('s')) || kd.has('arrowdown')) delta.addScaledVector(fwd, -stepM);
-        if ((rmbFly && kd.has('d')) || kd.has('arrowright')) delta.addScaledVector(right, stepM);
-        if ((rmbFly && kd.has('a')) || kd.has('arrowleft')) delta.addScaledVector(right, -stepM);
-        if (rmbFly && (kd.has('e') || kd.has(' '))) delta.y += stepM * 0.85;
-        if (rmbFly && (kd.has('q') || kd.has('c'))) delta.y -= stepM * 0.85;
-        if (delta.lengthSq() > 0) {
-          ctx.activeCam.position.add(delta);
-          ctx.controls.target.add(delta);
-        }
+        if ((rmbFly && kd.has('w')) || kd.has('arrowup')) targetVel.add(fwd);
+        if ((rmbFly && kd.has('s')) || kd.has('arrowdown')) targetVel.sub(fwd);
+        if ((rmbFly && kd.has('d')) || kd.has('arrowright')) targetVel.add(right);
+        if ((rmbFly && kd.has('a')) || kd.has('arrowleft')) targetVel.sub(right);
+        if (rmbFly && (kd.has('e') || kd.has(' '))) targetVel.y += 0.85;
+        if (rmbFly && (kd.has('q') || kd.has('c'))) targetVel.y -= 0.85;
+        if (targetVel.lengthSq() > 0) targetVel.normalize().multiplyScalar(maxSpd);
+      }
+      const dampAmt = 1 - Math.exp(-14 * Math.max(0.004, frameDtSec));
+      flyVelRef.current.lerp(targetVel, dampAmt);
+      if (flyVelRef.current.lengthSq() > 0.0004) {
+        ctx.activeCam.position.addScaledVector(flyVelRef.current, frameDtSec);
+        ctx.controls.target.addScaledVector(flyVelRef.current, frameDtSec);
       }
       // Terrain floor clearance (Godot parity: never clip underground)
       {
@@ -2242,6 +2421,67 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         .copy(ctx.dirLight.position)
         .sub(ctx.dirLight.target.position)
         .normalize();
+      ctx.skyDome.position.copy(ctx.activeCam.position);
+      ctx.skyDome.visible = stLoop.viewMode !== 'wireframe';
+      ctx.skyUniforms.uSunDir.value.copy(ctx.waterUniforms.uSunDir.value);
+      ctx.skyUniforms.uTime.value = ctx.animTimeSec;
+      ctx.skyUniforms.uNightFactor.value = ctx.vfxUniforms.uNightFactor.value;
+      if (ctx.scene.fog instanceof THREE.FogExp2) {
+        ctx.skyUniforms.uHorizonColor.value.copy(ctx.scene.fog.color);
+      }
+
+      // Live 3D PBD Verlet Cloth step for nearby banners, guild flags & draped market canopies
+      if (isSimRunning || timeMs < 2000) {
+        const sp = getSharedClothParams();
+        const windVec: [number, number, number] = [3.8, 0.35, 2.4];
+        const clothDt = Math.max(0.01, Math.min(0.022, frameDtSec));
+        for (const item of clothSimListRef.current) {
+          const dx = item.pos[0] - ctx.activeCam.position.x;
+          const dz = item.pos[2] - ctx.activeCam.position.z;
+          if (dx * dx + dz * dz > 130 * 130) continue;
+          item.sim.config.stiffness = sp.stiffness;
+          item.sim.config.damping = sp.damping;
+          item.sim.config.windScale = item.pinMode === 'topCorners' ? sp.windScale * 0.65 : sp.windScale;
+          item.sim.step(clothDt, windVec, ctx.animTimeSec);
+          item.sim.writeToGeometry(item.geo);
+        }
+      }
+
+      // Live GPU-Instanced Hearth Smoke & Forge Plumes (from real Rust core tempK > 380!)
+      {
+        const sources = liveSmokeSourcesRef.current;
+        if (sources.length > 0 && stLoop.viewMode !== 'wireframe') {
+          const puffsPer = Math.min(18, Math.floor(220 / Math.max(1, sources.length)));
+          let si = 0;
+          const tSm = ctx.animTimeSec;
+          for (let sIdx = 0; sIdx < sources.length && si < 220; sIdx++) {
+            const [sx, sy, sz] = sources[sIdx];
+            const dxC = sx - ctx.activeCam.position.x;
+            const dzC = sz - ctx.activeCam.position.z;
+            if (dxC * dxC + dzC * dzC > 180 * 180) continue;
+            for (let p = 0; p < puffsPer && si < 220; p++) {
+              const ph = (smokeSeeds[si * 4 + 0] + tSm * 0.22 + p / puffsPer) % 1.0;
+              const jx = smokeSeeds[si * 4 + 1];
+              const jz = smokeSeeds[si * 4 + 2];
+              const szM = smokeSeeds[si * 4 + 3] * (0.45 + ph * 1.9);
+              leafDummyFrame.position.set(
+                sx + jx + ph * 3.8 + Math.sin(tSm * 0.8 + si) * 0.4,
+                sy + 2.2 + ph * 9.5,
+                sz + jz + ph * 1.9
+              );
+              leafDummyFrame.rotation.set(ph * 1.5, ph * 2.1, 0);
+              leafDummyFrame.scale.setScalar(szM * (1.0 - ph * 0.35));
+              leafDummyFrame.updateMatrix();
+              ctx.smokeIM.setMatrixAt(si, leafDummyFrame.matrix);
+              si++;
+            }
+          }
+          ctx.smokeIM.count = si;
+          ctx.smokeIM.instanceMatrix.needsUpdate = true;
+        } else {
+          ctx.smokeIM.count = 0;
+        }
+      }
       ctx.waterMesh.position.y = stLoop.world.terrain.waterLevel;
       ctx.godRaysGroup.visible = stLoop.displayFlags.godRays !== false && stLoop.viewMode !== 'wireframe';
       ctx.vfxUniforms.uSnowAmount.value = stLoop.displayFlags.snowMode ? 1.0 : 0.0;
@@ -3021,6 +3261,19 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
           }
 
+          // Attach lantern JiggleBodySim pendulum swing when villager holds a lantern
+          const mount = grp.userData.heldPropMount as THREE.Group | undefined;
+          const lanternPivot = mount?.getObjectByName('lantern_jiggle_pivot');
+          if (lanternPivot) {
+            let js = jiggleSimsRef.current.get(id);
+            if (!js) {
+              js = new JiggleBodySim();
+              jiggleSimsRef.current.set(id, js);
+            }
+            js.step(frameDtSec, smoothSpeed, tSec, seedOff);
+            lanternPivot.rotation.x = js.angleX;
+            lanternPivot.rotation.z = js.angleZ;
+          }
           // Neck counter-stabilization & natural head look-around / eat-nod / sleep-droop
           poseAxis('Neck', 'localUp', -s * 0.045 * walkW);
           if (hb['Head']) {
@@ -3055,7 +3308,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       ctx.lastOccludedCount = occludedCount;
       activeSkelCountsRef.current = { humans: activeHumanSkels, animals: activeAnimalSkels };
 
-      if ((ctx.isDraggingGizmo && timeMs - lastShadowTick > 250) || (stLoop.simState === 'running' && timeMs - lastShadowTick > 2500)) {
+      if ((ctx.isDraggingGizmo && timeMs - lastShadowTick > 200) || (stLoop.simState === 'running' && timeMs - lastShadowTick > 350)) {
         lastShadowTick = timeMs;
         ctx.renderer.shadowMap.needsUpdate = true;
       }
@@ -3109,14 +3362,13 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       cancelAnimationFrame(rafId);
       ro.disconnect();
       if (renderer) {
-        renderer.domElement.removeEventListener('pointerdown', onPointerDown);
         renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
         renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
-      }
-      if (renderer) {
         renderer.domElement.removeEventListener('pointerdown', onRmbDown);
+        renderer.domElement.removeEventListener('contextmenu', onContextMenu);
         renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       }
+      window.removeEventListener('pointermove', onRmbMove);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointerup', onRmbUp);
@@ -3147,6 +3399,12 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       lodAgentMat.dispose();
       lodLanternGeo.dispose();
       lodLanternMat.dispose();
+      skyDome.geometry.dispose();
+      (skyDome.material as THREE.Material).dispose();
+      smokeIM.geometry.dispose();
+      (smokeIM.material as THREE.Material).dispose();
+      clothSimListRef.current.forEach((c) => c.geo.dispose());
+      clothSimListRef.current = [];
       fractureMgr.dispose(scene);
       trackBuf.dispose();
       dummyLightTex.dispose();
@@ -3165,6 +3423,216 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       threeRef.current = null;
     };
   }, []);
+
+  // Re-sync renderer size cleanly when returning to the kept-mounted 3D tab (NEVER touches camera pos/target!)
+  useEffect(() => {
+    if (!isActive || !threeRef.current || !mountRef.current) return;
+    const rect = mountRef.current.getBoundingClientRect();
+    if (rect.width < 16 || rect.height < 16) return;
+    const ctx = threeRef.current;
+    ctx.perspCam.aspect = rect.width / rect.height;
+    ctx.perspCam.updateProjectionMatrix();
+    ctx.renderer.setSize(rect.width, rect.height);
+    ctx.composer.setSize(rect.width, rect.height);
+    wgpuRendererRef.current?.setSize(rect.width, rect.height);
+  }, [isActive]);
+
+  // High-rate (6.7 Hz) live entity sync bypassing full React workbench re-renders for silky-smooth simulation
+  useEffect(() => {
+    const applyWeatheringInPlace = (grp: THREE.Group, ent: { partKind?: string; condition?: number; hydration?: number; rustFrac?: number; colonization?: { organism: string; percent: number } | null }) => {
+      if (ent.partKind !== 'structure' && ent.partKind !== 'prop' && ent.partKind !== 'rock') return;
+      const mossAmt = Math.min(1, Math.max(0, (ent.colonization?.percent ?? 0) / 100));
+      const wetAmt = Math.min(1, Math.max(0, ent.hydration ?? 0));
+      const rustAmt = Math.min(1, Math.max(0, ent.rustFrac ?? 0));
+      const decayAmt = Math.min(1, Math.max(0, (100 - (ent.condition ?? 100)) / 100));
+      if (mossAmt < 0.02 && wetAmt < 0.05 && rustAmt < 0.03 && decayAmt < 0.05 && !grp.userData.weatherApplied) return;
+      const prevSig = `${Math.round(mossAmt * 20)}:${Math.round(wetAmt * 10)}:${Math.round(rustAmt * 20)}:${Math.round(decayAmt * 20)}`;
+      if (grp.userData.weatherSig === prevSig) return;
+      grp.userData.weatherSig = prevSig;
+      grp.userData.weatherApplied = true;
+      let mats = grp.userData.weatheredMats as Array<{ mat: THREE.MeshStandardMaterial; baseColor: THREE.Color; baseRough: number }> | undefined;
+      if (!mats) {
+        mats = [];
+        const seen = new Set<THREE.Material>();
+        grp.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh || !m.material) return;
+          if (Array.isArray(m.material)) return;
+          const orig = m.material as THREE.MeshStandardMaterial;
+          if (!orig.isMeshStandardMaterial || seen.has(orig)) return;
+          const cloned = orig.clone();
+          cloned.userData = { ...orig.userData, sharedAsset: false };
+          m.material = cloned;
+          seen.add(cloned);
+          mats!.push({ mat: cloned, baseColor: cloned.color.clone(), baseRough: cloned.roughness });
+        });
+        grp.userData.weatheredMats = mats;
+      }
+      const mossCol = new THREE.Color('#3B5E2E');
+      const rustCol = new THREE.Color('#8A4224');
+      const decayCol = new THREE.Color('#47423C');
+      for (const entry of mats) {
+        entry.mat.color.copy(entry.baseColor);
+        if (mossAmt > 0.02) entry.mat.color.lerp(mossCol, mossAmt * 0.58);
+        if (rustAmt > 0.03) entry.mat.color.lerp(rustCol, rustAmt * 0.62);
+        if (decayAmt > 0.05) entry.mat.color.lerp(decayCol, decayAmt * 0.42);
+        if (wetAmt > 0.05) entry.mat.color.multiplyScalar(1 - wetAmt * 0.24);
+        entry.mat.roughness = Math.max(0.18, Math.min(1.0, entry.baseRough + mossAmt * 0.14 + rustAmt * 0.18 - wetAmt * 0.26));
+      }
+    };
+    const syncHeldProp = (grp: THREE.Group, ent: { id: string; partKind?: string; heldItem?: string; activity?: string; job?: string }) => {
+      if (ent.partKind !== 'agent') return;
+      const key = (ent.heldItem || '').trim().toLowerCase();
+      if (grp.userData.mountedPropKey === key) return;
+      let handBone: THREE.Object3D | undefined = grp.userData.humanBones?.['Hand.R']?.bone;
+      if (!handBone) {
+        grp.traverse((o) => {
+          if (!handBone && /hand[._]?r|righthand/i.test(o.name)) handBone = o;
+        });
+      }
+      if (!handBone) return;
+      const oldMount = grp.userData.heldPropMount as THREE.Group | undefined;
+      if (oldMount && oldMount.parent) oldMount.parent.remove(oldMount);
+      grp.userData.mountedPropKey = key;
+      if (!key) {
+        grp.userData.heldPropMount = undefined;
+        return;
+      }
+      const mesh = buildHeldPropMesh(key);
+      if (!mesh) {
+        grp.userData.heldPropMount = undefined;
+        return;
+      }
+      const mount = new THREE.Group();
+      mount.name = 'heldPropMount';
+      mount.position.set(0.03, -0.05, 0.06);
+      mount.add(mesh);
+      mount.scale.setScalar(1.18 / Math.max(0.01, handBone.getWorldScale(new THREE.Vector3()).x || 1));
+      handBone.add(mount);
+      grp.userData.heldPropMount = mount;
+    };
+    const onLive = (ev: Event) => {
+      const ctx = threeRef.current;
+      if (!ctx || !isActiveRef.current) return;
+      const detail = (ev as CustomEvent<{ entities: Array<any>; tick: number }>).detail;
+      if (!detail || !Array.isArray(detail.entities)) return;
+      const nowSnap = performance.now();
+      if (lastTickTimeRef.current > 0) {
+        const dtSnap = nowSnap - lastTickTimeRef.current;
+        if (dtSnap >= 60 && dtSnap <= 2000) {
+          tickIntervalRef.current = tickIntervalRef.current * 0.65 + dtSnap * 0.35;
+        }
+      }
+      lastTickTimeRef.current = nowSnap;
+      const smokeSrc: Array<[number, number, number]> = [];
+      for (const ent of detail.entities) {
+        if ((ent.tempK ?? 298.15) > 380 && (ent.partKind === 'structure' || ent.partKind === 'prop')) {
+          smokeSrc.push([ent.position[0], ent.position[1], ent.position[2]]);
+        }
+        const grp = ctx.entityMap.get(ent.id);
+        if (!grp) continue;
+        const curVis = grp.position;
+        prevEntityStateRef.current.set(ent.id, {
+          pos: [curVis.x, curVis.y, curVis.z],
+          rot: [
+            THREE.MathUtils.radToDeg(grp.rotation.x),
+            THREE.MathUtils.radToDeg(grp.rotation.y),
+            THREE.MathUtils.radToDeg(grp.rotation.z),
+          ],
+          scale: [grp.scale.x, grp.scale.y, grp.scale.z],
+        });
+        const scl: [number, number, number] = [ent.scale[0] || 1, ent.scale[1] || 1, ent.scale[2] || 1];
+        currEntityStateRef.current.set(ent.id, {
+          pos: [ent.position[0], ent.position[1], ent.position[2]],
+          rot: ent.rotation,
+          scale: scl,
+        });
+        grp.userData.entActivity = ent.activity ?? '';
+        grp.userData.entHeldItem = ent.heldItem ?? '';
+        applyWeatheringInPlace(grp, ent);
+        syncHeldProp(grp, ent);
+      }
+      liveSmokeSourcesRef.current = smokeSrc;
+    };
+    window.addEventListener('niu-live-entities', onLive);
+    return () => window.removeEventListener('niu-live-entities', onLive);
+  }, []);
+
+  // Expose live debug/inspection helpers for smoke tests & cloth verification
+  useEffect(() => {
+    (window as unknown as { __niuClothSample?: () => unknown }).__niuClothSample = () => {
+      return clothSimListRef.current.map((c, idx) => ({
+        idx,
+        pinMode: c.pinMode,
+        tipX: Number(c.sim.pos[(c.sim.count - 1) * 3 + 0].toFixed(4)),
+        tipY: Number(c.sim.pos[(c.sim.count - 1) * 3 + 1].toFixed(4)),
+        tipZ: Number(c.sim.pos[(c.sim.count - 1) * 3 + 2].toFixed(4)),
+      }));
+    };
+    (window as unknown as { __niuCameraState?: () => unknown }).__niuCameraState = () => {
+      const ctx = threeRef.current;
+      if (!ctx) return null;
+      return {
+        pos: [Number(ctx.activeCam.position.x.toFixed(4)), Number(ctx.activeCam.position.y.toFixed(4)), Number(ctx.activeCam.position.z.toFixed(4))],
+        target: [Number(ctx.controls.target.x.toFixed(4)), Number(ctx.controls.target.y.toFixed(4)), Number(ctx.controls.target.z.toFixed(4))],
+      };
+    };
+    (window as unknown as { __niuHeldPropStats?: () => unknown }).__niuHeldPropStats = () => {
+      const ctx = threeRef.current;
+      if (!ctx) return { mounted: 0, byItem: {} };
+      const byItem: Record<string, number> = {};
+      let mounted = 0;
+      ctx.entityMap.forEach((grp) => {
+        if (grp.userData.partKind !== 'agent') return;
+        const k = grp.userData.mountedPropKey as string | undefined;
+        if (k) {
+          mounted++;
+          byItem[k] = (byItem[k] ?? 0) + 1;
+        }
+      });
+      return { mounted, byItem, smokeSources: liveSmokeSourcesRef.current.length };
+    };
+  }, []);
+
+  // Re-attach sync helper on entity creation without rebuilding meshes on weathering changes
+  useEffect(() => {
+    const ctx = threeRef.current;
+    if (!ctx) return;
+    const smokeSrc: Array<[number, number, number]> = [];
+    for (const ent of world.entities) {
+      if ((ent.tempK ?? 298.15) > 380 && (ent.partKind === 'structure' || ent.partKind === 'prop')) {
+        smokeSrc.push([ent.position[0], ent.position[1], ent.position[2]]);
+      }
+      const grp = ctx.entityMap.get(ent.id);
+      if (!grp) continue;
+      // Held prop attach on initial build / GLB reload
+      if (ent.partKind === 'agent' && ent.heldItem && grp.userData.mountedPropKey !== ent.heldItem.toLowerCase()) {
+        let handBone: THREE.Object3D | undefined = grp.userData.humanBones?.['Hand.R']?.bone;
+        if (!handBone) {
+          grp.traverse((o) => {
+            if (!handBone && /hand[._]?r|righthand/i.test(o.name)) handBone = o;
+          });
+        }
+        if (handBone) {
+          const oldMount = grp.userData.heldPropMount as THREE.Group | undefined;
+          if (oldMount && oldMount.parent) oldMount.parent.remove(oldMount);
+          const mesh = buildHeldPropMesh(ent.heldItem);
+          if (mesh) {
+            const mount = new THREE.Group();
+            mount.name = 'heldPropMount';
+            mount.position.set(0.03, -0.05, 0.06);
+            mount.add(mesh);
+            const ws = handBone.getWorldScale(new THREE.Vector3()).x || 1;
+            mount.scale.setScalar(1.18 / Math.max(0.01, ws));
+            handBone.add(mount);
+            grp.userData.heldPropMount = mount;
+            grp.userData.mountedPropKey = ent.heldItem.toLowerCase();
+          }
+        }
+      }
+    }
+    liveSmokeSourcesRef.current = smokeSrc;
+  }, [world.entities, glbVersion]);
 
   // Sync Terrain Geometry & Shading Mode
   useEffect(() => {
@@ -3267,7 +3735,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       }
       ctx.horizonClipmap = buildHorizonClipmapSkirt(centerX, centerZ, t.waterLevel);
       ctx.scene.add(ctx.horizonClipmap);
-      // Ground hero L-System trees & Marching-Cubes cave onto exact eroded terrain height
+      // Ground hero L-System trees, Marching-Cubes cave, PBD banner poles & market canopies onto exact terrain height
       if (t.hasTerrain) {
         ctx.extraProceduralGroup.children.forEach((child) => {
           const gY = sampleTerrainHeight(t, child.position.x, child.position.z);
@@ -3276,6 +3744,10 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           } else if (child.name.startsWith('niu_lsystem_tree_')) {
             child.position.y = gY - 0.15;
           }
+        });
+        ctx.clothGroup.children.forEach((child) => {
+          const gY = sampleTerrainHeight(t, child.position.x, child.position.z);
+          child.position.y = child.userData?.isCanopy ? gY + 3.05 : gY;
         });
       }
       if (world.entities.length > 0) {
@@ -3793,15 +4265,12 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       const isSelectedNode = selectedIds.includes(ent.id) || ent.id === world.selectedId;
       const isLargeWorld = (world.terrain.cellSizeM || 1) > 1;
       const useProxy = !isLargeWorld && displayFlags.proxies && isOutOfActiveChunk && !isSelectedNode;
-      const condB = Math.round((ent.condition ?? 100) / 10) * 10;
-      const hydB = Math.round((ent.hydration ?? 0.3) * 5) / 5;
-      const mossB = Math.round(((ent.colonization?.percent ?? 0) as number) / 10) * 10;
-      const saltB = Math.round((ent.saltMolKg ?? 0) * 2) / 2;
       const txPbr = shaderGraph.entityTexturesPbr?.[ent.id];
       const pbOvr = shaderGraph.entityPhysicalOverrides?.[ent.id];
       const txSig = txPbr ? `${txPbr.map?.length ?? 0}:${txPbr.normal?.length ?? 0}` : '';
       const pbSig = pbOvr ? `${pbOvr.name}:${pbOvr.color}:${pbOvr.roughness}:${pbOvr.metalness}` : '';
-      const visualKey = `${ent.partKind}|${ent.sourcePath}|${ent.material}|${isWire}|${useProxy}|${glbVersion}|${condB}|${hydB}|${mossB}|${saltB}|${txSig}|${pbSig}`;
+      // Continuous weathering floats (condition/moss/wetness/rust) are mutated in-place, NEVER in visualKey (prevents GLB rebuild lag!)
+      const visualKey = `${ent.partKind}|${ent.sourcePath}|${ent.material}|${isWire}|${useProxy}|${glbVersion}|${txSig}|${pbSig}`;
       const existing = ctx.entityMap.get(ent.id);
 
       // Compute grounded Y without overriding manual Y-axis elevation!

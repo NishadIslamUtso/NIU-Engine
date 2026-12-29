@@ -399,17 +399,17 @@ impl Resolver {
             }
 
             let rust_rate = if p2.iron > 0.001 {
-                0.002 * (1.0 + p2.sun_dose * 0.001) * (1.0 + p2.wet_cycles * 0.01) * (1.0 + p2.oxygen_dose * 0.001)
+                (0.00045 * dt * (1.0 + p2.sun_dose * 0.05) * (1.0 + p2.wet_cycles * 0.25) * (1.0 + p2.oxygen_dose * 0.04)).min(0.02)
             } else { 0.0 };
 
             let rot_rate = if p2.fuel > 0.0 {
-                0.001 * p2.wet_cycles * (1.0 + p2.temp_integral * 0.0001)
+                (0.00018 * dt * p2.wet_cycles * (1.0 + p2.temp_integral * 0.01)).min(0.01)
             } else { 0.0 };
 
-            let moss_growth = (p2.wet_cycles * p2.oxygen_dose * 0.0001).min(0.01);
-            let fungi_growth = (p2.wet_cycles * p2.pollutant_dose * 0.00005).min(0.005)
+            let moss_growth = (0.00035 * dt * p2.wet_cycles.min(6.0) * (0.4 + p2.oxygen_dose.min(4.0) * 0.2)).min(0.008);
+            let fungi_growth = (0.00014 * dt * p2.wet_cycles.min(6.0) * (0.3 + p2.pollutant_dose.min(3.0))).min(0.005)
                 + (fungi_bio * 0.001 * dt.min(86_400.0)).min(0.05); // living colonization pressure, dt-clamped
-            let root_intrusion = (p2.contact_stress * p2.wet_cycles * 0.0001).min(0.01);
+            let root_intrusion = (p2.contact_stress * p2.wet_cycles * 0.0001 * dt).min(0.01);
 
             // Bidirectional fungi colonization (A6):
             // Parcel -> Organism: high parcel fungi spawns new fungi organisms
@@ -436,12 +436,12 @@ impl Resolver {
             }
 
             // Lichen growth: slow, needs moisture + light + clean air
-            let lichen_growth = (p2.wet_cycles * p2.sun_dose * p2.oxygen_dose * 0.00001).min(0.002);
+            let lichen_growth = (0.00008 * dt * p2.wet_cycles.min(5.0) * p2.sun_dose.min(5.0)).min(0.002);
             // Algae growth: needs water + light + nutrients
-            let algae_growth = (p2.wet_cycles * p2.sun_dose * 0.00002).min(0.003);
+            let algae_growth = (0.00010 * dt * p2.wet_cycles.min(5.0) * p2.sun_dose.min(5.0)).min(0.003);
             // Corrosion: salt + moisture + oxygen on metal
             let corrosion_growth = if p2.iron > 0.001 {
-                (p2.pollutant_dose * p2.wet_cycles * p2.oxygen_dose * 0.00001).min(0.002)
+                (0.00015 * dt * p2.wet_cycles.min(5.0) * (0.2 + p2.pollutant_dose.min(3.0))).min(0.003)
             } else { 0.0 };
 
             if p2.iron > 0.001 {

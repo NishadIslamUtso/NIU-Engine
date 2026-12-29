@@ -47,6 +47,19 @@ export interface EntitySnapshot {
   anim_time?: number;
   anim_speed?: number;
   anim_blend_weight?: number;
+  /** Live bio/chem/decay/thermal & society/tool fields (v33+). */
+  condition?: number;
+  moss?: number;
+  fungi?: number;
+  rust?: number;
+  wetness?: number;
+  sun_dose?: number;
+  temp_k?: number;
+  material_name?: string;
+  held_item?: string;
+  faction?: string;
+  social_class?: string;
+  wanted?: boolean;
 }
 
 export interface CoreEvent {

@@ -159,22 +159,38 @@ function protocolEntitiesToNodes(entities: CoreEntitySnapshot[]): EntityNode[] {
     rotation: [e.rotation[0], e.rotation[1], e.rotation[2]],
     scale: [e.scale[0], e.scale[1], e.scale[2]],
     visible: e.visible ?? true,
-    material: '',
-    condition: e.health !== undefined ? Math.round(e.health) : 100,
+    material: e.material_name || '',
+    condition:
+      e.condition !== undefined
+        ? Math.round(e.condition)
+        : e.health !== undefined
+          ? Math.round(e.health)
+          : 100,
     health: e.health,
     age: e.age,
     job: e.job,
     activity: e.activity,
     disabilities: e.disabilities ? [...e.disabilities] : undefined,
+    heldItem: e.held_item ?? '',
+    faction: e.faction ?? '',
+    socialClass: e.social_class ?? '',
+    wanted: Boolean(e.wanted),
+    rustFrac: e.rust ?? 0,
+    tempK: e.temp_k ?? 298.15,
     years: 0,
-    sunUv: 0,
-    hydration: 0,
+    sunUv: e.sun_dose ?? 0,
+    hydration: e.wetness ?? 0,
     saltMolKg: 0,
     provenance: 'Derived',
     placement: 'Fixed',
     components: e.components ? [...e.components] : [],
     groups: [],
-    colonization: null,
+    colonization:
+      (e.moss ?? 0) > 0.02
+        ? { organism: 'Moss', percent: Math.round((e.moss ?? 0) * 100) }
+        : (e.fungi ?? 0) > 0.02
+          ? { organism: 'Fungi', percent: Math.round((e.fungi ?? 0) * 100) }
+          : null,
     partKind:
       e.entity_type === 'agent'
         ? 'agent'
@@ -2526,13 +2542,13 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     [appendLog, notify, isElectronBridge]
   );
 
-  // While playing, poll lightweight entity-only deltas (zero 10k-cell terrain JSON, zero deep-clone!).
+  // While playing, poll lightweight entity-only deltas at ~6.7 Hz (zero 10k-cell terrain JSON, zero deep-clone!).
   useEffect(() => {
     if (simState !== 'running') return;
     let alive = true;
     const id = window.setInterval(() => {
       if (alive) void pullLiveEntitiesRef.current();
-    }, 250);
+    }, 150);
     return () => {
       alive = false;
       window.clearInterval(id);
@@ -4027,7 +4043,9 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
   }, [setActiveSnapshot, appendLog]);
   pullBridgeSnapshotRef.current = pullBridgeSnapshot;
 
-  // Fast playback poll: fetches only entities + metrics (skips 1.6 MB terrain grid & deep clone!).
+  // Fast playback poll: dispatches high-rate events directly to SceneViewport3D (6.7 Hz, zero React stalls)
+  // and throttles React workbench state updates to ~2.2 Hz (every 450 ms).
+  const lastUiSyncMsRef = useRef(0);
   const pullLiveEntities = useCallback(async () => {
     if (bridgeRef.current.kind === 'mock' || pullInFlightRef.current) return;
     pullInFlightRef.current = true;
@@ -4036,28 +4054,40 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         bridgeRef.current.call({ type: 'entities' }),
         bridgeRef.current.call({ type: 'metrics' }),
       ]);
+      const nowMs = performance.now();
+      const syncUi = nowMs - lastUiSyncMsRef.current >= 450;
+      let tickOut = -1;
       if (metricsRes.type === 'metrics') {
-        const tick = metricsRes.tick;
-        setSimTick(tick);
-        setSimTickMsSample(Number(metricsRes.tick_time_ms.toFixed(2)));
-        setWorldTime((prev) => {
-          const tpd = Math.max(1, prev.ticksPerDay);
-          return {
-            ...prev,
-            day: Math.floor(tick / tpd) + 1,
-            hourOfDay: ((tick % tpd) * 24) / tpd,
-          };
-        });
+        tickOut = metricsRes.tick;
+        if (syncUi) {
+          setSimTick(metricsRes.tick);
+          setSimTickMsSample(Number(metricsRes.tick_time_ms.toFixed(2)));
+          setWorldTime((prev) => {
+            const tpd = Math.max(1, prev.ticksPerDay);
+            return {
+              ...prev,
+              day: Math.floor(metricsRes.tick / tpd) + 1,
+              hourOfDay: ((metricsRes.tick % tpd) * 24) / tpd,
+            };
+          });
+        }
       }
       if (entRes.type !== 'entities') return;
       const nodes = protocolEntitiesToNodes(entRes.entities);
       const cur = worldRef.current;
       const keep = cur.entities.filter((e) => e.partKind === 'root' || e.partKind === 'env');
       const nextEntities = [...keep, ...nodes];
-      // Shallow world update preserves exact `terrain` reference so terrain/scatter effects never re-run!
       const nextSnap: WorldSnapshot = { ...cur, entities: nextEntities };
       worldRef.current = nextSnap;
-      setActiveSnapshot(nextSnap, false);
+      window.dispatchEvent(
+        new CustomEvent('niu-live-entities', {
+          detail: { entities: nextEntities, tick: tickOut },
+        })
+      );
+      if (syncUi) {
+        lastUiSyncMsRef.current = nowMs;
+        setActiveSnapshot(nextSnap, false);
+      }
     } catch {
       /* ignore transient playback poll errors */
     } finally {

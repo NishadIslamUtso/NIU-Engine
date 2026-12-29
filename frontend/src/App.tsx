@@ -672,10 +672,15 @@ const WorkbenchShell: React.FC = () => {
         </div>
       </header>
 
-      {/* MAIN WORKBENCH BODY */}
+      {/* MAIN WORKBENCH BODY — 3D workspace stays mounted to preserve WebGL, camera & entity state across tab switches */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {activeWorkspace === '3d' ? (
-          <div className="flex min-h-0 min-w-0 w-full flex-1 overflow-hidden">
+        <div
+          className={
+            activeWorkspace === '3d'
+              ? 'flex min-h-0 min-w-0 w-full flex-1 overflow-hidden'
+              : 'hidden'
+          }
+        >
             {!leftCollapsed && (
               <>
                 <div style={{ width: leftWidth }} className="shrink-0 min-h-0 min-w-0 overflow-hidden">
@@ -699,12 +704,13 @@ const WorkbenchShell: React.FC = () => {
               >
                 <ErrorBoundary>
                   <SceneViewport3D
+                    isActive={activeWorkspace === '3d'}
                     onToggleLeftDock={() => setLeftCollapsed((v) => !v)}
                     onToggleRightDock={() => setRightCollapsed((v) => !v)}
                   />
                 </ErrorBoundary>
               </div>
-              {displayFlags.splitView && (
+              {displayFlags.splitView && activeWorkspace === '3d' && (
                 <>
                   <PanelResizeRail
                     orientation="vertical"
@@ -721,6 +727,7 @@ const WorkbenchShell: React.FC = () => {
                     <ErrorBoundary>
                       <SceneViewport3D
                         key={`pane2-${displayFlags.secondView ?? '2dTop'}`}
+                        isActive={activeWorkspace === '3d'}
                         panePreset={
                           displayFlags.secondView === 'front'
                             ? 'Front'
@@ -761,8 +768,8 @@ const WorkbenchShell: React.FC = () => {
                 </div>
               </>
             )}
-          </div>
-        ) : (
+        </div>
+        {activeWorkspace !== '3d' && (
           <div className="flex min-h-0 flex-1 overflow-hidden">
             {activeWorkspace === 'shaders' ? (
               <ShadersWorkspace />

@@ -81,6 +81,53 @@ export const ParticlesWorkspace: React.FC = () => {
   const [rightWidth, setRightWidth] = useState(292);
   const [bottomHeight, setBottomHeight] = useState(176);
 
+  const deleteNode = (id: string) => {
+    const target = nodes.find((n) => n.id === id);
+    if (!target) return;
+    if (target.kind === 'OUTPUT' && nodes.filter((n) => n.kind === 'OUTPUT').length <= 1) {
+      notify('Cannot delete the last OUTPUT node', 'warn');
+      return;
+    }
+    const remaining = nodes.filter((n) => n.id !== id);
+    setNodes(remaining);
+    setEdges((prev) => prev.filter(([a, b]) => a !== id && b !== id));
+    if (wireFromId === id) setWireFromId(null);
+    if (selectedNodeId === id) {
+      setSelectedNodeId(remaining[0]?.id ?? '');
+    }
+    setCompiled(false);
+    setProfile(null);
+    notify(`Removed node "${target.title}"`, 'info');
+  };
+
+  const resetGraph = () => {
+    setNodes(INITIAL_PARTICLE_NODES);
+    setEdges(INITIAL_EDGES);
+    setWireFromId(null);
+    setSelectedNodeId('fsi');
+    setCompiled(false);
+    setProfile(null);
+    notify('Particle graph reset to defaults', 'info');
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        const sel = nodes.find((n) => n.id === selectedNodeId);
+        if (sel && !(sel.kind === 'OUTPUT' && nodes.filter((n) => n.kind === 'OUTPUT').length <= 1)) {
+          e.preventDefault();
+          deleteNode(sel.id);
+        }
+      } else if (e.key === 'Escape' && wireFromId) {
+        setWireFromId(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [nodes, selectedNodeId, wireFromId]);
+
   const addRerouteNode = () => {
     const id = `reroute_${Date.now()}`;
     setNodes((prev) => [
@@ -322,6 +369,23 @@ export const ParticlesWorkspace: React.FC = () => {
             >
               Emit in 3D Scene: {particleSync.enabled ? 'ON' : 'OFF'}
             </button>
+            <button
+              type="button"
+              disabled={!activeNode || (activeNode.kind === 'OUTPUT' && nodes.filter((n) => n.kind === 'OUTPUT').length <= 1)}
+              onClick={() => activeNode && deleteNode(activeNode.id)}
+              title="Delete selected node (Delete / Backspace)"
+              className="whitespace-nowrap shrink-0 px-gutter-xs py-0.5 rounded-xs border border-outline-variant bg-surface-container font-label text-label-sm text-error hover:border-error disabled:opacity-35"
+            >
+              Delete Node
+            </button>
+            <button
+              type="button"
+              onClick={resetGraph}
+              title="Reset particle graph to default nodes"
+              className="whitespace-nowrap shrink-0 px-gutter-xs py-0.5 rounded-xs border border-outline-variant bg-surface-container font-label text-label-sm text-on-surface-variant hover:border-primary hover:text-on-surface"
+            >
+              Reset
+            </button>
             <span className="whitespace-nowrap shrink-0 text-primary">
               {settings.granularBackend} · Tick {simTick}
             </span>
@@ -436,6 +500,19 @@ export const ParticlesWorkspace: React.FC = () => {
                 }}
                 className={`absolute -right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full border ${wireFromId === n.id ? 'border-tertiary bg-tertiary' : 'border-outline bg-surface-container-highest hover:border-primary'}`}
               />
+              <button
+                type="button"
+                title="Delete reroute node"
+                aria-label="Delete reroute node"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  deleteNode(n.id);
+                }}
+                className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-[10px] leading-none text-on-surface-variant hover:border-error hover:text-error"
+              >
+                ×
+              </button>
               <span className="h-3 w-3 rounded-full" style={{ backgroundColor: n.color }} />
             </div>
           ) : (
@@ -489,9 +566,24 @@ export const ParticlesWorkspace: React.FC = () => {
               )}
               <div
                 style={{ borderTopColor: n.color }}
-                className="border-t-2 px-2.5 py-1 font-title text-title-sm text-on-surface"
+                className="flex items-center justify-between gap-1 border-t-2 px-2.5 py-1 font-title text-title-sm text-on-surface"
               >
-                {n.title}
+                <span className="truncate">{n.title}</span>
+                {!(n.kind === 'OUTPUT' && nodes.filter((x) => x.kind === 'OUTPUT').length <= 1) && (
+                  <button
+                    type="button"
+                    title={`Delete ${n.title}`}
+                    aria-label={`Delete ${n.title}`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      deleteNode(n.id);
+                    }}
+                    className="shrink-0 rounded-xs px-1 text-mono-sm leading-none text-on-surface-variant hover:bg-surface-container-high hover:text-error"
+                  >
+                    ×
+                  </button>
+                )}
               </div>
               <div className="border-t border-outline-variant bg-surface-container-low px-2.5 py-1 font-mono text-mono-xs text-on-surface-variant">
                 {n.subtitle}

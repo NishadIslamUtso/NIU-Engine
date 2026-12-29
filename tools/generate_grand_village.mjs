@@ -280,6 +280,7 @@ addStruct('well', TOWN_X + 16, TOWN_Z - 18, 'Plaza Well E', 'well.glb', true, 0)
 addStruct('shrine', TOWN_X + 64, TOWN_Z - 54, 'North Hill Shrine', 'shrine.glb', true, 180);
 addStruct('shrine', TOWN_X - 64, TOWN_Z + 52, 'Riverbank Shrine', 'shrine.glb', true, 0);
 addStruct('school', TOWN_X - 54, TOWN_Z - 46, 'Primary Academy', 'school.glb', true, 0);
+addStruct('school', TOWN_X + 42, TOWN_Z + 44, 'Village College & Guild Academy', 'school.glb', true, 180);
 addStruct('school', TOWN_X + 62, TOWN_Z + 28, 'East Guild School', 'school.glb', true, -90);
 addStruct('school', TOWN_X - 102, TOWN_Z + 72, 'West Hamlet School', 'school.glb', true, 90);
 addStruct('school', TOWN_X + 102, TOWN_Z - 82, 'Highland School', 'school.glb', true, 0);
@@ -719,6 +720,7 @@ for (let i = 0; i < 200; i++) {
   const job = isInfant || isChild ? 'none' : i >= 188 ? 'none' : jobs[i % (jobs.length - 1)];
   const knows = [];
   if (job === 'herbalist') knows.push('herbal');
+  if (job === 'teacher') knows.push('tool', 'charcoal', 'herbal');
   if (job === 'builder' || job === 'farmer' || job === 'lumberjack' || job === 'smith') knows.push('tool');
   if (job === 'cook' || job === 'trader' || job === 'smith') knows.push('charcoal');
 
@@ -731,10 +733,10 @@ for (let i = 0; i < 200; i++) {
     agreeableness: Number(rng().toFixed(2)),
     neuroticism: Number(rng().toFixed(2)),
     gluttony: Number((rng() * 0.6).toFixed(2)),
-    wrath: Number((rng() * 0.5).toFixed(2)),
-    greed: Number((rng() * 0.5).toFixed(2)),
+    wrath: Number((rng() * 0.7).toFixed(2)),
+    greed: Number((0.05 + rng() * 0.88).toFixed(2)),
     sloth: Number((rng() * 0.5).toFixed(2)),
-    pride: Number((rng() * 0.6).toFixed(2)),
+    pride: Number((rng() * 0.65).toFixed(2)),
   };
 
   const homeStruct = homesPool[i % homesPool.length];
@@ -764,13 +766,7 @@ for (let i = 0; i < 200; i++) {
   const wealth = coins + goods * 3.0;
   const rank = job === 'politician' ? 4 : job === 'guard' ? 2 : job === 'trader' || job === 'herbalist' || job === 'teacher' ? 2 : job === 'smith' || job === 'builder' ? 1 : 0;
   const social_class = isElder ? 'elder' : (wealth >= 60 || rank >= 3) ? 'noble' : wealth >= 25 ? 'merchant' : wealth >= 5 ? 'working' : 'destitute';
-  const faction = job === 'farmer' || job === 'herder' || job === 'lumberjack'
-    ? 'Agrarian Guild'
-    : job === 'trader' || job === 'cook' || job === 'smith'
-      ? 'Merchant League'
-      : job === 'teacher' || job === 'herbalist' || job === 'politician' || job === 'collector'
-        ? 'Civic Reformers'
-        : factions[i % factions.length];
+  const faction = factions[i % factions.length];
   const team = teamByJob[job] || 'Harvest Crew';
   const seededHunger = isPlazaCitizen ? (i % 3 === 0 ? range(50, 65) : range(20, 52)) : range(5, 45);
   const seededFood = isPlazaCitizen && i % 3 === 0 ? 0.0 : isPlazaCitizen ? range(1.0, 4.0) : range(1, 6);

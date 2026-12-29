@@ -130,6 +130,12 @@ export interface EntityNode {
   job?: string;
   activity?: string;
   disabilities?: string[];
+  heldItem?: string;
+  faction?: string;
+  socialClass?: string;
+  wanted?: boolean;
+  rustFrac?: number;
+  tempK?: number;
   isPlaceholder?: boolean;
   replacementHistory?: string[];
   assemblyParts?: AssemblyPart[];

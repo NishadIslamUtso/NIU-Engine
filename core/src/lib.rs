@@ -204,6 +204,31 @@ pub struct EntitySnapshot {
     pub activity: String,
     #[serde(default)]
     pub disabilities: Vec<String>,
+    /// Live bio/chem/decay/thermal & society/tool fields (v33+).
+    #[serde(default)]
+    pub condition: f32,
+    #[serde(default)]
+    pub moss: f32,
+    #[serde(default)]
+    pub fungi: f32,
+    #[serde(default)]
+    pub rust: f32,
+    #[serde(default)]
+    pub wetness: f32,
+    #[serde(default)]
+    pub sun_dose: f32,
+    #[serde(default)]
+    pub temp_k: f32,
+    #[serde(default)]
+    pub material_name: String,
+    #[serde(default)]
+    pub held_item: String,
+    #[serde(default)]
+    pub faction: String,
+    #[serde(default)]
+    pub social_class: String,
+    #[serde(default)]
+    pub wanted: bool,
 }
 
 // ---------- Spatial hash (deterministic iteration) ----------
@@ -2575,6 +2600,12 @@ pub const JOB_TRADER: u8 = 5;
 pub const JOB_FISHER: u8 = 6;
 pub const JOB_COOK: u8 = 7;
 pub const JOB_HERDER: u8 = 8;
+pub const JOB_SMITH: u8 = 9;
+pub const JOB_GUARD: u8 = 10;
+pub const JOB_TEACHER: u8 = 11;
+pub const JOB_COLLECTOR: u8 = 12;
+pub const JOB_POLITICIAN: u8 = 13;
+pub const JOB_MINER: u8 = 14;
 /// Age (ticks) at which a child becomes an adult worker/parent.
 pub const ADULT_AGE: f64 = 1000.0;
 
@@ -2669,6 +2700,12 @@ pub fn job_name(job: u8) -> &'static str {
         JOB_FISHER => "fisher",
         JOB_COOK => "cook",
         JOB_HERDER => "herder",
+        JOB_SMITH => "smith",
+        JOB_GUARD => "guard",
+        JOB_TEACHER => "teacher",
+        JOB_COLLECTOR => "collector",
+        JOB_POLITICIAN => "politician",
+        JOB_MINER => "miner",
         _ => "none",
     }
 }
@@ -2678,13 +2715,18 @@ pub fn job_parse(name: &str) -> Option<u8> {
         "none" => Some(JOB_NONE),
         "farmer" => Some(JOB_FARMER),
         "lumberjack" => Some(JOB_LUMBERJACK),
-        "builder" | "smith" => Some(JOB_BUILDER),
+        "builder" => Some(JOB_BUILDER),
+        "smith" => Some(JOB_SMITH),
         "herbalist" => Some(JOB_HERBALIST),
         "trader" => Some(JOB_TRADER),
         "fisher" => Some(JOB_FISHER),
         "cook" => Some(JOB_COOK),
         "herder" => Some(JOB_HERDER),
-        "guard" | "teacher" | "collector" | "politician" => Some(JOB_NONE),
+        "guard" => Some(JOB_GUARD),
+        "teacher" => Some(JOB_TEACHER),
+        "collector" => Some(JOB_COLLECTOR),
+        "politician" => Some(JOB_POLITICIAN),
+        "miner" => Some(JOB_MINER),
         _ => None,
     }
 }
@@ -5799,6 +5841,9 @@ impl World {
             for (_, c) in &cells { by_pos.insert((c.gx, c.gz), *c); }
         }
         let tick = self.clock.tick;
+        let hour = self.calendar.hour_of_day(tick);
+        let solar = (((hour - 6.0) / 12.0) * std::f64::consts::PI).sin().max(0.0);
+        let ambient_c = 9.0 + 16.0 * solar;
         for (id, mut c) in cells {
             let orig = c;
             let dt = dt * c.time_scale;
@@ -5812,10 +5857,17 @@ impl World {
             };
             let rate = buffer / (1.0 + c.water * 2.0);
             c.ph += (target_ph - c.ph) * (rate * dt).min(1.0);
-            // Temperature: relax to ambient, stored heat warms.
-            c.temp_c += (12.0 - c.temp_c) * (0.03 * dt).min(1.0) + c.heat * 0.8 * dt;
+            // Temperature: diurnal solar cycle + stored heat.
+            c.temp_c += (ambient_c - c.temp_c) * (0.04 * dt).min(1.0) + c.heat * 0.8 * dt;
+            // Exposure doses accumulate live so aging/moss/weathering/rust visibly progress over a 30-min day.
+            c.sun_dose = (c.sun_dose + solar * 0.06 * dt).min(10000.0);
+            c.oxygen_dose = (c.oxygen_dose + 0.05 * dt).min(10000.0);
+            let wet_inc = if c.water > 0.05 || c.wet_history > 0.12 { 0.08 } else if c.material == MAT_MUD || c.material == MAT_GRASS { 0.012 } else { 0.004 };
+            c.wet_cycles = (c.wet_cycles + wet_inc * dt).min(10000.0);
+            c.temp_integral = (c.temp_integral + c.temp_c.max(0.0) * 0.02 * dt).min(10000.0);
+            c.pollutant_dose = (c.pollutant_dose + c.pollution * 0.08 * dt).min(10000.0);
             // Wetness history (weathering memory).
-            if c.water > 0.05 { c.wet_history = (c.wet_history + 0.002 * dt).min(1.0); }
+            if c.water > 0.05 { c.wet_history = (c.wet_history + 0.005 * dt).min(1.0); }
             else { c.wet_history *= 0.999f64.powf(dt); }
             // Freeze / melt with latent heat folded into temp_c.
             let was_ice = c.ice > 0.0;
@@ -7339,7 +7391,13 @@ impl World {
                 continue;
             }
             if def.diet == 0 {
-                let wf = cell.water.min(1.0);
+                // Terrestrial producers access baseline subsurface soil moisture (dew/groundwater) on vegetated soils.
+                let soil_moist = match cell.material {
+                    MAT_GRASS | MAT_FARMLAND | MAT_MUD => 0.35,
+                    MAT_DIRT | MAT_CLAY => 0.22,
+                    _ => 0.08,
+                };
+                let wf = (cell.water + soil_moist).min(1.0);
                 // Mutualism: detritivores (fungi/bacteria) on the same cell
                 // mineralise nutrients shared with the producer.
                 let fungi_bio: f64 = cell_orgs.get(&org.cell)
@@ -7349,8 +7407,10 @@ impl World {
                 let harm = 1.0 / (1.0 + def.pollution_coeff * cell.pollution);
                 let intake = def.assim_rate * dt * cell.time_scale * wf * nf * harm * def.habitat_factor(cell) * (1.0 - org.sick * 0.7);
                 let wanted = intake * def.water_use_ratio;
-                let used = cell.water.min(wanted);
-                cell.water -= used;
+                let surface_used = cell.water.min(wanted);
+                cell.water -= surface_used;
+                let sub_used = (wanted - surface_used).min((soil_moist * dt * 0.5).max(0.0));
+                let used = surface_used + sub_used;
                 let energy_in = if wanted > 0.0 { intake * (used / wanted) } else { 0.0 };
                 let nutr = cell.detritus.min(energy_in * def.nutrient_use_ratio);
                 cell.detritus -= nutr;
@@ -8316,12 +8376,31 @@ pub fn tick_agents(&mut self, dt: f64) {
                 let wpos = self.position(*wid)?;
                 Some((*wid, wpos, wl.level))
             }).collect();
-        // Cache first market once (instead of O(markets) per trader)
-        let _market_cache: Option<(EntityId, [f64; 3], Market)> = self.markets().into_iter().next()
+        // Cache ALL markets so Harbor Market #2 is actually visited & traded at
+        let market_list: Vec<(EntityId, [f64; 3], Market)> = self.markets().into_iter()
             .map(|(mid, m)| {
                 let mpos = self.position(mid).unwrap_or([0.0, 0.0, 0.0]);
                 (mid, mpos, m)
-            });
+            }).collect();
+        let _market_cache: Option<(EntityId, [f64; 3], Market)> = market_list.first().cloned();
+        // Cache schools/college & town hall/courthouse once per tick
+        let mut school_locs: Vec<[f64; 2]> = self.schools().into_iter()
+            .filter_map(|(sid, _)| self.position(sid).map(|p| [p[0], p[2]]))
+            .collect();
+        let mut hall_xz_cache: Option<[f64; 2]> = None;
+        for (pid, ppos, _) in &parcels_now {
+            let nm = self.name_overrides.get(&pid.0).map(|s| s.to_lowercase()).unwrap_or_default();
+            let mp = self.parcel_models.get(&pid.0).map(|s| s.to_lowercase()).unwrap_or_default();
+            if nm.contains("college") || nm.contains("academy") || mp == "school.glb" {
+                school_locs.push([ppos[0], ppos[2]]);
+            }
+            if hall_xz_cache.is_none() && (nm.contains("town hall") || nm.contains("courthouse") || mp == "hall.glb") {
+                hall_xz_cache = Some([ppos[0], ppos[2]]);
+            }
+        }
+        let wanted_targets: Vec<(u64, [f64; 2])> = self.governance.pending_cases.iter()
+            .filter_map(|(def_id, _, _)| self.position(EntityId(*def_id)).map(|p| (*def_id, [p[0], p[2]])))
+            .collect();
         // Cache recent events once (instead of O(E) per agent)
         let _recent_cache: Vec<Event> = self.recent_events(300);
         for (aid, mut a) in agents_at_start.iter().cloned() {
@@ -9446,7 +9525,19 @@ pub fn tick_agents(&mut self, dt: f64) {
                 let hour = (tod as f64 / self.calendar.ticks_per_day.max(1) as f64) * 24.0;
                 let mut routine_label = "idle";
                 if has_routine && adetail >= 1.0 && !is_scripted {
-                    let market_xz = _market_cache.as_ref().map(|(_, mp, _)| [mp[0], mp[2]]);
+                    // Distribute villagers across ALL markets (both Central Market & Harbor Market #2!)
+                    let market_xz = if !market_list.is_empty() {
+                        let (_, mp, _) = &market_list[(aid.0 as usize) % market_list.len()];
+                        Some([mp[0], mp[2]])
+                    } else {
+                        None
+                    };
+                    let school_xz = if !school_locs.is_empty() {
+                        Some(school_locs[(aid.0 as usize) % school_locs.len()])
+                    } else {
+                        None
+                    };
+                    let hall_xz = hall_xz_cache.or(market_xz);
                     let work_xz = self.agent_work_pos.get(&aid.0).copied();
                     let home_xz = self.position(EntityId(a.home_cell)).map(|p| [p[0], p[2]]);
                     let well_xz = well_cache.iter().min_by(|a0, b0| {
@@ -9454,6 +9545,15 @@ pub fn tick_agents(&mut self, dt: f64) {
                         let db = (b0.1[0] - pos[0]).powi(2) + (b0.1[2] - pos[2]).powi(2);
                         da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
                     }).map(|w| [w.1[0], w.1[2]]);
+                    let is_guard = a.job == JOB_GUARD || self.agent_team.get(&aid.0).map(|t| t == "Watch Patrol").unwrap_or(false);
+                    let is_teacher = a.job == JOB_TEACHER || a.knows.count_ones() >= 3;
+                    let is_youth_student = a.age >= ADULT_AGE && a.age < ADULT_AGE * 1.65 && (a.job == JOB_NONE || (aid.0 % 7 == 0 && a.job != JOB_GUARD));
+
+                    // Gentle deterministic patrol offset so workers move around farms/stalls/plaza instead of freezing at dist == 0
+                    let work_patrol = |base: [f64; 2], radius: f64| -> [f64; 2] {
+                        let phase = (tick_now as f64 * 0.025) + (aid.0 as f64 * 1.37);
+                        [base[0] + phase.cos() * radius, base[1] + phase.sin() * radius]
+                    };
 
                     let (target_xz, lbl) = if a.hunger > 45.0 && a.food > 0.0 {
                         a.goal = GOAL_IDLE;
@@ -9475,13 +9575,50 @@ pub fn tick_agents(&mut self, dt: f64) {
                         a.goal = GOAL_REST;
                         a.health = (a.health + 1.5 * dt).min(100.0);
                         (home_xz, "healing")
+                    } else if is_guard && !wanted_targets.is_empty() && !(22.0..24.0).contains(&hour) {
+                        // Active guard chase & arrest of wanted offenders
+                        let mut best_w: Option<(u64, [f64; 2], f64)> = None;
+                        for &(wid, wpos) in &wanted_targets {
+                            if wid == aid.0 { continue; }
+                            let d = (wpos[0] - pos[0]).powi(2) + (wpos[1] - pos[2]).powi(2);
+                            if best_w.map(|(_, _, bd)| d < bd).unwrap_or(true) {
+                                best_w = Some((wid, wpos, d));
+                            }
+                        }
+                        if let Some((wid, wpos, d2)) = best_w {
+                            a.goal = GOAL_WORK;
+                            if d2 <= 20.25 {
+                                if tick_now % 40 == (aid.0 % 40) {
+                                    let _ = self.events.push(tick_now, vec![aid.0, wid], "arrest", "guard apprehended suspect and escorted to courthouse", None);
+                                }
+                                (hall_xz.or(Some(wpos)), "arresting")
+                            } else {
+                                (Some(wpos), "chasing_criminal")
+                            }
+                        } else {
+                            (hall_xz.map(|h| work_patrol(h, 18.0)), "patrolling")
+                        }
+                    } else if is_guard && (hour >= 6.0 && hour < 22.0) {
+                        a.goal = GOAL_WORK;
+                        let wp = if (tick_now / 120 + aid.0) % 2 == 0 {
+                            hall_xz.map(|h| work_patrol(h, 22.0))
+                        } else {
+                            market_xz.map(|m| work_patrol(m, 16.0))
+                        };
+                        (wp, "patrolling")
                     } else if (6.0..8.0).contains(&hour) {
                         a.goal = if a.job == JOB_COOK { GOAL_WORK } else { GOAL_IDLE };
                         (home_xz, if a.job == JOB_COOK { "cooking" } else { "eating" })
                     } else if (8.0..13.5).contains(&hour) {
                         if a.age < ADULT_AGE {
                             a.goal = GOAL_IDLE;
-                            (work_xz.or(home_xz), "learning")
+                            (school_xz.or(work_xz).or(home_xz).map(|b| work_patrol(b, 4.5)), "learning")
+                        } else if is_teacher && school_xz.is_some() {
+                            a.goal = GOAL_WORK;
+                            (school_xz.map(|b| work_patrol(b, 4.0)), if aid.0 % 2 == 0 { "teaching" } else { "lecturing" })
+                        } else if is_youth_student && school_xz.is_some() {
+                            a.goal = GOAL_IDLE;
+                            (school_xz.map(|b| work_patrol(b, 5.5)), "studying")
                         } else if a.job != JOB_NONE {
                             a.goal = if a.job == JOB_TRADER { GOAL_TRADE } else { GOAL_WORK };
                             let jlbl = match a.job {
@@ -9493,27 +9630,40 @@ pub fn tick_agents(&mut self, dt: f64) {
                                 JOB_HERBALIST => "healing",
                                 JOB_TRADER => "selling_at_market",
                                 JOB_BUILDER => "building",
+                                JOB_SMITH => "smithing",
+                                JOB_GUARD => "patrolling",
+                                JOB_TEACHER => "teaching",
+                                JOB_COLLECTOR => "hauling_waste",
+                                JOB_POLITICIAN => "debating",
+                                JOB_MINER => "mining",
                                 _ => "working",
                             };
-                            (work_xz.or(home_xz), jlbl)
+                            let base_tgt = match a.job {
+                                JOB_POLITICIAN => hall_xz.or(work_xz),
+                                JOB_TRADER => market_xz.or(work_xz),
+                                _ => work_xz.or(home_xz),
+                            };
+                            (base_tgt.map(|b| work_patrol(b, 6.5)), jlbl)
                         } else {
-                            // Free/unemployed adults & elders: purposeful market/social/work utility choice
                             let (_o, _c, ext, _ag, _n) = agent_personality_traits(self.seed, aid.0);
                             if a.food < 2.5 && a.coins >= 2.0 && market_xz.is_some() {
                                 a.goal = GOAL_TRADE;
                                 (market_xz, "buying")
                             } else if ext > 0.45 && market_xz.is_some() {
                                 a.goal = GOAL_IDLE;
-                                (market_xz, "socializing")
+                                (market_xz.map(|b| work_patrol(b, 8.0)), "socializing")
                             } else {
                                 a.goal = GOAL_WORK;
-                                (work_xz.or(market_xz).or(home_xz), "working")
+                                (work_xz.or(market_xz).or(home_xz).map(|b| work_patrol(b, 6.0)), "working")
                             }
                         }
+                    } else if (16.5..19.0).contains(&hour) && (a.job == JOB_POLITICIAN || (aid.0 % 6 == 0 && self.agent_faction.contains_key(&aid.0))) {
+                        a.goal = GOAL_IDLE;
+                        (hall_xz.map(|b| work_patrol(b, 10.0)), if a.job == JOB_POLITICIAN { "campaigning" } else { "debating" })
                     } else if (13.5..17.5).contains(&hour) {
                         if a.goods >= 1.5 || a.food >= 4.0 || a.job == JOB_TRADER {
                             a.goal = GOAL_TRADE;
-                            (market_xz.or(work_xz), "selling_at_market")
+                            (market_xz.or(work_xz).map(|b| work_patrol(b, 9.0)), "selling_at_market")
                         } else if a.food < 2.0 && a.coins >= 2.0 && market_xz.is_some() {
                             a.goal = GOAL_TRADE;
                             (market_xz, "buying")
@@ -9522,7 +9672,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                             (home_xz, "tensed")
                         } else {
                             a.goal = GOAL_IDLE;
-                            (market_xz.or(home_xz), "socializing")
+                            (market_xz.or(home_xz).map(|b| work_patrol(b, 10.0)), "socializing")
                         }
                     } else if (17.5..20.5).contains(&hour) {
                         a.goal = GOAL_IDLE;
@@ -9662,13 +9812,13 @@ pub fn tick_agents(&mut self, dt: f64) {
                 let cpos = self.position(cid2).unwrap_or([9e9, 0.0, 9e9]);
                 let sdx = cpos[0] - spos[0];
                 let sdz = cpos[2] - spos[2];
-                if sdx * sdx + sdz * sdz > 6.25 { continue; }
+                if sdx * sdx + sdz * sdz > 100.0 { continue; }
                 'teach: for (tid, teacher) in self.agents() {
                     if tid == cid2 || teacher.age < ADULT_AGE { continue; }
                     let tpos = self.position(tid).unwrap_or([9e9, 0.0, 9e9]);
                     let tdx = tpos[0] - cpos[0];
                     let tdz = tpos[2] - cpos[2];
-                    if tdx * tdx + tdz * tdz > 6.25 { continue; }
+                    if tdx * tdx + tdz * tdz > 100.0 { continue; }
                     for bit in 0..KNOW_COUNT {
                         let mask = 1u64 << bit;
                         if teacher.knows & mask != 0 && child.knows & mask == 0 {
@@ -11473,8 +11623,15 @@ pub fn tick_agents(&mut self, dt: f64) {
         let mut by_pos: BTreeMap<(i32, i32), u64> = BTreeMap::new();
         for (raw, c) in &cells { by_pos.insert((c.gx, c.gz), *raw); }
 
-        // 1) burning parcels
+        // 1) burning parcels & active village hearths/forges/bakeries/bonfires
+        let hour = self.calendar.hour_of_day(self.clock.tick);
+        let hearth_target_k = if (5.5..22.5).contains(&hour) { 490.0 } else { 395.0 };
         for (pid, pos, mut p) in self.parcels() {
+            let nm = self.name_overrides.get(&pid.0).map(|s| s.to_lowercase()).unwrap_or_default();
+            let mp = self.parcel_models.get(&pid.0).map(|s| s.to_lowercase()).unwrap_or_default();
+            let is_hearth = ["bonfire", "hearth", "smithy", "bakery", "inn"]
+                .iter()
+                .any(|k| nm.contains(k) || mp.contains(k));
             if p.fuel > 0.0 && p.temp_k > Self::IGNITION_TEMP_K {
                 let ts = {
                     let k = self.pos_to_cell(pos[0], pos[2]);
@@ -11486,6 +11643,11 @@ pub fn tick_agents(&mut self, dt: f64) {
                 let key = self.pos_to_cell(pos[0], pos[2]);
                 if let Some(&cid) = by_pos.get(&key) {
                     if let Some(c) = cells.get_mut(&cid) { c.heat += heat_mj; }
+                }
+            } else if is_hearth {
+                if (p.temp_k - hearth_target_k).abs() > 0.5 {
+                    p.temp_k = hearth_target_k;
+                    self.set_parcel(pid, p);
                 }
             } else if p.temp_k > 298.15 {
                 p.temp_k = 298.15 + (p.temp_k - 298.15) * 0.5f64.powf(dt);
@@ -13510,6 +13672,34 @@ pub fn tick_agents(&mut self, dt: f64) {
                     let mut p = Parcel::box_([sx, sy, sz], mass, 0.85);
                     p.fuel = fuel;
                     p.fixed = e.get("fixed").and_then(|x| x.as_bool()).unwrap_or(true);
+                    // Seed real iron content on metallic structures/props so rust/oxidation chemistry operates.
+                    if matches!(kind, "smithy" | "anvil" | "stove" | "lantern" | "mine" | "cart" | "treasury") {
+                        p.iron = match kind {
+                            "smithy" | "mine" => 40.0,
+                            "anvil" | "stove" => 25.0,
+                            "cart" | "treasury" => 12.0,
+                            _ => 3.5,
+                        };
+                    }
+                    // Seed warm active hearths/forges/bonfires so thermal telemetry & smoke/ember VFX start alive.
+                    if matches!(kind, "bonfire" | "hearth" | "smithy" | "bakery" | "inn") {
+                        p.temp_k = if kind == "bonfire" || kind == "hearth" { 520.0 } else { 440.0 };
+                    }
+                    // Subtle deterministic baseline weathering so docks/riverbanks/older huts aren't factory-new plastic.
+                    let near_water = cell.water > 0.05 || cell.ground_h < 1.8;
+                    let w_hash = ((idx as u64).wrapping_mul(2654435761) % 100) as f64 / 100.0;
+                    if near_water || matches!(kind, "dock" | "bridge" | "shrine" | "well" | "waste_dump" | "compost_pit") {
+                        p.moss = (0.10 + w_hash * 0.24).clamp(0.0, 0.45);
+                        p.wet_cycles = 0.8 + w_hash * 1.4;
+                        p.integrity = (0.82 + w_hash * 0.16).clamp(0.75, 1.0);
+                    } else if matches!(kind, "hut" | "barn" | "fence" | "wood_log" | "rock" | "lumbermill") {
+                        p.moss = (0.04 + w_hash * 0.12).clamp(0.0, 0.24);
+                        p.sun_dose = 0.5 + w_hash * 1.2;
+                        p.integrity = (0.86 + w_hash * 0.13).clamp(0.80, 1.0);
+                    } else {
+                        p.sun_dose = 0.3 + w_hash * 0.7;
+                        p.integrity = (0.91 + w_hash * 0.09).clamp(0.88, 1.0);
+                    }
                     let rot_y_deg = e.get("rot_y").and_then(|x| x.as_f64()).unwrap_or(0.0);
                     let half_ry = rot_y_deg.to_radians() * 0.5;
                     let rot_q: Quat = [half_ry.cos(), 0.0, half_ry.sin(), 0.0];
@@ -13899,14 +14089,63 @@ pub fn tick_agents(&mut self, dt: f64) {
         s
     }
 
+    /// Derive the visible held tool/item for an agent from active routine, job, and hour of day.
+    pub fn infer_agent_held_item(&self, id: EntityId, a: &Agent, act: &str, hour: f64) -> String {
+        let is_dark = !(6.0..18.5).contains(&hour);
+        match act {
+            "cut_wood" => if a.goods > 3.5 { "wood_log" } else { "axe" },
+            "farming" | "herding" => "hoe",
+            "building" | "smithing" | "working" | "mining" => "hammer",
+            "cooking" => "pot",
+            "eating" => "bread",
+            "buying" | "selling_at_market" | "stealing" => "bag",
+            "learning" | "teaching" | "studying" | "lecturing" | "debating" | "campaigning" => "book",
+            "patrolling" | "chasing_criminal" | "arresting" | "guarding" => if is_dark { "lantern" } else { "spear" },
+            "healing" => "herb_pouch",
+            "fishing" => "rod",
+            "hauling_waste" => "sack",
+            "returning_home" => if is_dark { "lantern" } else if a.goods > 2.0 { "bag" } else { "" },
+            "sleeping" | "jailed" => "",
+            _ => {
+                if self.agent_team.get(&id.0).map(|t| t == "Watch Patrol").unwrap_or(false) {
+                    if is_dark { "lantern" } else { "spear" }
+                } else {
+                    match a.job {
+                        JOB_FARMER | JOB_HERDER => "hoe",
+                        JOB_LUMBERJACK => "axe",
+                        JOB_BUILDER | JOB_SMITH | JOB_MINER => "hammer",
+                        JOB_COOK => "pot",
+                        JOB_HERBALIST => "herb_pouch",
+                        JOB_FISHER => "rod",
+                        JOB_TRADER => "bag",
+                        JOB_TEACHER | JOB_POLITICIAN => "book",
+                        JOB_GUARD => if is_dark { "lantern" } else { "spear" },
+                        JOB_COLLECTOR => "sack",
+                        _ => if is_dark { "lantern" } else { "" },
+                    }
+                }
+            }
+        }.to_string()
+    }
+
     pub fn get_all_entities_for_scene(&self) -> Vec<EntitySnapshot> {
         let mut out = Vec::new();
+        let hour = self.calendar.hour_of_day(self.clock.tick);
 
         // Parcels (structures, objects)
         for (id, pos, p) in self.parcels() {
             let eul = quat_to_euler_deg(self.rotation(id).unwrap_or(QUAT_IDENTITY));
             let mp = self.parcel_models.get(&id.0).cloned().unwrap_or_default();
             let has_glb = !mp.is_empty();
+            let (cgx, cgz) = self.pos_to_cell(pos[0], pos[2]);
+            let cell_opt = self.cell_at(cgx, cgz).map(|(_, c)| c);
+            let cell_water = cell_opt.map(|c| c.water.max(c.wet_history)).unwrap_or(0.0);
+            let mat_name = cell_opt.map(|c| terrain_mat_token(c.material).to_string()).unwrap_or_else(|| "dirt".into());
+            let rust_frac = if p.iron + p.rust > 0.001 {
+                (p.rust / (p.iron + p.rust)).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             out.push(self.finish_snapshot(EntitySnapshot {
                 id: id.0.to_string(),
                 name: format!("Parcel ({:.1},{:.1},{:.1})", pos[0], pos[1], pos[2]),
@@ -13928,15 +14167,27 @@ pub fn tick_agents(&mut self, dt: f64) {
                 org_urge: 0.0,
                 org_urge_kind: 0,
                 org_sick: 0.0,
-                org_env_water: 0.0,
-                org_env_temp_c: 0.0,
-                org_env_pollution: 0.0,
-                org_env_ph: 0.0,
-                health: 100.0,
+                org_env_water: cell_water,
+                org_env_temp_c: cell_opt.map(|c| c.temp_c).unwrap_or(18.0),
+                org_env_pollution: cell_opt.map(|c| c.pollution).unwrap_or(0.0),
+                org_env_ph: cell_opt.map(|c| c.ph).unwrap_or(7.0),
+                health: (p.integrity * 100.0).clamp(0.0, 100.0),
                 age: 0.0,
                 job: String::new(),
                 activity: String::new(),
                 disabilities: Vec::new(),
+                condition: (p.integrity * 100.0).clamp(0.0, 100.0) as f32,
+                moss: p.moss.clamp(0.0, 1.0) as f32,
+                fungi: p.fungi.clamp(0.0, 1.0) as f32,
+                rust: rust_frac as f32,
+                wetness: ((p.wet_cycles / 5.0).max(cell_water)).clamp(0.0, 1.0) as f32,
+                sun_dose: p.sun_dose as f32,
+                temp_k: p.temp_k as f32,
+                material_name: mat_name,
+                held_item: String::new(),
+                faction: String::new(),
+                social_class: String::new(),
+                wanted: false,
             }));
         }
 
@@ -13985,6 +14236,18 @@ pub fn tick_agents(&mut self, dt: f64) {
                 job: String::new(),
                 activity: String::new(),
                 disabilities: Vec::new(),
+                condition: ((1.0 - o.sick) * 100.0).clamp(0.0, 100.0) as f32,
+                moss: 0.0,
+                fungi: 0.0,
+                rust: 0.0,
+                wetness: 0.0,
+                sun_dose: 0.0,
+                temp_k: 298.15,
+                material_name: String::new(),
+                held_item: String::new(),
+                faction: String::new(),
+                social_class: String::new(),
+                wanted: false,
             }));
         }
 
@@ -14004,6 +14267,9 @@ pub fn tick_agents(&mut self, dt: f64) {
             } else {
                 format!("Agent ({})", job_name(a.job))
             };
+            let act_str = self.persons.get(&id.0).map(|p| p.last_act.clone()).unwrap_or_else(|| "idle".into());
+            let held = self.infer_agent_held_item(id, &a, &act_str, hour);
+            let wanted = self.governance.pending_cases.iter().any(|(d, _, _)| *d == id.0) || a.regulation_violations > 0;
             out.push(self.finish_snapshot(EntitySnapshot {
                 id: id.0.to_string(),
                 name: display_name,
@@ -14032,8 +14298,20 @@ pub fn tick_agents(&mut self, dt: f64) {
                 health: a.health,
                 age: a.age,
                 job: job_name(a.job).to_string(),
-                activity: self.persons.get(&id.0).map(|p| p.last_act.clone()).unwrap_or_else(|| "idle".into()),
+                activity: act_str,
                 disabilities: a.disabilities.clone(),
+                condition: a.health.clamp(0.0, 100.0) as f32,
+                moss: 0.0,
+                fungi: 0.0,
+                rust: 0.0,
+                wetness: 0.0,
+                sun_dose: 0.0,
+                temp_k: 310.15,
+                material_name: String::new(),
+                held_item: held,
+                faction: self.agent_faction.get(&id.0).cloned().unwrap_or_default(),
+                social_class: self.agent_class.get(&id.0).cloned().unwrap_or_default(),
+                wanted,
             }));
         }
 
@@ -14069,6 +14347,18 @@ pub fn tick_agents(&mut self, dt: f64) {
                 job: String::new(),
                 activity: String::new(),
                 disabilities: Vec::new(),
+                condition: 100.0,
+                moss: 0.0,
+                fungi: 0.0,
+                rust: 0.0,
+                wetness: 0.0,
+                sun_dose: 0.0,
+                temp_k: 298.15,
+                material_name: "grain".into(),
+                held_item: String::new(),
+                faction: String::new(),
+                social_class: String::new(),
+                wanted: false,
             }));
         }
 
@@ -14105,6 +14395,18 @@ pub fn tick_agents(&mut self, dt: f64) {
                 job: String::new(),
                 activity: String::new(),
                 disabilities: Vec::new(),
+                condition: 94.0,
+                moss: 0.06,
+                fungi: 0.0,
+                rust: 0.0,
+                wetness: 0.1,
+                sun_dose: 1.0,
+                temp_k: 298.15,
+                material_name: "wood".into(),
+                held_item: String::new(),
+                faction: String::new(),
+                social_class: String::new(),
+                wanted: false,
             }));
         }
 
@@ -19919,9 +20221,9 @@ impl World {
                     &format!("{} erupted between villagers", kind), None);
             }
             // Crime / theft: desperate or greedy low-conscientiousness agent steals from wealthier neighbor
-            let desperate = a.hunger > 75.0 && a.coins < 1.0 && ofood >= 1.0;
-            let greedy_theft = greed > 0.7 && consc < 0.35 && ocoins > a.coins + 8.0;
-            if (desperate || greedy_theft) && self.rng.next_f64() < 0.04 * dt.min(1.0) {
+            let desperate = a.hunger > 60.0 && a.coins < 8.0 && ofood >= 0.8;
+            let greedy_theft = greed > 0.55 && consc < 0.5 && ocoins > a.coins + 4.0;
+            if (desperate || greedy_theft) && self.rng.next_f64() < 0.05 * dt.min(1.0) {
                 let stolen_coins = if greedy_theft { ocoins.min(3.0) } else { 0.0 };
                 let stolen_food = if desperate { ofood.min(1.0) } else { 0.0 };
                 if let Some(mut victim) = self.agent(oid) {
@@ -19933,9 +20235,12 @@ impl World {
                 a.food += stolen_food;
                 a.regulation_violations += 1;
                 self.adjust_trust(oid, aid.0, -0.25);
+                if let Some(p) = self.persons.get_mut(&aid.0) {
+                    p.last_act = "stealing".into();
+                }
                 let _ = self.events.push(self.clock.tick, vec![aid.0, oid.0], "crime",
                     &format!("theft committed ({:.1} coins, {:.1} food)", stolen_coins, stolen_food), None);
-                if self.governance.pending_cases.len() < 64 {
+                if self.governance.pending_cases.len() < 64 && !self.governance.pending_cases.iter().any(|(d, _, _)| *d == aid.0) {
                     self.governance.pending_cases.push((aid.0, "theft".into(), self.clock.tick));
                 }
             }
@@ -20009,7 +20314,9 @@ impl World {
 
             // Appraise event kind → emotion
             let (kind, valence, intensity, half_life) = match ev.kind.as_str() {
-                "theft" => ("anger", -0.8, 0.6, 200.0),
+                "theft" | "crime" | "crime_theft" => ("anger", -0.8, 0.6, 200.0),
+                "argument" => ("anger", -0.5, 0.45, 160.0),
+                "arrest" => ("fear", -0.6, 0.5, 180.0),
                 "promise_broken" => ("betrayal", -0.9, 0.7, 300.0),
                 "promise_kept" => ("trust", 0.6, 0.4, 200.0),
                 "treated" => ("gratitude", 0.5, 0.3, 150.0),

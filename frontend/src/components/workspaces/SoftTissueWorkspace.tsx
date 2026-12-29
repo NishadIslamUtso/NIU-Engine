@@ -1,10 +1,13 @@
 // @ts-nocheck
 import React, { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { sampleTerrainHeight } from '../../data/initialWorld';
 import { useNiuEngine } from '../../state/useNiuEngine';
 import { SubLabNav } from './SubLabNav';
 import { RigState } from '../../types/niu';
 import { PanelResizeRail } from '../ui/PanelResizeRail';
+import { ClothPatchSim, ClothPinMode, setSharedClothParams } from '../../utils/clothPhysics';
 
 interface TissueSpec {
   label: string;
@@ -12,107 +15,118 @@ interface TissueSpec {
   damping: number;
   mass: number;
   squash: number;
+  bend: number;
+  gravity: number;
+  wind: number;
   youngsKpa: number;
-  fill: string;
+  pinMode: ClothPinMode;
+  tex: string;
+  color: string;
   stroke: string;
 }
 
-const TISSUE_PRESETS: Record<RigState['softTissuePreset'], TissueSpec> = {
-  adipose: { label: 'Adipose / Fat (Soft)', rigidity: 0.28, damping: 0.55, mass: 2.1, squash: 0.65, youngsKpa: 18, fill: 'rgba(214, 184, 126, 0.34)', stroke: '#D6B87E' },
-  muscle: { label: 'Muscle Belly (Med)', rigidity: 0.68, damping: 0.38, mass: 3.4, squash: 0.45, youngsKpa: 64, fill: 'rgba(186, 78, 78, 0.36)', stroke: '#D46E6E' },
-  tendon: { label: 'Tendon / Cartilage', rigidity: 0.92, damping: 0.24, mass: 1.1, squash: 0.12, youngsKpa: 185, fill: 'rgba(206, 214, 224, 0.28)', stroke: '#CED6E0' },
-  pouch: { label: 'Leather Pouch (Swing)', rigidity: 0.52, damping: 0.42, mass: 1.4, squash: 0.3, youngsKpa: 44, fill: 'rgba(148, 108, 72, 0.36)', stroke: '#B0855B' },
-  cloth: { label: 'Woven Cloak / Cloth', rigidity: 0.36, damping: 0.64, mass: 0.6, squash: 0.15, youngsKpa: 28, fill: 'rgba(110, 148, 192, 0.32)', stroke: '#8AB4E2' },
-  rigid: { label: 'Disabled (Rigid)', rigidity: 1.0, damping: 0.95, mass: 0.4, squash: 0.0, youngsKpa: 500, fill: 'rgba(130, 140, 154, 0.32)', stroke: '#9BA5B4' },
+const TISSUE_PRESETS: Record<string, TissueSpec> = {
+  cloth: { label: 'Linen Banner / Flag', rigidity: 0.82, damping: 0.032, mass: 0.6, squash: 0.15, bend: 0.24, gravity: -9.81, wind: 1.35, youngsKpa: 32, pinMode: 'leftEdge', tex: 'fabric', color: '#B54434', stroke: '#E07A6A' },
+  cloak: { label: 'Wool Cloak / Cape', rigidity: 0.72, damping: 0.045, mass: 1.2, squash: 0.2, bend: 0.34, gravity: -11.5, wind: 0.9, youngsKpa: 28, pinMode: 'topEdge', tex: 'fabric', color: '#3E5E7C', stroke: '#8AB4E2' },
+  canopy: { label: 'Market Canopy Awning', rigidity: 0.88, damping: 0.038, mass: 1.8, squash: 0.1, bend: 0.42, gravity: -9.2, wind: 1.0, youngsKpa: 54, pinMode: 'topCorners', tex: 'fabric', color: '#C89236', stroke: '#E6B968' },
+  pouch: { label: 'Leather Pouch / Satchel', rigidity: 0.90, damping: 0.06, mass: 1.5, squash: 0.35, bend: 0.55, gravity: -10.0, wind: 0.45, youngsKpa: 48, pinMode: 'topEdge', tex: 'leather', color: '#8A5D3B', stroke: '#C29368' },
+  muscle: { label: 'Muscle Belly (Soft)', rigidity: 0.66, damping: 0.055, mass: 3.4, squash: 0.5, bend: 0.52, gravity: -7.5, wind: 0.2, youngsKpa: 64, pinMode: 'topEdge', tex: 'fabric', color: '#A64646', stroke: '#D46E6E' },
+  adipose: { label: 'Adipose / Fat (Jiggle)', rigidity: 0.38, damping: 0.042, mass: 2.1, squash: 0.75, bend: 0.28, gravity: -6.8, wind: 0.25, youngsKpa: 18, pinMode: 'topEdge', tex: 'fabric', color: '#C8A870', stroke: '#D6B87E' },
 };
-
-const COLS = 6;
-const ROWS = 4;
-
-interface LatticeNode {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  rx: number;
-  ry: number;
-  pinned: boolean;
-}
-
-interface SpringEdge {
-  a: number;
-  b: number;
-  rest: number;
-  shear: boolean;
-}
-
-function buildLattice(): { nodes: LatticeNode[]; springs: SpringEdge[] } {
-  const nodes: LatticeNode[] = [];
-  const springs: SpringEdge[] = [];
-  const spacing = 0.22;
-  const x0 = -((COLS - 1) * spacing) / 2;
-  const y0 = 0.38;
-  for (let r = 0; r < ROWS; r++) {
-    for (let c = 0; c < COLS; c++) {
-      const rx = x0 + c * spacing;
-      const ry = y0 - r * spacing;
-      nodes.push({ x: rx, y: ry, vx: 0, vy: 0, rx, ry, pinned: r === 0 });
-    }
-  }
-  const idx = (r: number, c: number) => r * COLS + c;
-  for (let r = 0; r < ROWS; r++) {
-    for (let c = 0; c < COLS; c++) {
-      if (c + 1 < COLS) springs.push({ a: idx(r, c), b: idx(r, c + 1), rest: spacing, shear: false });
-      if (r + 1 < ROWS) springs.push({ a: idx(r, c), b: idx(r + 1, c), rest: spacing, shear: false });
-      if (r + 1 < ROWS && c + 1 < COLS) {
-        springs.push({ a: idx(r, c), b: idx(r + 1, c + 1), rest: spacing * Math.SQRT2, shear: true });
-        springs.push({ a: idx(r, c + 1), b: idx(r + 1, c), rest: spacing * Math.SQRT2, shear: true });
-      }
-    }
-  }
-  return { nodes, springs };
-}
 
 export const SoftTissueWorkspace: React.FC = () => {
   const { rigState, setRigState, world, runBridgeCommands, startSim, notify } = useNiuEngine();
-  const [windGust, setWindGust] = useState(false);
-  const [showStrain, setShowStrain] = useState(true);
-  const [showCage, setShowCage] = useState(true);
+  const [presetKey, setPresetKey] = useState<string>(() => (TISSUE_PRESETS[rigState.softTissuePreset] ? rigState.softTissuePreset : 'cloth'));
+  const [windGust, setWindGust] = useState(true);
+  const [showWire, setShowWire] = useState(false);
+  const [showCollider, setShowCollider] = useState(true);
+  const [windStrength, setWindStrength] = useState(1.25);
+  const [bendStiffness, setBendStiffness] = useState(0.32);
   const [busy, setBusy] = useState(false);
   const [leftWidth, setLeftWidth] = useState(244);
-  const [rightWidth, setRightWidth] = useState(288);
-  const [bottomHeight, setBottomHeight] = useState(144);
-  const [telemetry, setTelemetry] = useState({ dispMm: 0, maxStrainPct: 0, energyMj: 0 });
+  const [rightWidth, setRightWidth] = useState(292);
+  const [bottomHeight, setBottomHeight] = useState(120);
+  const [telemetry, setTelemetry] = useState({ dispMm: 0, maxStrainPct: 0, verts: 140, constraints: 0 });
 
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const mountRef = useRef<HTMLDivElement | null>(null);
   const waveCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const simRef = useRef(buildLattice());
-  const dragIdxRef = useRef<number>(-1);
-  const pointerWorldRef = useRef({ x: 0, y: 0 });
-  const rigRef = useRef(rigState);
-  rigRef.current = rigState;
-  const windRef = useRef(windGust);
-  windRef.current = windGust;
-  const cageRef = useRef(showCage);
-  cageRef.current = showCage;
-  const strainRef = useRef(showStrain);
-  strainRef.current = showStrain;
-
-  const resetLattice = () => {
-    simRef.current = buildLattice();
-    // Slight initial breathing drop so tissue feels alive immediately
-    for (const n of simRef.current.nodes) {
-      if (!n.pinned) n.vy = -0.35;
-    }
+  const simRef = useRef<ClothPatchSim | null>(null);
+  const geoRef = useRef<THREE.BufferGeometry | null>(null);
+  const matRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const colliderMeshRef = useRef<THREE.Mesh | null>(null);
+  const paramsRef = useRef({
+    rigidity: 0.82,
+    damping: 0.032,
+    windGust: true,
+    windStrength: 1.25,
+    bendStiffness: 0.32,
+    gravity: -9.81,
+    showWire: false,
+    showCollider: true,
+    color: '#B54434',
+  });
+  const specNow = TISSUE_PRESETS[presetKey] ?? TISSUE_PRESETS.cloth;
+  paramsRef.current = {
+    rigidity: rigState.softRigidity,
+    damping: Math.max(0.008, Math.min(0.18, rigState.softDamping * 0.09)),
+    windGust,
+    windStrength,
+    bendStiffness,
+    gravity: specNow.gravity,
+    showWire,
+    showCollider,
+    color: specNow.color,
   };
 
-  const applyImpulse = (fx: number, fy: number) => {
-    for (const n of simRef.current.nodes) {
-      if (!n.pinned) {
-        n.vx += fx;
-        n.vy += fy;
-      }
+  const rebuildCloth = (key: string) => {
+    const sp = TISSUE_PRESETS[key] ?? TISSUE_PRESETS.cloth;
+    const sim = new ClothPatchSim(
+      {
+        cols: 14,
+        rows: 10,
+        widthM: sp.pinMode === 'topCorners' ? 3.2 : 2.1,
+        heightM: sp.pinMode === 'topCorners' ? 2.2 : 2.6,
+        stiffness: sp.rigidity,
+        bendStiffness: sp.bend,
+        damping: sp.damping,
+        gravity: sp.gravity,
+        windScale: sp.wind,
+        pinMode: sp.pinMode,
+        iterations: 5,
+        collider: paramsRef.current.showCollider && sp.pinMode !== 'topCorners' ? { center: [0, -1.15, 0.25], radius: 0.52 } : null,
+      },
+      7
+    );
+    sim.applyImpulse(1.2, 0.2, 1.8);
+    simRef.current = sim;
+    if (geoRef.current) {
+      const old = geoRef.current;
+      const next = sim.buildGeometry();
+      old.setAttribute('position', next.attributes.position);
+      old.setAttribute('uv', next.attributes.uv);
+      old.setAttribute('uv1', next.attributes.uv1);
+      old.setIndex(next.getIndex());
+      old.computeVertexNormals();
+      next.dispose();
     }
+    if (matRef.current) {
+      matRef.current.color.set(sp.color);
+      matRef.current.wireframe = paramsRef.current.showWire;
+      matRef.current.needsUpdate = true;
+    }
+    setTelemetry((t) => ({ ...t, verts: sim.count, constraints: sim.constraints.length }));
+  };
+
+  const applyToVillage = () => {
+    const sp = TISSUE_PRESETS[presetKey] ?? TISSUE_PRESETS.cloth;
+    setSharedClothParams({
+      stiffness: Math.max(0.25, Math.min(0.98, rigState.softRigidity)),
+      damping: Math.max(0.01, Math.min(0.14, rigState.softDamping * 0.08)),
+      windScale: windGust ? windStrength : 0.08,
+      gravity: sp.gravity,
+      preset: presetKey,
+    });
+    notify(`Applied PBD cloth parameters (${sp.label}, wind ${windStrength.toFixed(2)}×) to live 3D village banners & market canopies`, 'success');
   };
 
   const syncToCore = async () => {
@@ -151,315 +165,266 @@ export const SoftTissueWorkspace: React.FC = () => {
   };
 
   useEffect(() => {
-    const canvas = canvasRef.current;
+    const el = mountRef.current;
     const waveCanvas = waveCanvasRef.current;
-    if (!canvas || !waveCanvas) return;
-    const ctx = canvas.getContext('2d');
+    if (!el || !waveCanvas) return;
     const wCtx = waveCanvas.getContext('2d');
-    if (!ctx || !wCtx) return;
+    const w0 = el.clientWidth || 640;
+    const h0 = el.clientHeight || 360;
 
-    const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const cr = canvas.getBoundingClientRect();
-      if (cr.width > 10 && cr.height > 10) {
-        canvas.width = Math.round(cr.width * dpr);
-        canvas.height = Math.round(cr.height * dpr);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      }
-      const wr = waveCanvas.getBoundingClientRect();
-      if (wr.width > 10 && wr.height > 10) {
-        waveCanvas.width = Math.round(wr.width * dpr);
-        waveCanvas.height = Math.round(wr.height * dpr);
-        wCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(w0, h0);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    el.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#0B1017');
+    scene.add(new THREE.GridHelper(10, 20, '#2A3648', '#17202D'));
+
+    const cam = new THREE.PerspectiveCamera(42, w0 / Math.max(1, h0), 0.1, 60);
+    cam.position.set(2.4, -0.35, 4.4);
+    const controls = new OrbitControls(cam, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0.1, -1.15, 0);
+    controls.update();
+
+    const hemi = new THREE.HemisphereLight('#A8CFFF', '#2D3440', 0.9);
+    const dir = new THREE.DirectionalLight('#FFEED4', 2.4);
+    dir.position.set(4, 6, 5);
+    const rim = new THREE.DirectionalLight('#6EA6D8', 0.9);
+    rim.position.set(-4, -1, -4);
+    scene.add(hemi, dir, rim);
+
+    // Anchor bar + pole
+    const barMat = new THREE.MeshStandardMaterial({ color: '#586475', metalness: 0.72, roughness: 0.35 });
+    const barMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 2.45, 10), barMat);
+    barMesh.rotation.z = Math.PI / 2;
+    barMesh.position.set(0, 0.06, 0);
+    scene.add(barMesh);
+
+    const colMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.52, 24, 18),
+      new THREE.MeshStandardMaterial({ color: '#3B485B', roughness: 0.42, metalness: 0.28 })
+    );
+    colMesh.position.set(0, -1.15, 0.25);
+    colliderMeshRef.current = colMesh;
+    scene.add(colMesh);
+
+    // Texture loader using real ambientCG fabric PBR set
+    const loader = new THREE.TextureLoader();
+    const mapTex = loader.load('./assets/textures/fabric_diff.jpg');
+    mapTex.wrapS = THREE.RepeatWrapping; mapTex.wrapT = THREE.RepeatWrapping;
+    mapTex.colorSpace = THREE.SRGBColorSpace;
+    const norTex = loader.load('./assets/textures/fabric_nor.jpg');
+    norTex.wrapS = THREE.RepeatWrapping; norTex.wrapT = THREE.RepeatWrapping;
+
+    const initialSim = new ClothPatchSim(
+      {
+        cols: 14,
+        rows: 10,
+        widthM: 2.1,
+        heightM: 2.6,
+        stiffness: specNow.rigidity,
+        bendStiffness: specNow.bend,
+        damping: specNow.damping,
+        gravity: specNow.gravity,
+        windScale: specNow.wind,
+        pinMode: specNow.pinMode,
+        iterations: 5,
+        collider: { center: [0, -1.15, 0.25], radius: 0.52 },
+      },
+      7
+    );
+    initialSim.applyImpulse(1.2, 0.1, 1.8);
+    simRef.current = initialSim;
+    setTelemetry({ dispMm: 0, maxStrainPct: 0, verts: initialSim.count, constraints: initialSim.constraints.length });
+
+    const geo = initialSim.buildGeometry();
+    geoRef.current = geo;
+    const mat = new THREE.MeshStandardMaterial({
+      color: specNow.color,
+      map: mapTex,
+      normalMap: norTex,
+      roughness: 0.86,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+      wireframe: showWire,
+    });
+    matRef.current = mat;
+    const clothMesh = new THREE.Mesh(geo, mat);
+    scene.add(clothMesh);
+
+    // Interactive 3D grab
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const dragPlane = new THREE.Plane();
+    const hitPt = new THREE.Vector3();
+    let grabIdx = -1;
+
+    const onDown = (ev: PointerEvent) => {
+      if (ev.button !== 0) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      ndc.set(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
+      raycaster.setFromCamera(ndc, cam);
+      const hits = raycaster.intersectObject(clothMesh, false);
+      if (hits.length > 0 && simRef.current) {
+        const idx = simRef.current.pickVertex(hits[0].point.x, hits[0].point.y, hits[0].point.z, 0.85);
+        if (idx >= 0) {
+          grabIdx = idx;
+          controls.enabled = false;
+          const camDir = new THREE.Vector3();
+          cam.getWorldDirection(camDir);
+          dragPlane.setFromNormalAndCoplanarPoint(camDir.negate(), hits[0].point);
+        }
       }
     };
-    resize();
-    const ro = new ResizeObserver(resize);
-    ro.observe(canvas);
-    ro.observe(waveCanvas);
+    const onMove = (ev: PointerEvent) => {
+      if (grabIdx < 0) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      ndc.set(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
+      raycaster.setFromCamera(ndc, cam);
+      raycaster.ray.intersectPlane(dragPlane, hitPt);
+    };
+    const onUp = () => {
+      if (grabIdx >= 0) {
+        grabIdx = -1;
+        controls.enabled = true;
+      }
+    };
+    renderer.domElement.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
 
-    // Give a gentle initial sway so motion is immediately obvious
-    applyImpulse(0.9, -0.4);
+    const ro = new ResizeObserver((entries) => {
+      const r = entries[0]?.contentRect;
+      if (!r || r.width < 16 || r.height < 16) return;
+      cam.aspect = r.width / r.height;
+      cam.updateProjectionMatrix();
+      renderer.setSize(r.width, r.height);
+    });
+    ro.observe(el);
 
     const waveHistory: number[] = Array(140).fill(0);
     let lastTel = 0;
     let raf = 0;
+    let prevMs = 0;
 
     const loop = (tMs: number) => {
       raf = requestAnimationFrame(loop);
-      const { nodes, springs } = simRef.current;
-      const rs = rigRef.current;
-      const spec = TISSUE_PRESETS[rs.softTissuePreset] ?? TISSUE_PRESETS.muscle;
-      const stiffness = rs.softTissuePreset === 'rigid' ? 950 : 90 + rs.softRigidity * 620;
-      const damping = 0.015 + rs.softDamping * 0.085;
-      const nodeMass = Math.max(0.15, rs.softMass * 0.35);
-      const gravity = rs.softTissuePreset === 'rigid' ? 0 : -4.2;
-      const subSteps = 4;
-      const dt = 1 / 60 / subSteps;
+      const dt = prevMs > 0 ? Math.min(0.025, Math.max(0.008, (tMs - prevMs) * 0.001)) : 0.016;
+      prevMs = tMs;
+      const p = paramsRef.current;
+      const sim = simRef.current;
+      if (sim && geoRef.current) {
+        sim.config.stiffness = Math.max(0.15, Math.min(0.99, p.rigidity));
+        sim.config.damping = p.damping;
+        sim.config.windScale = p.windGust ? p.windStrength : 0.0;
+        sim.config.gravity = p.gravity;
+        sim.config.collider = p.showCollider && sim.config.pinMode !== 'topCorners' ? { center: [0, -1.15, 0.25], radius: 0.52 } : null;
+        if (colliderMeshRef.current) {
+          colliderMeshRef.current.visible = Boolean(sim.config.collider);
+        }
+        if (matRef.current && matRef.current.wireframe !== p.showWire) {
+          matRef.current.wireframe = p.showWire;
+        }
+        const windVec: [number, number, number] = [3.6, 0.4, 2.8];
+        const res = sim.step(dt, windVec, tMs * 0.001, grabIdx, grabIdx >= 0 ? [hitPt.x, hitPt.y, hitPt.z] : undefined);
+        sim.writeToGeometry(geoRef.current);
 
-      for (let s = 0; s < subSteps; s++) {
-        const fx = new Float32Array(nodes.length);
-        const fy = new Float32Array(nodes.length);
-        for (let i = 0; i < nodes.length; i++) {
-          fy[i] += gravity * nodeMass;
-          if (windRef.current && !nodes[i].pinned) {
-            fx[i] += (Math.sin(tMs * 0.004 + i * 0.5) * 0.9 + 1.1) * nodeMass * 2.2;
-          }
-          // Subtle squash restore keeps soft volume plump
-          if (rs.softSquash > 0.01 && !nodes[i].pinned) {
-            const dy = nodes[i].y - nodes[i].ry;
-            fx[i] += Math.sign(nodes[i].rx) * Math.max(0, -dy) * rs.softSquash * 18;
-          }
+        // Displacement waveform
+        const midIdx = ((sim.rows - 1) * sim.cols + Math.floor(sim.cols / 2)) * 3;
+        const disp = sim.pos[midIdx + 2];
+        waveHistory.push(disp);
+        if (waveHistory.length > 140) waveHistory.shift();
+        if (wCtx) {
+          const ww = waveCanvas.width || 600;
+          const wh = waveCanvas.height || 80;
+          wCtx.fillStyle = '#0A0E15';
+          wCtx.fillRect(0, 0, ww, wh);
+          wCtx.strokeStyle = '#2B3139';
+          wCtx.beginPath(); wCtx.moveTo(0, wh / 2); wCtx.lineTo(ww, wh / 2); wCtx.stroke();
+          wCtx.strokeStyle = p.color;
+          wCtx.lineWidth = 2;
+          wCtx.beginPath();
+          waveHistory.forEach((v, i) => {
+            const px = (i / (waveHistory.length - 1)) * ww;
+            const py = wh / 2 - v * wh * 0.35;
+            if (i === 0) wCtx.moveTo(px, py); else wCtx.lineTo(px, py);
+          });
+          wCtx.stroke();
         }
-        for (const sp of springs) {
-          const a = nodes[sp.a];
-          const b = nodes[sp.b];
-          const dx = b.x - a.x;
-          const dy = b.y - a.y;
-          const len = Math.hypot(dx, dy) || 1e-5;
-          const ext = len - sp.rest;
-          const k = sp.shear ? stiffness * 0.65 : stiffness;
-          const nx = dx / len;
-          const ny = dy / len;
-          const f = k * ext;
-          fx[sp.a] += nx * f;
-          fy[sp.a] += ny * f;
-          fx[sp.b] -= nx * f;
-          fy[sp.b] -= ny * f;
-        }
-        for (let i = 0; i < nodes.length; i++) {
-          const n = nodes[i];
-          if (n.pinned) {
-            n.x = n.rx;
-            n.y = n.ry;
-            n.vx = 0;
-            n.vy = 0;
-            continue;
-          }
-          if (dragIdxRef.current === i) {
-            n.x = pointerWorldRef.current.x;
-            n.y = pointerWorldRef.current.y;
-            n.vx = 0;
-            n.vy = 0;
-            continue;
-          }
-          n.vx = (n.vx + (fx[i] / nodeMass) * dt) * (1 - damping);
-          n.vy = (n.vy + (fy[i] / nodeMass) * dt) * (1 - damping);
-          n.x += n.vx * dt;
-          n.y += n.vy * dt;
-          // Floor contact
-          if (n.y < -0.58) {
-            n.y = -0.58;
-            n.vy *= -0.35;
-          }
+        if (tMs - lastTel > 140) {
+          lastTel = tMs;
+          setTelemetry({
+            dispMm: Math.round(res.maxDisp * 1000),
+            maxStrainPct: Math.round(res.maxStrain * 100),
+            verts: sim.count,
+            constraints: sim.constraints.length,
+          });
         }
       }
-
-      const w = canvas.getBoundingClientRect().width || 600;
-      const h = canvas.getBoundingClientRect().height || 360;
-      const scale = Math.min(w, h) * 0.68;
-      const toScreen = (wx: number, wy: number) => ({
-        x: w / 2 + wx * scale,
-        y: h * 0.44 - wy * scale,
-      });
-
-      // Background & subtle grid
-      ctx.fillStyle = '#0A0E15';
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#171E28';
-      ctx.lineWidth = 1;
-      for (let gx = 0; gx < w; gx += 32) {
-        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
-      }
-      for (let gy = 0; gy < h; gy += 32) {
-        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
-      }
-
-      // Floor line
-      const floorY = toScreen(0, -0.58).y;
-      ctx.strokeStyle = '#2A3342';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(24, floorY); ctx.lineTo(w - 24, floorY); ctx.stroke();
-
-      // Anchor bone bar along row 0
-      const pL = toScreen(nodes[0].x - 0.1, nodes[0].y + 0.045);
-      const pR = toScreen(nodes[COLS - 1].x + 0.1, nodes[COLS - 1].y + 0.045);
-      ctx.fillStyle = '#4B5563';
-      ctx.strokeStyle = '#7FB2E5';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.roundRect(pL.x, pL.y - 8, pR.x - pL.x, 16, 4);
-      ctx.fill();
-      ctx.stroke();
-
-      // Shaded anatomical tissue mesh cells
-      for (let r = 0; r < ROWS - 1; r++) {
-        for (let c = 0; c < COLS - 1; c++) {
-          const a = toScreen(nodes[r * COLS + c].x, nodes[r * COLS + c].y);
-          const b = toScreen(nodes[r * COLS + c + 1].x, nodes[r * COLS + c + 1].y);
-          const d = toScreen(nodes[(r + 1) * COLS + c + 1].x, nodes[(r + 1) * COLS + c + 1].y);
-          const e = toScreen(nodes[(r + 1) * COLS + c].x, nodes[(r + 1) * COLS + c].y);
-          ctx.fillStyle = spec.fill;
-          ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-          ctx.lineTo(d.x, d.y);
-          ctx.lineTo(e.x, e.y);
-          ctx.closePath();
-          ctx.fill();
-        }
-      }
-
-      // Outer tissue contour
-      ctx.strokeStyle = spec.stroke;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      for (let c = 0; c < COLS; c++) {
-        const p = toScreen(nodes[c].x, nodes[c].y);
-        if (c === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
-      }
-      for (let r = 1; r < ROWS; r++) {
-        const p = toScreen(nodes[r * COLS + COLS - 1].x, nodes[r * COLS + COLS - 1].y);
-        ctx.lineTo(p.x, p.y);
-      }
-      for (let c = COLS - 2; c >= 0; c--) {
-        const p = toScreen(nodes[(ROWS - 1) * COLS + c].x, nodes[(ROWS - 1) * COLS + c].y);
-        ctx.lineTo(p.x, p.y);
-      }
-      for (let r = ROWS - 2; r >= 0; r--) {
-        const p = toScreen(nodes[r * COLS].x, nodes[r * COLS].y);
-        ctx.lineTo(p.x, p.y);
-      }
-      ctx.closePath();
-      ctx.stroke();
-
-      // Internal spring cage & live strain heatmap
-      let maxStrain = 0;
-      for (const sp of springs) {
-        const na = nodes[sp.a];
-        const nb = nodes[sp.b];
-        const len = Math.hypot(nb.x - na.x, nb.y - na.y);
-        const strain = Math.abs(len / sp.rest - 1);
-        if (strain > maxStrain) maxStrain = strain;
-        if (!cageRef.current) continue;
-        const pa = toScreen(na.x, na.y);
-        const pb = toScreen(nb.x, nb.y);
-        if (strainRef.current) {
-          const sNorm = Math.min(1, strain * 4.5);
-          const red = Math.round(80 + sNorm * 175);
-          const grn = Math.round(200 - sNorm * 120);
-          ctx.strokeStyle = `rgba(${red}, ${grn}, 110, ${sp.shear ? 0.42 : 0.85})`;
-        } else {
-          ctx.strokeStyle = sp.shear ? 'rgba(127, 178, 229, 0.28)' : 'rgba(158, 202, 255, 0.72)';
-        }
-        ctx.lineWidth = sp.shear ? 1 : 1.7;
-        ctx.beginPath();
-        ctx.moveTo(pa.x, pa.y);
-        ctx.lineTo(pb.x, pb.y);
-        ctx.stroke();
-      }
-
-      // Mass nodes
-      nodes.forEach((n, i) => {
-        const p = toScreen(n.x, n.y);
-        ctx.fillStyle = n.pinned ? '#9ECAFF' : dragIdxRef.current === i ? '#FFFFFF' : spec.stroke;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, n.pinned ? 4.5 : 3.8, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      // Bottom displacement waveform
-      const bottomCenter = nodes[(ROWS - 1) * COLS + Math.floor(COLS / 2)];
-      const disp = bottomCenter.y - bottomCenter.ry;
-      waveHistory.push(disp);
-      if (waveHistory.length > 140) waveHistory.shift();
-
-      const ww = waveCanvas.getBoundingClientRect().width || 600;
-      const wh = waveCanvas.getBoundingClientRect().height || 90;
-      wCtx.fillStyle = '#0A0E15';
-      wCtx.fillRect(0, 0, ww, wh);
-      wCtx.strokeStyle = '#2B3139';
-      wCtx.beginPath(); wCtx.moveTo(0, wh / 2); wCtx.lineTo(ww, wh / 2); wCtx.stroke();
-      wCtx.strokeStyle = spec.stroke;
-      wCtx.lineWidth = 1.8;
-      wCtx.beginPath();
-      waveHistory.forEach((v, i) => {
-        const px = (i / (waveHistory.length - 1)) * ww;
-        const py = wh / 2 - v * wh * 1.1;
-        if (i === 0) wCtx.moveTo(px, py); else wCtx.lineTo(px, py);
-      });
-      wCtx.stroke();
-
-      if (tMs - lastTel > 120) {
-        lastTel = tMs;
-        let ke = 0;
-        let avgDisp = 0;
-        for (const n of nodes) {
-          ke += 0.5 * nodeMass * (n.vx * n.vx + n.vy * n.vy);
-          avgDisp += Math.hypot(n.x - n.rx, n.y - n.ry);
-        }
-        setTelemetry({
-          dispMm: Math.round((avgDisp / nodes.length) * 1000),
-          maxStrainPct: Math.round(maxStrain * 100),
-          energyMj: Math.round(ke * 1000),
-        });
-      }
+      controls.update();
+      renderer.render(scene, cam);
     };
     raf = requestAnimationFrame(loop);
 
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
+      renderer.domElement.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      controls.dispose();
+      geo.dispose();
+      mat.dispose();
+      mapTex.dispose();
+      norTex.dispose();
+      renderer.dispose();
+      if (renderer.domElement.parentNode === el) el.removeChild(renderer.domElement);
     };
   }, []);
-
-  const pointerToWorld = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const scale = Math.min(rect.width, rect.height) * 0.68;
-    return {
-      x: (e.clientX - rect.left - rect.width / 2) / scale,
-      y: -(e.clientY - rect.top - rect.height * 0.44) / scale,
-    };
-  };
-
-  const currentSpec = TISSUE_PRESETS[rigState.softTissuePreset] ?? TISSUE_PRESETS.muscle;
 
   return (
     <div className="flex h-full w-full min-h-0 flex-col bg-surface-dim select-none">
       <SubLabNav />
       <div className="flex flex-1 w-full min-h-0">
-        {/* Left Dock: Tissue Presets */}
+        {/* Left Dock: Cloth & Soft-Tissue Presets */}
         <aside className="bg-surface-container-low border-r border-outline-variant flex flex-col min-h-0 overflow-hidden" style={{ width: leftWidth, flexShrink: 0 }}>
           <div className="px-gutter-sm py-gutter-xs bg-surface-container-lowest border-b border-outline-variant flex items-center justify-between">
-            <span className="font-title text-title-sm text-on-surface">Tissue Presets</span>
+            <span className="font-title text-title-sm text-on-surface">3D PBD Cloth &amp; Tissue</span>
           </div>
           <div className="flex-1 overflow-y-auto p-gutter-xs flex flex-col gap-gutter-2xs">
-            {(Object.keys(TISSUE_PRESETS) as Array<keyof typeof TISSUE_PRESETS>).map((key) => {
-              const p = TISSUE_PRESETS[key];
-              const active = rigState.softTissuePreset === key;
+            {Object.entries(TISSUE_PRESETS).map(([key, p]) => {
+              const active = presetKey === key;
               return (
                 <button
                   key={key}
                   type="button"
                   onClick={() => {
+                    setPresetKey(key);
+                    setBendStiffness(p.bend);
+                    setWindStrength(p.wind);
                     setRigState((r) => ({
                       ...r,
-                      softTissuePreset: key,
+                      softTissuePreset: (['adipose', 'muscle', 'tendon', 'pouch', 'cloth', 'rigid'].includes(key) ? key : 'cloth') as RigState['softTissuePreset'],
                       softRigidity: p.rigidity,
-                      softDamping: p.damping,
+                      softDamping: p.damping * 10,
                       softMass: p.mass,
                       softSquash: p.squash,
                     }));
-                    applyImpulse(0.6, -0.35);
+                    rebuildCloth(key);
                   }}
                   className={`text-left px-gutter-sm py-gutter-xs rounded-xs flex items-center justify-between font-body text-body-sm ${
-                    active
-                      ? 'bg-secondary-container text-on-secondary-container'
-                      : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
+                    active ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
                   }`}
                 >
-                  <span className="truncate">{p.label}</span>
-                  <span className="font-mono text-mono-xs text-primary shrink-0">{p.youngsKpa} kPa</span>
+                  <span className="flex items-center gap-1.5 truncate">
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/20" style={{ backgroundColor: p.color }} />
+                    <span className="truncate">{p.label}</span>
+                  </span>
+                  <span className="font-mono text-mono-xs text-primary shrink-0">{p.youngsKpa}k</span>
                 </button>
               );
             })}
@@ -467,215 +432,156 @@ export const SoftTissueWorkspace: React.FC = () => {
           <div className="p-gutter-sm border-t border-outline-variant flex flex-col gap-gutter-xs">
             <button
               type="button"
-              onClick={resetLattice}
+              onClick={applyToVillage}
+              className="w-full px-gutter-sm py-1.5 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110"
+            >
+              Apply Cloth Physics to 3D Village
+            </button>
+            <button
+              type="button"
+              onClick={() => rebuildCloth(presetKey)}
               className="w-full px-gutter-sm py-1 rounded-xs bg-surface-container border border-outline-variant font-label text-label-sm text-on-surface hover:border-primary"
             >
-              Reset Mesh
+              Reset 3D Cloth
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={() => void syncToCore()}
-              className="w-full px-gutter-sm py-1 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110 disabled:opacity-50"
+              className="w-full px-gutter-sm py-1 rounded-xs bg-surface-container border border-outline-variant font-label text-label-sm text-on-surface-variant hover:border-primary hover:text-on-surface disabled:opacity-50"
             >
-              {busy ? 'Syncing…' : 'Sync to 3D Core'}
+              {busy ? 'Syncing…' : 'Sync Soft Chain to Core'}
             </button>
           </div>
         </aside>
 
         <PanelResizeRail orientation="vertical" size={leftWidth} minSize={180} maxSize={380} onResize={setLeftWidth} />
 
-        {/* Center: Live Soft-Tissue Canvas + Waveform */}
+        {/* Center: Real 3D WebGL PBD Verlet Cloth Viewport */}
         <main className="bg-surface-container-lowest flex flex-col min-h-0 min-w-0 overflow-hidden flex-1">
           <div className="h-9 bg-surface-container-low border-b border-outline-variant px-gutter-sm flex items-center justify-between gap-gutter-sm shrink-0">
             <div className="flex items-center gap-gutter-xs">
               <button
                 type="button"
-                onClick={() => applyImpulse(2.2, 0.9)}
+                onClick={() => simRef.current?.applyImpulse(3.4, 0.8, 4.8)}
                 className="whitespace-nowrap px-gutter-sm py-0.5 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm hover:brightness-110"
               >
-                Poke / Impulse
-              </button>
-              <button
-                type="button"
-                onClick={() => applyImpulse(0, -3.2)}
-                className="whitespace-nowrap px-gutter-xs py-0.5 rounded-xs bg-surface-container border border-outline-variant font-label text-label-sm text-on-surface hover:border-primary"
-              >
-                Drop Test
+                Gust / Impulse
               </button>
               <button
                 type="button"
                 onClick={() => setWindGust((v) => !v)}
                 className={`whitespace-nowrap px-gutter-xs py-0.5 rounded-xs border font-label text-label-sm ${
-                  windGust
-                    ? 'bg-secondary-container border-primary/60 text-on-secondary-container'
-                    : 'bg-surface-container border-outline-variant text-on-surface-variant hover:text-on-surface'
+                  windGust ? 'bg-secondary-container border-primary/60 text-on-secondary-container' : 'bg-surface-container border-outline-variant text-on-surface-variant'
                 }`}
               >
                 Wind: {windGust ? 'ON' : 'OFF'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCollider((v) => !v)}
+                className={`whitespace-nowrap px-gutter-xs py-0.5 rounded-xs border font-label text-label-sm ${
+                  showCollider ? 'bg-secondary-container border-primary/60 text-on-secondary-container' : 'bg-surface-container border-outline-variant text-on-surface-variant'
+                }`}
+              >
+                Collider
               </button>
             </div>
             <div className="flex items-center gap-gutter-xs">
               <button
                 type="button"
-                onClick={() => setShowCage((v) => !v)}
+                onClick={() => setShowWire((v) => !v)}
                 className={`whitespace-nowrap px-gutter-xs py-0.5 rounded-xs border font-label text-label-sm ${
-                  showCage
-                    ? 'bg-surface-container-highest border-primary/50 text-on-surface'
-                    : 'bg-surface-container border-outline-variant text-on-surface-variant'
+                  showWire ? 'bg-surface-container-highest border-primary/50 text-on-surface' : 'bg-surface-container border-outline-variant text-on-surface-variant'
                 }`}
               >
-                Spring Mesh
+                Wireframe
               </button>
-              <button
-                type="button"
-                onClick={() => setShowStrain((v) => !v)}
-                className={`whitespace-nowrap px-gutter-xs py-0.5 rounded-xs border font-label text-label-sm ${
-                  showStrain
-                    ? 'bg-surface-container-highest border-primary/50 text-on-surface'
-                    : 'bg-surface-container border-outline-variant text-on-surface-variant'
-                }`}
-              >
-                Strain Map
-              </button>
+              <span className="font-mono text-mono-xs text-primary">{telemetry.verts}V · {telemetry.constraints}C PBD</span>
             </div>
           </div>
 
-          <div className="relative flex-1 min-h-0 bg-surface-container-lowest overflow-hidden">
-            <canvas
-              ref={canvasRef}
-              onPointerDown={(e) => {
-                const pt = pointerToWorld(e);
-                pointerWorldRef.current = pt;
-                let best = -1;
-                let bestD = 0.25;
-                simRef.current.nodes.forEach((n, i) => {
-                  if (n.pinned) return;
-                  const d = Math.hypot(n.x - pt.x, n.y - pt.y);
-                  if (d < bestD) { bestD = d; best = i; }
-                });
-                dragIdxRef.current = best;
-              }}
-              onPointerMove={(e) => {
-                if (dragIdxRef.current >= 0) {
-                  pointerWorldRef.current = pointerToWorld(e);
-                }
-              }}
-              onPointerUp={() => { dragIdxRef.current = -1; }}
-              onPointerLeave={() => { dragIdxRef.current = -1; }}
-              className="h-full w-full block cursor-grab active:cursor-grabbing"
-            />
-            <div className="pointer-events-none absolute bottom-2 left-2 font-mono text-mono-xs text-on-surface-variant bg-surface-dim/80 border border-outline-variant rounded-xs px-2 py-0.5">
-              Drag any node to deform · {COLS}×{ROWS} mass-spring mesh
+          <div className="relative flex-1 min-h-0 overflow-hidden bg-surface-container-lowest">
+            <div ref={mountRef} className="h-full w-full" />
+            <div className="pointer-events-none absolute bottom-2 left-2 rounded-xs border border-outline-variant bg-surface-dim/85 px-2 py-0.5 font-mono text-mono-xs text-on-surface-variant">
+              3D PBD Verlet Cloth (Structural + Shear + Bend) · Drag cloth to pull · Drag background to orbit
             </div>
           </div>
 
-          <PanelResizeRail orientation="horizontal" invert value={bottomHeight} min={90} max={280} onChange={setBottomHeight} />
+          <PanelResizeRail orientation="horizontal" invert value={bottomHeight} min={72} max={240} onChange={setBottomHeight} />
 
           <section className="bg-surface-container-low flex flex-col shrink-0" style={{ height: bottomHeight }}>
             <div className="px-gutter-sm py-1 bg-surface-container border-b border-outline-variant flex items-center justify-between">
-              <span className="font-title text-title-sm text-on-surface">Displacement Waveform</span>
-              <span className="font-mono text-mono-xs text-on-surface-variant">Vertical oscillation</span>
+              <span className="font-title text-title-sm text-on-surface">Z-Billow Waveform</span>
+              <span className="font-mono text-mono-xs text-on-surface-variant">Live PBD bottom-hem displacement</span>
             </div>
             <div className="flex-1 min-h-0 p-gutter-xs">
-              <canvas ref={waveCanvasRef} className="h-full w-full block rounded-xs border border-outline-variant bg-surface-container-lowest" />
+              <canvas ref={waveCanvasRef} width={640} height={80} className="h-full w-full block rounded-xs border border-outline-variant bg-surface-container-lowest" />
             </div>
           </section>
         </main>
 
         <PanelResizeRail orientation="vertical" size={rightWidth} minSize={200} maxSize={420} onResize={setRightWidth} invert />
 
-        {/* Right Dock: Tissue Properties */}
+        {/* Right Dock: PBD Solver Parameters */}
         <aside className="bg-surface-container-low border-l border-outline-variant flex flex-col min-h-0 overflow-y-auto" style={{ width: rightWidth, flexShrink: 0 }}>
           <div className="p-gutter-sm border-b border-outline-variant bg-surface-container flex items-center justify-between">
-            <span className="font-headline text-headline-sm text-on-surface capitalize">{rigState.softTissuePreset}</span>
-            <span className="font-mono text-mono-xs text-primary">{currentSpec.youngsKpa} kPa</span>
+            <span className="font-headline text-headline-sm text-on-surface truncate">{specNow.label}</span>
+            <span className="font-mono text-mono-xs text-primary shrink-0">PBD 5-iter</span>
           </div>
 
           <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface">
-            Material Parameters
+            Cloth &amp; Soft-Body Solver
           </div>
           <div className="p-gutter-sm flex flex-col gap-gutter-sm border-b border-outline-variant font-body text-body-sm">
             <label className="flex flex-col gap-1 text-on-surface-variant">
               <span className="flex justify-between">
-                <span>Rigidity (Stiffness)</span>
+                <span>Stretch Stiffness</span>
                 <span className="font-mono text-mono-xs text-primary tabular-nums">{Math.round(rigState.softRigidity * 100)}%</span>
               </span>
-              <input
-                type="range"
-                min={0.05}
-                max={1}
-                step={0.01}
-                value={rigState.softRigidity}
-                onChange={(e) => setRigState((r) => ({ ...r, softRigidity: Number(e.target.value) }))}
-                className="accent-primary"
-              />
+              <input type="range" min={0.15} max={1} step={0.01} value={rigState.softRigidity} onChange={(e) => setRigState((r) => ({ ...r, softRigidity: Number(e.target.value) }))} className="accent-primary" />
             </label>
 
             <label className="flex flex-col gap-1 text-on-surface-variant">
               <span className="flex justify-between">
-                <span>Damping</span>
+                <span>Bending Stiffness</span>
+                <span className="font-mono text-mono-xs text-primary tabular-nums">{Math.round(bendStiffness * 100)}%</span>
+              </span>
+              <input type="range" min={0.05} max={0.9} step={0.01} value={bendStiffness} onChange={(e) => setBendStiffness(Number(e.target.value))} className="accent-primary" />
+            </label>
+
+            <label className="flex flex-col gap-1 text-on-surface-variant">
+              <span className="flex justify-between">
+                <span>Air Damping</span>
                 <span className="font-mono text-mono-xs text-primary tabular-nums">{Math.round(rigState.softDamping * 100)}%</span>
               </span>
-              <input
-                type="range"
-                min={0.05}
-                max={1}
-                step={0.01}
-                value={rigState.softDamping}
-                onChange={(e) => setRigState((r) => ({ ...r, softDamping: Number(e.target.value) }))}
-                className="accent-primary"
-              />
+              <input type="range" min={0.05} max={1} step={0.01} value={rigState.softDamping} onChange={(e) => setRigState((r) => ({ ...r, softDamping: Number(e.target.value) }))} className="accent-primary" />
             </label>
 
             <label className="flex flex-col gap-1 text-on-surface-variant">
               <span className="flex justify-between">
-                <span>Mass</span>
-                <span className="font-mono text-mono-xs text-primary tabular-nums">{rigState.softMass.toFixed(1)} kg</span>
+                <span>Wind Strength</span>
+                <span className="font-mono text-mono-xs text-primary tabular-nums">{windStrength.toFixed(2)}×</span>
               </span>
-              <input
-                type="range"
-                min={0.2}
-                max={6}
-                step={0.1}
-                value={rigState.softMass}
-                onChange={(e) => setRigState((r) => ({ ...r, softMass: Number(e.target.value) }))}
-                className="accent-primary"
-              />
-            </label>
-
-            <label className="flex flex-col gap-1 text-on-surface-variant">
-              <span className="flex justify-between">
-                <span>Volume Squash</span>
-                <span className="font-mono text-mono-xs text-primary tabular-nums">{Math.round(rigState.softSquash * 100)}%</span>
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.01}
-                value={rigState.softSquash}
-                onChange={(e) => setRigState((r) => ({ ...r, softSquash: Number(e.target.value) }))}
-                className="accent-primary"
-              />
+              <input type="range" min={0} max={2.5} step={0.05} value={windStrength} onChange={(e) => setWindStrength(Number(e.target.value))} className="accent-primary" />
             </label>
           </div>
 
           <div className="px-gutter-sm py-gutter-xs bg-surface-container-high border-b border-outline-variant font-title text-title-sm text-on-surface">
-            Measurements
+            Live Telemetry
           </div>
           <div className="p-gutter-sm flex flex-col gap-gutter-xs font-mono text-mono-sm">
             <div className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-1 flex justify-between">
-              <span className="font-body text-body-sm text-on-surface-variant">Avg Stretch</span>
+              <span className="font-body text-body-sm text-on-surface-variant">Billow Reach</span>
               <span className="text-on-surface tabular-nums">{telemetry.dispMm} mm</span>
             </div>
             <div className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-1 flex justify-between">
               <span className="font-body text-body-sm text-on-surface-variant">Peak Strain</span>
-              <span className={`tabular-nums ${telemetry.maxStrainPct > 35 ? 'text-error' : 'text-success'}`}>{telemetry.maxStrainPct}%</span>
+              <span className={`tabular-nums ${telemetry.maxStrainPct > 22 ? 'text-error' : 'text-success'}`}>{telemetry.maxStrainPct}%</span>
             </div>
             <div className="bg-surface-container-lowest border border-outline-variant rounded-xs px-gutter-xs py-1 flex justify-between">
-              <span className="font-body text-body-sm text-on-surface-variant">Kinetic Energy</span>
-              <span className="text-primary tabular-nums">{telemetry.energyMj} mJ</span>
+              <span className="font-body text-body-sm text-on-surface-variant">Constraints</span>
+              <span className="text-primary tabular-nums">{telemetry.constraints}</span>
             </div>
           </div>
         </aside>
