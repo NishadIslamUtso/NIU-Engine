@@ -14,6 +14,7 @@ var _audit_timer: float = 0.0
 var _wireframe_on: bool = false
 var _view_mode: int = 0
 var _hud_visible: bool = true
+var _last_terrain_gen: int = -1
 
 func _ready() -> void:
 	terrain = TerrainRenderer.new()
@@ -69,6 +70,7 @@ func _ready() -> void:
 
 func _rebuild_full_world() -> void:
 	var grid: Dictionary = sim.get_terrain_grid()
+	_last_terrain_gen = int(grid.get("terrain_gen", 0))
 	terrain.build_from_grid(grid)
 	var ents: Dictionary = sim.get_entities_packed()
 	entities.sync_from_packed(ents, terrain, true)
@@ -119,7 +121,9 @@ func _on_cmd(cmd: String) -> void:
 	var res: Dictionary = sim.run_command(cmd)
 	hud.append_cmd_output(cmd, res)
 	if res.get("terrain_dirty", false):
-		terrain.build_from_grid(sim.get_terrain_grid())
+		var tg: Dictionary = sim.get_terrain_grid()
+		_last_terrain_gen = int(tg.get("terrain_gen", _last_terrain_gen))
+		terrain.build_from_grid(tg)
 		foliage.rebuild(terrain, entities.get_building_centers())
 	_refresh_entities()
 	_refresh_audit()
@@ -134,6 +138,10 @@ func _process(delta: float) -> void:
 	_time_sec += delta
 	var stepped: bool = sim.advance_frame(delta)
 	if stepped:
+		var tgen := int(sim.get_terrain_gen())
+		if tgen != _last_terrain_gen:
+			_last_terrain_gen = tgen
+			terrain.build_from_grid(sim.get_terrain_grid())
 		_refresh_entities()
 
 	var day_d: Dictionary = sim.get_day_time()
@@ -180,7 +188,7 @@ func _handle_ai_request(req_id: int, _method: String, path: String, query: Strin
 			"ok": true,
 			"endpoints": ["/health", "/capabilities", "/status", "/physics_audit", "/entities", "/events", "/command", "/control", "/screenshot"],
 			"controls": ["play", "pause", "step", "reset", "camera", "preset", "view_mode", "wireframe", "sensitivity", "focus_agent", "inspect_anim", "hud_visible"],
-			"solvers": ["waken-core (Flecs ECS)", "Cantera 3.2.0", "Reaktoro 2.13.0", "Project Chrono NSC", "Chrono::FSI::SPH CUDA sm_86"],
+			"solvers": ["waken-core (Flecs ECS)", "Cantera 3.2.0", "Reaktoro 2.13.0", "Project Chrono NSC", "Project Chrono DEM (DEM-C NSC / CUDA)", "Chrono::FSI::SPH CUDA sm_86"],
 		}))
 		return
 	if path == "/status":
@@ -231,7 +239,9 @@ func _handle_ai_request(req_id: int, _method: String, path: String, query: Strin
 		var res: Dictionary = sim.run_command(cmd)
 		hud.append_cmd_output(cmd, res)
 		if res.get("terrain_dirty", false):
-			terrain.build_from_grid(sim.get_terrain_grid())
+			var tg2: Dictionary = sim.get_terrain_grid()
+			_last_terrain_gen = int(tg2.get("terrain_gen", _last_terrain_gen))
+			terrain.build_from_grid(tg2)
 			foliage.rebuild(terrain, entities.get_building_centers())
 		_refresh_entities()
 		_refresh_audit()

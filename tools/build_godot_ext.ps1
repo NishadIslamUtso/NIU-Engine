@@ -14,6 +14,7 @@ if (-not (Test-Path $vcvars)) {
 
 $features = @('chem')
 if (Test-Path (Join-Path $chronoLibDir 'Chrono_core.lib')) { $features += 'chrono' }
+if (Test-Path (Join-Path $chronoLibDir 'Chrono_dem.lib')) { $features += 'dem' }
 if (Test-Path (Join-Path $chronoLibDir 'Chrono_fsisph.lib')) { $features += 'sph' }
 $featArg = $features -join ','
 

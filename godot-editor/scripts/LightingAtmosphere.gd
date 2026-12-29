@@ -11,9 +11,11 @@ func _ready() -> void:
 	sun.name = "SunLight"
 	sun.rotation_degrees = Vector3(-42.0, -34.0, 0.0)
 	sun.light_color = Color(1.0, 0.96, 0.88)
-	sun.light_energy = 1.15
+	sun.light_energy = 1.12
+	sun.light_angular_distance = 0.6
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_blend_splits = true
 	sun.directional_shadow_max_distance = 220.0
 	sun.shadow_bias = 0.04
 	sun.shadow_normal_bias = 1.2
@@ -40,6 +42,8 @@ func _ready() -> void:
 	env.ssao_enabled = true
 	env.ssao_radius = 1.2
 	env.ssao_intensity = 1.1
+	# SSIL off by default on 4 GB laptop RTX 3050 to keep overview/live FPS at 65–85+
+	env.ssil_enabled = false
 	env.glow_enabled = true
 	env.glow_intensity = 0.22
 	env.glow_bloom = 0.10
@@ -69,7 +73,7 @@ func update_day_time(day_frac: float) -> void:
 	var golden_c := Color(1.0, 0.74, 0.48)
 	var night_c := Color(0.45, 0.58, 0.85)
 	sun.light_color = night_c.lerp(noon_c.lerp(golden_c, warm * 0.65), daylight)
-	sun.light_energy = lerpf(0.24, 1.15, daylight)
+	sun.light_energy = lerpf(0.24, 1.12, daylight)
 	env.ambient_light_energy = lerpf(0.25, 0.68, daylight)
 	sky_mat.sky_top_color = Color(0.04, 0.07, 0.15).lerp(Color(0.24, 0.48, 0.82), daylight)
 	sky_mat.sky_horizon_color = Color(0.10, 0.14, 0.24).lerp(Color(0.68, 0.80, 0.92).lerp(Color(0.95, 0.70, 0.50), warm * 0.5), daylight)

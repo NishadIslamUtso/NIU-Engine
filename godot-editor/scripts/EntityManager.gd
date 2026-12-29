@@ -39,9 +39,23 @@ var _height_by_file: Dictionary = {
 }
 
 var _pbr_tex_cache: Dictionary = {}
+var _fruit_mesh: SphereMesh
+var _fruit_mat: StandardMaterial3D
+var _egg_mat: StandardMaterial3D
 
 func _ready() -> void:
 	_setup_lod_multimeshes()
+	_fruit_mesh = SphereMesh.new()
+	_fruit_mesh.radius = 0.14
+	_fruit_mesh.height = 0.28
+	_fruit_mesh.radial_segments = 6
+	_fruit_mesh.rings = 4
+	_fruit_mat = StandardMaterial3D.new()
+	_fruit_mat.albedo_color = Color("#d94c38")
+	_fruit_mat.roughness = 0.55
+	_egg_mat = StandardMaterial3D.new()
+	_egg_mat.albedo_color = Color("#efe6cf")
+	_egg_mat.roughness = 0.65
 
 func _setup_lod_multimeshes() -> void:
 	# Distant buildings (walls + pitched roof)
@@ -162,28 +176,106 @@ func _get_pbr_tex(tex_id: String, suffix: String) -> Texture2D:
 		return t
 	return null
 
-func _enhance_materials(node: Node, is_plant: bool, is_agent: bool) -> void:
+func _apply_pbr_detail(sm: StandardMaterial3D, tex_id: String, scale_uv: float, rough_floor: float, norm_scale: float, use_albedo: bool = true, has_tangents: bool = false) -> void:
+	var orig_c := sm.albedo_color
+	var orig_lum := orig_c.r * 0.299 + orig_c.g * 0.587 + orig_c.b * 0.114
+	var nor := _get_pbr_tex(tex_id, "nor") if has_tangents else null
+	var rough := _get_pbr_tex(tex_id, "rough")
+	var diff := _get_pbr_tex(tex_id, "diff") if use_albedo else null
+	sm.uv1_triplanar = true
+	sm.uv1_world_triplanar = true
+	sm.uv1_scale = Vector3(scale_uv, scale_uv, scale_uv)
+	if diff != null:
+		sm.albedo_texture = diff
+		if tex_id == "painted_wood":
+			sm.albedo_color = Color(0.68, 0.50, 0.34) if orig_lum < 0.25 else Color(0.94, 0.74, 0.50)
+		elif tex_id == "rooftiles":
+			sm.albedo_color = Color(1.45, 0.85, 0.68) if (orig_c.r > orig_c.g * 1.4) else Color(1.15, 1.12, 1.08)
+		else:
+			var tint_lift := 0.85 if (tex_id == "wood" or tex_id == "stonewall" or tex_id == "bark") else 0.72
+			sm.albedo_color = orig_c.lerp(Color.WHITE, tint_lift)
+	if tex_id != "metal":
+		# Quaternius GLBs export metallic=0.4 on wood/stone/plaster/roof; force dielectric PBR!
+		sm.metallic = 0.0
+	if nor != null and false:
+		sm.normal_enabled = true
+		sm.normal_texture = nor
+		sm.normal_scale = norm_scale
+	else:
+		# World-space triplanar UVs don't share mesh-space tangent basis (and Quaternius GLBs lack UVs/tangents)
+		sm.normal_enabled = false
+	if rough != null:
+		sm.roughness_texture = rough
+		sm.roughness = 1.0
+	else:
+		sm.roughness = maxf(rough_floor, sm.roughness)
+
+func _enhance_materials(node: Node, is_plant: bool, is_agent: bool, model_low: String = "") -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		if mi.mesh != null:
+			var mi_low := mi.name.to_lower()
 			for s in range(mi.mesh.get_surface_count()):
 				var mat := mi.get_active_material(s)
 				if mat is StandardMaterial3D:
 					var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
 					if sm.albedo_texture == null:
-						var tid := "moss" if is_plant else ("fabric" if is_agent else "plaster")
-						var nor := _get_pbr_tex(tid, "nor")
-						if nor:
-							sm.normal_enabled = true
-							sm.normal_texture = nor
-							sm.normal_scale = 0.55
-						if is_plant and sm.albedo_color.g >= sm.albedo_color.r * 0.9:
-							sm.albedo_color = Color("#4a8a2e").lerp(sm.albedo_color, 0.35)
-					sm.roughness = maxf(0.55, sm.roughness)
+						var mname := sm.resource_name.to_lower()
+						var key := mname + " " + mi_low
+						var c := sm.albedo_color
+						var mx := maxf(c.r, maxf(c.g, c.b))
+						var mn := minf(c.r, minf(c.g, c.b))
+						var sat := (mx - mn) / maxf(mx, 0.001)
+						var lum := c.r * 0.299 + c.g * 0.587 + c.b * 0.114
+
+						var has_tangents: bool = false
+						if mi.mesh is ArrayMesh:
+							has_tangents = ((mi.mesh as ArrayMesh).surface_get_format(s) & Mesh.ARRAY_FORMAT_TANGENT) != 0
+
+						if is_plant:
+							if key.contains("trunk") or key.contains("bark") or key.contains("stem") or key.contains("wood") or (c.r > c.g * 1.06 and lum < 0.52):
+								_apply_pbr_detail(sm, "bark", 0.75, 0.90, 0.75, true, has_tangents)
+							else:
+								sm.albedo_color = Color("#4a8a2e").lerp(c, 0.35)
+								_apply_pbr_detail(sm, "foliage", 0.95, 0.78, 0.42, false, has_tangents)
+								sm.backlight_enabled = true
+								sm.backlight = Color(0.24, 0.38, 0.14)
+						elif is_agent:
+							# Keep skin clean & warm (no noisy cloth normal on faces/hands)
+							if key.contains("skin") or key.contains("face") or key.contains("head") or key.contains("hand"):
+								sm.roughness = 0.68
+								sm.metallic = 0.0
+							elif key.contains("boot") or key.contains("shoe") or key.contains("belt") or key.contains("leather") or (lum < 0.18 and c.r >= c.b):
+								_apply_pbr_detail(sm, "leather", 1.8, 0.65, 0.38, false, has_tangents)
+							else:
+								_apply_pbr_detail(sm, "fabric", 2.2, 0.84, 0.32, false, has_tangents)
+						else:
+							# Buildings, stalls, walls, boats, and props — explicit names FIRST, color heuristics last
+							if key.contains("metal") or key.contains("iron") or key.contains("steel") or key.contains("anvil") or key.contains("lantern"):
+								_apply_pbr_detail(sm, "metal", 0.75, 0.42, 0.55, false, has_tangents)
+								sm.metallic = 0.72
+								sm.roughness = 0.44
+							elif key.contains("wood") or key.contains("beam") or key.contains("door") or key.contains("plank") or key.contains("fence") or key.contains("cart") or key.contains("crate") or key.contains("barrel") or key.contains("dock") or key.contains("boat"):
+								_apply_pbr_detail(sm, "painted_wood", 0.55, 0.84, 0.65, true, has_tangents)
+							elif key.contains("roof") or key.contains("shingle") or key.contains("tile"):
+								var rtex := "thatch" if (model_low.contains("hut") or model_low.contains("barn") or model_low.contains("stable") or model_low.contains("mill")) else "rooftiles"
+								_apply_pbr_detail(sm, rtex, 0.42, 0.82, 0.72, true, has_tangents)
+							elif key.contains("stone") or key.contains("brick") or key.contains("chimney") or key.contains("foundation") or key.contains("well") or key.contains("tower"):
+								_apply_pbr_detail(sm, "stonewall", 0.35, 0.86, 0.78, true, has_tangents)
+							elif key.contains("plaster") or key.contains("white") or key.contains("beige") or key.contains("wall") or lum >= 0.60:
+								_apply_pbr_detail(sm, "plaster", 0.34, 0.88, 0.52, true, has_tangents)
+							elif sat < 0.14:
+								_apply_pbr_detail(sm, "stonewall", 0.38, 0.86, 0.62, true, has_tangents)
+							elif c.r > c.g * 1.65 and c.r > c.b * 2.0:
+								_apply_pbr_detail(sm, "rooftiles", 0.42, 0.82, 0.72, true, has_tangents)
+							else:
+								_apply_pbr_detail(sm, "painted_wood", 0.55, 0.84, 0.65, true, has_tangents)
+					else:
+						sm.roughness = maxf(0.50, sm.roughness)
 					mi.set_surface_override_material(s, sm)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if is_plant else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	for ch in node.get_children():
-		_enhance_materials(ch, is_plant, is_agent)
+		_enhance_materials(ch, is_plant, is_agent, model_low)
 
 func _compute_aabb(root: Node3D) -> AABB:
 	var found := false
@@ -249,6 +341,17 @@ func _build_visual(id_str: String, name_s: String, entity_type: String, model_pa
 		res_path = _fallback_glb_for(id_str, name_low, entity_type, is_plant)
 	var model_low := res_path.to_lower()
 
+	var is_tiny_parcel := name_low.begins_with("fruit:") or name_low.begins_with("eggs:")
+	if is_tiny_parcel:
+		var twrap := Node3D.new()
+		var tmi := MeshInstance3D.new()
+		tmi.mesh = _fruit_mesh
+		tmi.position.y = 0.14
+		tmi.material_override = _fruit_mat if name_low.begins_with("fruit:") else _egg_mat
+		tmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		twrap.add_child(tmi)
+		return twrap
+
 	var wrapper := Node3D.new()
 	var inst: Node3D = null
 
@@ -264,7 +367,7 @@ func _build_visual(id_str: String, name_s: String, entity_type: String, model_pa
 			inst = packed.instantiate() as Node3D
 
 	if inst != null:
-		_enhance_materials(inst, is_plant, is_agent)
+		_enhance_materials(inst, is_plant, is_agent, model_low)
 		var bb := _compute_aabb(inst)
 		var raw_h := maxf(0.05, bb.size.y)
 		var target_h := org_height if (is_plant and org_height >= 2.5) else _guess_si_height(name_low, model_low, entity_type)
@@ -351,7 +454,7 @@ func sync_from_packed(data: Dictionary, terrain: TerrainRenderer, full_rebuild: 
 		var nm_low := nm.to_lower()
 		var key_str := (nm + " " + mp).to_lower()
 		var is_struct := (tp == "structure" or tp == "parcel") and (key_str.contains("house") or key_str.contains("hall") or key_str.contains("inn") or key_str.contains("clinic") or key_str.contains("school") or key_str.contains("tower") or key_str.contains("mill") or key_str.contains("market") or key_str.contains("barn") or key_str.contains("cottage") or key_str.contains("hut") or key_str.contains("gate") or key_str.contains("forge") or key_str.contains("bakery") or key_str.contains("courthouse") or key_str.contains("treasury") or key_str.contains("shop") or key_str.contains("smithy") or key_str.contains("shrine") or key_str.contains("watchhouse"))
-		var is_small_prop := key_str.contains("lantern") or key_str.contains("chair") or key_str.contains("bed") or key_str.contains("wardrobe") or key_str.contains("stove") or key_str.contains("pot") or key_str.contains("table") or key_str.contains("barrel") or key_str.contains("crate") or key_str.contains("bench") or key_str.contains("hay") or key_str.contains("fence") or key_str.contains("cart") or key_str.contains("bonfire") or key_str.contains("log") or key_str.contains("rock") or key_str.contains("anvil") or key_str.contains("loom")
+		var is_small_prop := key_str.contains("fruit:") or key_str.contains("eggs:") or key_str.contains("lantern") or key_str.contains("chair") or key_str.contains("bed") or key_str.contains("wardrobe") or key_str.contains("stove") or key_str.contains("pot") or key_str.contains("table") or key_str.contains("barrel") or key_str.contains("crate") or key_str.contains("bench") or key_str.contains("hay") or key_str.contains("fence") or key_str.contains("cart") or key_str.contains("bonfire") or key_str.contains("log") or key_str.contains("rock") or key_str.contains("anvil") or key_str.contains("loom")
 		var skip_building_lod := key_str.contains("farm_plot") or key_str.contains("farmland") or key_str.contains("dock") or key_str.contains("bridge") or key_str.contains("boat") or key_str.contains("barge") or key_str.contains("pier") or key_str.contains("field") or key_str.contains("kiln") or key_str.contains("trash")
 		var is_tree := tp == "organism" and heights[i] >= 2.8
 		var is_boat := key_str.contains("boat") or key_str.contains("barge")

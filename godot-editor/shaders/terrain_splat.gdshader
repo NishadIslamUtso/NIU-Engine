@@ -3,14 +3,20 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D tex_grass : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_grass_nor : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_grass_rough : filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_dirt : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_dirt_nor : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_dirt_rough : filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_mud : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_mud_rough : filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_rock : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_rock_nor : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_rock_rough : filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_sand : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_sand_rough : filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_cobble : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_cobble_nor : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_cobble_rough : filter_linear_mipmap, repeat_enable;
 
 // 0 = Realistic PBR, 1 = Moisture, 2 = Heat, 3 = Pollution
 uniform int view_mode = 0;
@@ -20,12 +26,14 @@ uniform int view_mode = 0;
 // CUSTOM1 = (sand, cobble, moisture, heat)
 // UV2.x   = pollution
 varying vec3 v_world_pos;
+varying vec3 v_world_normal;
 varying vec4 v_splat_a;
 varying vec4 v_splat_b;
 varying float v_poll;
 
 void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	v_splat_a = CUSTOM0;
 	v_splat_b = CUSTOM1;
 	v_poll = UV2.x;
@@ -44,6 +52,11 @@ void fragment() {
 	float moist = clamp(v_splat_b.z, 0.0, 1.0);
 	float heat = clamp(v_splat_b.w, 0.0, 1.0);
 	float poll = clamp(v_poll, 0.0, 1.0);
+
+	// Auto-blend exposed rocky strata on steep slopes & riverbanks
+	float slope = 1.0 - clamp(v_world_normal.y, 0.0, 1.0);
+	float slope_rock = smoothstep(0.16, 0.34, slope);
+	w_rock = max(w_rock, slope_rock * 1.4);
 
 	float w_sum = w_grass + w_dirt + w_mud + w_rock + w_sand + w_cobble;
 	if (w_sum < 0.001) {
@@ -69,15 +82,23 @@ void fragment() {
 	vec3 n_rock = texture(tex_rock_nor, uv_world * 0.75).rgb;
 	vec3 n_cobble = texture(tex_cobble_nor, uv_cobble).rgb;
 
+	float r_grass = texture(tex_grass_rough, uv_world).r;
+	float r_dirt = texture(tex_dirt_rough, uv_world).r;
+	float r_mud = texture(tex_mud_rough, uv_world).r;
+	float r_rock = texture(tex_rock_rough, uv_world * 0.75).r;
+	float r_sand = texture(tex_sand_rough, uv_world).r;
+	float r_cobble = texture(tex_cobble_rough, uv_cobble).r;
+
 	vec3 alb = c_grass * w_grass + c_dirt * w_dirt + c_mud * w_mud + c_rock * w_rock + c_sand * w_sand + c_cobble * w_cobble;
+	float rough_pbr = r_grass * w_grass + r_dirt * w_dirt + r_mud * w_mud + r_rock * w_rock + r_sand * w_sand + r_cobble * w_cobble;
 	// Subtle macro meadow variation so 1.44 km2 never looks flat/tiled
 	float macro = sin(v_world_pos.x * 0.023 + v_world_pos.z * 0.017) * 0.045 + cos(v_world_pos.x * 0.051 - v_world_pos.z * 0.039) * 0.03;
 	alb *= (1.0 + macro);
 
 	// Wet soil/mud darkening and specular sheen
 	alb *= mix(1.0, 0.58, moist * 0.75);
-	float rough = mix(0.90, 0.28, moist * 0.85) - w_cobble * 0.14;
-	rough = clamp(rough, 0.20, 0.96);
+	float rough = mix(clamp(rough_pbr, 0.42, 0.96), 0.24, moist * 0.80) - w_cobble * 0.08;
+	rough = clamp(rough, 0.18, 0.96);
 
 	// Normalize blended normal map
 	float n_w = w_grass + w_dirt + w_mud + w_rock + w_sand + w_cobble;
@@ -96,7 +117,7 @@ void fragment() {
 
 	ALBEDO = alb;
 	NORMAL_MAP = nor;
-	NORMAL_MAP_DEPTH = (view_mode == 0) ? 0.85 : 0.15;
+	NORMAL_MAP_DEPTH = (view_mode == 0) ? 0.92 : 0.15;
 	ROUGHNESS = rough;
 	METALLIC = 0.0;
 }

@@ -7261,6 +7261,26 @@ impl World {
         let mut births: Vec<(u64, u64, u8, f64, f64)> = Vec::new();
         // (parent raw, cell raw, species) for egg-layer reproduction.
         let mut egg_births: Vec<(u64, u64, u8)> = Vec::new();
+        // Deterministic O(N) spatial indices to eliminate O(N^2) scans and
+        // enforce ecological carrying capacity on large worlds without
+        // disturbing small-grid unit tests.
+        const MAX_WORLD_ORGANISMS: usize = 1200;
+        const MAX_CELL_ORGANISMS: usize = 4;
+        const MAX_WORLD_FRUITS: usize = 160;
+        let large_world = orgs.len() >= 256;
+        let mut total_fruits: usize = fruit_by_cell.values().map(|v| v.len()).sum();
+        let mut cell_orgs: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+        let mut cell_sp_counts: BTreeMap<(u64, u8), usize> = BTreeMap::new();
+        let mut cell_org_counts: BTreeMap<u64, usize> = BTreeMap::new();
+        let mut cell_producer_counts: BTreeMap<u64, usize> = BTreeMap::new();
+        for (&oid_k, o) in &orgs {
+            cell_orgs.entry(o.cell).or_default().push(oid_k);
+            *cell_sp_counts.entry((o.cell, o.species)).or_insert(0) += 1;
+            *cell_org_counts.entry(o.cell).or_insert(0) += 1;
+            if defs.get(&o.species).map(|d| d.diet == 0).unwrap_or(false) {
+                *cell_producer_counts.entry(o.cell).or_insert(0) += 1;
+            }
+        }
         let ids: Vec<u64> = orgs.keys().copied().collect();
         for oid in ids {
             let mut org = orgs[&oid];
@@ -7321,7 +7341,9 @@ impl World {
                 let wf = cell.water.min(1.0);
                 // Mutualism: detritivores (fungi/bacteria) on the same cell
                 // mineralise nutrients shared with the producer.
-                let fungi_bio: f64 = orgs.values().filter(|o| o.cell == org.cell && defs.get(&o.species).map(|d| d.diet == 2).unwrap_or(false)).map(|o| o.biomass).sum();
+                let fungi_bio: f64 = cell_orgs.get(&org.cell)
+                    .map(|list| list.iter().filter_map(|id| orgs.get(id)).filter(|o| defs.get(&o.species).map(|d| d.diet == 2).unwrap_or(false)).map(|o| o.biomass).sum())
+                    .unwrap_or(0.0);
                 let nf = (1.0 + def.nutrient_boost * cell.detritus.min(def.nutrient_cap)) * (1.0 + def.nutrient_boost * cell.nutrients.min(def.nutrient_cap) * 0.5) * (1.0 + (fungi_bio * 0.15).min(1.0));
                 let harm = 1.0 / (1.0 + def.pollution_coeff * cell.pollution);
                 let intake = def.assim_rate * dt * cell.time_scale * wf * nf * harm * def.habitat_factor(cell) * (1.0 - org.sick * 0.7);
@@ -7337,15 +7359,15 @@ impl World {
                 let bite = cell.detritus.min((0.2 * dt + 0.05) * (1.0 - org.sick * 0.5));
                 cell.detritus -= bite;
                 // Mutualism return: living producers leak sugars to detritivores.
-                let plant_bio: f64 = orgs.values().filter(|o| o.cell == org.cell && defs.get(&o.species).map(|d| d.diet == 0).unwrap_or(false)).map(|o| o.biomass).sum();
+                let plant_bio: f64 = cell_orgs.get(&org.cell)
+                    .map(|list| list.iter().filter_map(|id| orgs.get(id)).filter(|o| defs.get(&o.species).map(|d| d.diet == 0).unwrap_or(false)).map(|o| o.biomass).sum())
+                    .unwrap_or(0.0);
                 org.energy += bite * def.assim_efficiency + plant_bio * 0.004 * dt - maint_cost * dt;
             } else if def.diet == 4 {
                 // Virus: drains a host organism on the same cell (energy ->
                 // sick -> replication); without a host it starves fast.
-                let host_id = orgs.iter()
-                    .filter(|(_, o)| o.cell == org.cell && o.species != org.species)
-                    .map(|(hid, _)| *hid)
-                    .min();
+                let host_id = cell_orgs.get(&org.cell)
+                    .and_then(|list| list.iter().copied().find(|hid| orgs.get(hid).map(|o| o.cell == org.cell && o.species != org.species).unwrap_or(false)));
                 if let Some(hid) = host_id {
                     let host_imm = defs.get(&orgs[&hid].species).map(|d| d.immunity.clamp(0.0, 1.0)).unwrap_or(0.0);
                     let drain = (orgs[&hid].energy.max(0.0) * def.bite_fraction * dt * (1.0 - host_imm)).min(def.bite_cap * dt);
@@ -7365,12 +7387,15 @@ impl World {
                 // predator (3) bites grazers (diet 1) — same cell
                 let cell_id = org.cell;
                 let prey_diet: u8 = if def.diet == 3 { 1 } else { 0 };
-                let prey_ids: Vec<u64> = orgs.iter()
-                    .filter(|(_, o)| o.cell == cell_id && defs.get(&o.species).map(|d| d.diet == prey_diet).unwrap_or(false))
-                    .map(|(pid, _)| *pid).collect();
+                let prey_ids: Vec<u64> = cell_orgs.get(&cell_id)
+                    .map(|list| list.iter().copied().filter(|pid| orgs.get(pid).map(|o| o.cell == cell_id && defs.get(&o.species).map(|d| d.diet == prey_diet).unwrap_or(false)).unwrap_or(false)).collect())
+                    .unwrap_or_default();
                 // Competition: same-species neighbours on the cell split
                 // the available prey (bite diluted per competitor).
-                let competitors = orgs.values().filter(|o| o.cell == cell_id && o.species == org.species).count().saturating_sub(1) as f64;
+                let competitors = cell_orgs.get(&cell_id)
+                    .map(|list| list.iter().filter_map(|id| orgs.get(id)).filter(|o| o.cell == cell_id && o.species == org.species).count())
+                    .unwrap_or(0)
+                    .saturating_sub(1) as f64;
                 let comp_factor = 1.0 / (1.0 + 0.3 * competitors * (1.0 + def.aggression));
                 let mut intake = 0.0f64;
                 for pid in prey_ids {
@@ -7403,15 +7428,17 @@ impl World {
                 }
                 // Territorial & inter-species animal fights (dog vs predator, cat vs rat, rival predators)
                 if def.diet == 3 || def.name == "dog" || def.name == "cat" {
-                    let rival_opt = orgs.iter()
-                        .find(|(rid, r)| {
-                            **rid != oid && r.cell == cell_id && (
-                                (def.name == "cat" && defs.get(&r.species).map(|d| d.name == "rat").unwrap_or(false)) ||
-                                (def.name == "dog" && defs.get(&r.species).map(|d| d.name == "predator").unwrap_or(false)) ||
-                                (def.name == "predator" && defs.get(&r.species).map(|d| d.name == "dog" || (d.name == "predator" && d.aggression >= 0.8)).unwrap_or(false))
-                            )
+                    let rival_opt = cell_orgs.get(&cell_id).and_then(|list| {
+                        list.iter().copied().find(|&rid| {
+                            rid != oid && orgs.get(&rid).map(|r| {
+                                r.cell == cell_id && (
+                                    (def.name == "cat" && defs.get(&r.species).map(|d| d.name == "rat").unwrap_or(false)) ||
+                                    (def.name == "dog" && defs.get(&r.species).map(|d| d.name == "predator").unwrap_or(false)) ||
+                                    (def.name == "predator" && defs.get(&r.species).map(|d| d.name == "dog" || (d.name == "predator" && d.aggression >= 0.8)).unwrap_or(false))
+                                )
+                            }).unwrap_or(false)
                         })
-                        .map(|(rid, _)| *rid);
+                    });
                     if let Some(rid) = rival_opt {
                         let dmg = (0.12 + def.aggression * 0.25) * dt;
                         if let Some(riv) = orgs.get_mut(&rid) {
@@ -7438,7 +7465,7 @@ impl World {
                             // Seed dispersal: germination roll in the eater's cell.
                             let sp_id = self.name_overrides.get(&fid.0).and_then(|n| n.strip_prefix("Fruit:")).and_then(|s| s.parse::<u8>().ok()).unwrap_or(0);
                             let seed_rate = defs.get(&sp_id).map(|d| d.seed_rate).unwrap_or(0.0);
-                            if seed_rate > 0.0 && self.rng.next_f64() < seed_rate {
+                            if seed_rate > 0.0 && self.rng.next_f64() < seed_rate && orgs.len() + births.len() + egg_births.len() < MAX_WORLD_ORGANISMS {
                                 let _ = self.spawn_organism(EntityId(cell_id), sp_id, defs.get(&sp_id).map(|d| d.seedling_biomass).unwrap_or(0.2), defs.get(&sp_id).map(|d| d.seedling_energy).unwrap_or(0.1));
                             }
                             if fp.fuel <= 0.01 { self.despawn(fid); }
@@ -7454,7 +7481,7 @@ impl World {
             if def.tags.iter().any(|t| t == "aquatic") && cell.water < def.habitat_water_min && def.diet != 0 {
                 org.energy -= 0.05 * dt;
             }
-            if def.fruit_rate > 0.0 && ont_detail >= 0.5 && org.biomass >= def.seed_biomass * 1.5 {
+            if def.fruit_rate > 0.0 && ont_detail >= 0.5 && org.biomass >= def.seed_biomass * 1.5 && total_fruits < MAX_WORLD_FRUITS {
                 let period = 1.0 / def.fruit_rate;
                 if (org.age % period) < dt {
                     if let Some(mut fpos) = self.position(EntityId(oid)) {
@@ -7464,6 +7491,7 @@ impl World {
                         if let Ok(fid) = self.place_parcel(fpos, QUAT_IDENTITY, fruit) {
                             self.set_parcel_velocity(fid, [0.0, 0.0, 0.0]);
                             self.name_overrides.insert(fid.0, format!("Fruit:{}", org.species));
+                            total_fruits += 1;
                         }
                     }
                 }
@@ -7476,15 +7504,17 @@ impl World {
             // Reproduction when well-fed and big enough (DEB-lite):
             // plants seed into an empty neighbouring cell; grazers calve
             // on the spot. Costs are deducted from the parent.
-            if def.diet == 0 && org.biomass >= def.seed_biomass && org.energy > def.reserve_fraction * org.biomass {
+            let can_spawn_world = orgs.len() + births.len() + egg_births.len() < MAX_WORLD_ORGANISMS;
+            if def.diet == 0 && can_spawn_world && org.biomass >= def.seed_biomass && org.energy > def.reserve_fraction * org.biomass {
                 let (gx, gz) = (cell.gx, cell.gz);
                 // Seed toward the most suitable empty neighbour cell
                 // (wet, clean, in-band temperature/pH for this species).
                 let mut best_seed: Option<(f64, u64)> = None;
                 for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                     if let Some(&cid) = by_pos.get(&(gx + dx, gz + dz)) {
-                        let occupied = orgs.values().any(|o| o.cell == cid && o.species == org.species);
-                        if occupied { continue; }
+                        let occupied = cell_sp_counts.get(&(cid, org.species)).copied().unwrap_or(0) > 0;
+                        let cell_full = large_world && cell_org_counts.get(&cid).copied().unwrap_or(0) >= MAX_CELL_ORGANISMS;
+                        if occupied || cell_full { continue; }
                         if let Some(nc) = read_cells.get(&cid) {
                             let score = def.habitat_score(nc);
                             if best_seed.map(|(bs, _)| score > bs).unwrap_or(true) { best_seed = Some((score, cid)); }
@@ -7494,35 +7524,46 @@ impl World {
                 if let Some((_, cid)) = best_seed {
                     // Pollination: producer kin sharing the parent cell
                     // boost seedling energy.
-                    let kin = orgs.values().filter(|o| o.cell == org.cell && defs.get(&o.species).map(|d| d.diet == 0).unwrap_or(false)).count();
+                    let kin = cell_producer_counts.get(&org.cell).copied().unwrap_or(0);
                     let seed_energy = def.seedling_energy * if kin >= 2 { 1.25 } else { 1.0 };
                     org.biomass -= def.seed_cost;
+                    *cell_sp_counts.entry((cid, org.species)).or_insert(0) += 1;
+                    *cell_org_counts.entry(cid).or_insert(0) += 1;
                     births.push((oid, cid, org.species, def.seedling_biomass, seed_energy));
                 }
-            } else if def.diet == 2 && org.biomass >= def.seed_biomass && org.energy > def.reserve_fraction * org.biomass {
+            } else if def.diet == 2 && can_spawn_world && org.biomass >= def.seed_biomass && org.energy > def.reserve_fraction * org.biomass {
                 let (gx, gz) = (cell.gx, cell.gz);
                 for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                     if let Some(&cid) = by_pos.get(&(gx + dx, gz + dz)) {
                         let det = det_start.get(&cid).copied().unwrap_or(0.0);
-                        let occupied = orgs.values().any(|o| o.cell == cid && o.species == org.species);
-                        if !occupied && det > 0.15 {
+                        let occupied = cell_sp_counts.get(&(cid, org.species)).copied().unwrap_or(0) > 0;
+                        let cell_full = large_world && cell_org_counts.get(&cid).copied().unwrap_or(0) >= MAX_CELL_ORGANISMS;
+                        if !occupied && !cell_full && det > 0.15 {
                             org.biomass -= def.seed_cost;
+                            *cell_sp_counts.entry((cid, org.species)).or_insert(0) += 1;
+                            *cell_org_counts.entry(cid).or_insert(0) += 1;
                             births.push((oid, cid, org.species, def.seedling_biomass, def.seedling_energy));
                             break;
                         }
                     }
                 }
-            } else if def.diet == 4 && org.biomass >= def.seed_biomass && org.energy > def.reserve_fraction * org.biomass
-                && orgs.values().any(|o| o.cell == org.cell && o.species != org.species) {
+            } else if def.diet == 4 && can_spawn_world && org.biomass >= def.seed_biomass && org.energy > def.reserve_fraction * org.biomass
+                && (!large_world || cell_org_counts.get(&org.cell).copied().unwrap_or(0) < MAX_CELL_ORGANISMS)
+                && cell_orgs.get(&org.cell).map(|list| list.iter().any(|id| orgs.get(id).map(|o| o.species != org.species).unwrap_or(false))).unwrap_or(false) {
                 // Virus replication inside the host's cell.
                 org.biomass -= def.seed_cost;
+                *cell_sp_counts.entry((org.cell, org.species)).or_insert(0) += 1;
+                *cell_org_counts.entry(org.cell).or_insert(0) += 1;
                 births.push((oid, org.cell, org.species, def.seedling_biomass, def.seedling_energy));
-            } else if (def.diet == 1 || def.diet == 3 || def.diet == 5) && org.biomass >= def.breed_biomass && org.energy > def.breed_energy_min {
+            } else if (def.diet == 1 || def.diet == 3 || def.diet == 5) && can_spawn_world && org.biomass >= def.breed_biomass && org.energy > def.breed_energy_min
+                && (!large_world || cell_org_counts.get(&org.cell).copied().unwrap_or(0) < MAX_CELL_ORGANISMS) {
                 org.biomass -= def.breed_cost_biomass;
                 org.energy -= def.breed_cost_energy;
                 if def.tags.iter().any(|t| t == "egg_layer") {
                     egg_births.push((oid, org.cell, org.species));
                 } else {
+                    *cell_sp_counts.entry((org.cell, org.species)).or_insert(0) += 1;
+                    *cell_org_counts.entry(org.cell).or_insert(0) += 1;
                     births.push((oid, org.cell, org.species, def.offspring_biomass, def.offspring_energy));
                 }
             }

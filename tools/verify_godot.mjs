@@ -92,13 +92,28 @@ try {
   report.checks.physicsAudit = audit;
   if (audit.chem_backend !== 'native_cpp_cantera_reaktoro') report.errors.push('chem_backend mismatch');
   if (!audit.chrono_available) report.errors.push('chrono not compiled');
+  if (!audit.dem_available) report.errors.push('dem not compiled');
   if (!audit.sph_available) report.errors.push('sph not compiled');
+  if (!audit.sim_threaded) report.errors.push('sim worker thread not active');
   if (!(audit.total_water_m3 > 0)) report.errors.push('total_water_m3 <= 0');
 
   // 2. Native C++ Cantera 3.2.0 + Reaktoro 2.13.0 live probe
   const chemCmd = (await postJson('/command', { cmd: 'chem_probe' })).data;
   report.checks.chemProbe = chemCmd.ok ? JSON.parse(chemCmd.output) : chemCmd;
   if (!chemCmd.ok) report.errors.push('chem_probe failed: ' + chemCmd.error);
+
+  // 2b. Native Project Chrono DEM (Hertz-Mindlin SMC / CUDA auto-select) live probe + on/step/off
+  const demProbe = (await postJson('/command', { cmd: 'dem_probe' })).data;
+  report.checks.demProbe = demProbe.ok ? JSON.parse(demProbe.output) : demProbe;
+  if (!demProbe.ok) report.errors.push('dem_probe failed: ' + demProbe.error);
+  const demOn = (await postJson('/command', { cmd: 'dem_on' })).data;
+  const demSt = (await postJson('/command', { cmd: 'dem_status' })).data;
+  const demStep = (await postJson('/control', { action: 'step', ticks: 1 })).data;
+  const demOff = (await postJson('/command', { cmd: 'dem_off' })).data;
+  report.checks.demOn = demOn;
+  report.checks.demStatus = demSt;
+  report.checks.demStep = demStep;
+  if (!demOn.ok || !String(demSt.output).includes('active=true') || !demOff.ok) report.errors.push('dem_on/step/off failed');
 
   // 3. Native Project Chrono NSC toggle, step 1 tick, & disable before live village run
   const chOn = (await postJson('/command', { cmd: 'chrono_on' })).data;
@@ -159,10 +174,10 @@ try {
   }
   await postJson('/command', { cmd: 'paint 44 50 path' }); // restore cobblestone tile
 
-  // 8. Start live simulation (with Chrono NSC active!), verify ticks advance + animation arcs + running FPS!
+  // 8. Start live simulation (threaded worker!), verify ticks advance + animation arcs + bounded entities + smooth running FPS!
   const tickBefore = (await getJson('/status')).data.tick;
   await postJson('/control', { action: 'play' });
-  await sleep(4500);
+  await sleep(5000);
   const statusRunning = (await getJson('/status')).data;
   const animReport = (await postJson('/control', { action: 'inspect_anim' })).data;
   report.checks.tickBefore = tickBefore;
@@ -170,6 +185,8 @@ try {
   report.checks.statusRunning = statusRunning;
   report.checks.animReport = animReport;
   if (!(statusRunning.tick > tickBefore)) report.errors.push('simulation ticks did not advance');
+  if ((statusRunning.entity_count || 0) > 2600) report.errors.push(`entity_count runaway: ${statusRunning.entity_count}`);
+  if ((statusRunning.fps || 0) < 40) report.errors.push(`running FPS too low: ${statusRunning.fps}`);
 
   // Villager stride close-up
   if (Array.isArray(animReport.best_mover_pos)) {

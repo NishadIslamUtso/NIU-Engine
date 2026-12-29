@@ -524,6 +524,7 @@ dependencies = [
  "waken-chem",
  "waken-chrono",
  "waken-core",
+ "waken-dem",
  "waken-fsi",
 ]
 

@@ -1,22 +1,29 @@
 //! Clean-slate Godot 4.4.1 GDExtension hosting the authoritative NIU
-//! real-physics / chemistry / biology / NPC simulation core.
+//! real-physics / chemistry / biology / NPC simulation core on a dedicated
+//! Rust background worker thread with immutable double-buffered snapshots.
 //!
 //! Architectural invariant:
 //! - Godot is strictly the renderer, audio host, input handler, and editor UI.
 //! - `waken-core` (Flecs ECS) + native C++/CUDA solvers (Project Chrono NSC,
-//!   Chrono::FSI::SPH CUDA, Cantera 3.2.0, Reaktoro 2.13.0) are the sole
-//!   source of physical truth in real SI units (m, kg, s, K, Pa, J, mol).
+//!   Project Chrono DEM Hertz-Mindlin SMC/CUDA, Chrono::FSI::SPH CUDA,
+//!   Cantera 3.2.0, Reaktoro 2.13.0) are the sole source of physical truth in
+//!   real SI units (m, kg, s, K, Pa, J, mol).
+//! - Godot's render thread never blocks on `world.tick_all()`.
 
 mod ai_bridge;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender, SyncSender};
+use std::sync::{Arc, RwLock};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use godot::classes::{INode, Node};
 use godot::prelude::*;
 
-use waken_core::{apply_editor_command, EntityId, World};
+use waken_core::{apply_editor_command, EntityId, EntitySnapshot, World};
 
 use ai_bridge::AiBridge;
 
@@ -26,7 +33,6 @@ struct NiuExtension;
 unsafe impl ExtensionLibrary for NiuExtension {}
 
 fn find_engine_root() -> PathBuf {
-    // Walk up from current exe or cwd to locate the workspace `data/` folder.
     let mut starts: Vec<PathBuf> = Vec::new();
     if let Ok(cwd) = std::env::current_dir() {
         starts.push(cwd);
@@ -62,10 +68,10 @@ fn load_registries(world: &mut World, engine_root: &Path) {
             match fs::read_to_string(&p) {
                 Ok(text) => {
                     if let Err(e) = f(&text) {
-                        godot_warn!("[niu-godot] failed to load {}: {}", p.display(), e);
+                        eprintln!("[niu-godot] failed to load {}: {}", p.display(), e);
                     }
                 }
-                Err(e) => godot_warn!("[niu-godot] failed to read {}: {}", p.display(), e),
+                Err(e) => eprintln!("[niu-godot] failed to read {}: {}", p.display(), e),
             }
         }
     };
@@ -144,7 +150,7 @@ fn gri30_path(engine_root: &Path) -> String {
     if candidate.exists() {
         return candidate.to_string_lossy().into_owned();
     }
-    let fallback = engine_root
+    engine_root
         .join("tools")
         .join("conda-envs")
         .join("reaktoro-build")
@@ -152,70 +158,314 @@ fn gri30_path(engine_root: &Path) -> String {
         .join("site-packages")
         .join("cantera")
         .join("data")
-        .join("gri30.yaml");
-    fallback.to_string_lossy().into_owned()
+        .join("gri30.yaml")
+        .to_string_lossy()
+        .into_owned()
 }
 
-#[derive(GodotClass)]
-#[class(base=Node)]
-pub struct NiuSimulation {
-    base: Base<Node>,
+struct TerrainGridSnapshot {
+    ok: bool,
+    width: usize,
+    depth: usize,
+    origin_x: i64,
+    origin_z: i64,
+    cell_size_m: f64,
+    water_level: f64,
+    has_water: bool,
+    heights: Vec<f32>,
+    materials: Vec<u8>,
+    moisture: Vec<f32>,
+    heat: Vec<f32>,
+    pollution: Vec<f32>,
+}
+
+impl TerrainGridSnapshot {
+    fn empty() -> Self {
+        Self {
+            ok: false,
+            width: 0,
+            depth: 0,
+            origin_x: 0,
+            origin_z: 0,
+            cell_size_m: 1.0,
+            water_level: -0.5,
+            has_water: false,
+            heights: Vec::new(),
+            materials: Vec::new(),
+            moisture: Vec::new(),
+            heat: Vec::new(),
+            pollution: Vec::new(),
+        }
+    }
+
+    fn from_world(world: &World) -> (Self, usize, f64, f64) {
+        let cells = world.terrain_snapshot();
+        if cells.is_empty() {
+            return (Self::empty(), 0, 0.0, 0.0);
+        }
+        let cs = world.cell_size_m.max(1.0);
+        let cell_area = cs * cs;
+        let mut min_gx = i32::MAX;
+        let mut max_gx = i32::MIN;
+        let mut min_gz = i32::MAX;
+        let mut max_gz = i32::MIN;
+        for c in &cells {
+            min_gx = min_gx.min(c.gx);
+            max_gx = max_gx.max(c.gx);
+            min_gz = min_gz.min(c.gz);
+            max_gz = max_gz.max(c.gz);
+        }
+        let width = (max_gx - min_gx + 1) as usize;
+        let depth = (max_gz - min_gz + 1) as usize;
+        let n = width * depth;
+
+        let mut heights = vec![0.0f32; n];
+        let mut materials = vec![0u8; n];
+        let mut moisture = vec![0.0f32; n];
+        let mut heat = vec![0.0f32; n];
+        let mut pollution = vec![0.0f32; n];
+
+        let mut min_h = f64::INFINITY;
+        let mut basin_sum = 0.0f64;
+        let mut basin_count = 0usize;
+        let mut wet_count = 0usize;
+        let mut total_water_m3 = 0.0f64;
+        let mut total_pollution = 0.0f64;
+
+        for c in &cells {
+            let idx = (c.gz - min_gz) as usize * width + (c.gx - min_gx) as usize;
+            heights[idx] = c.height as f32;
+            materials[idx] = c.material;
+            moisture[idx] = c.water.clamp(0.0, 1.0) as f32;
+            heat[idx] = c.heat as f32;
+            pollution[idx] = c.pollution as f32;
+            if c.height < min_h {
+                min_h = c.height;
+            }
+            if c.water > 0.0 {
+                total_water_m3 += c.water * cell_area;
+            }
+            if c.pollution > 0.0 {
+                total_pollution += c.pollution;
+            }
+            if c.water > 0.05 {
+                wet_count += 1;
+                if c.height <= 0.25 {
+                    basin_sum += (c.height + c.water.min(0.35)).min(0.18);
+                    basin_count += 1;
+                }
+            }
+        }
+        let has_water = wet_count > 0 || basin_count > 0;
+        let water_level = if has_water {
+            if min_h < -0.5 {
+                -0.35
+            } else if basin_count > 0 {
+                basin_sum / basin_count as f64
+            } else {
+                min_h + 0.35
+            }
+        } else if min_h.is_finite() {
+            min_h - 0.5
+        } else {
+            -0.5
+        };
+
+        let snap = Self {
+            ok: true,
+            width,
+            depth,
+            origin_x: min_gx as i64,
+            origin_z: min_gz as i64,
+            cell_size_m: cs,
+            water_level,
+            has_water,
+            heights,
+            materials,
+            moisture,
+            heat,
+            pollution,
+        };
+        (snap, cells.len(), total_water_m3, total_pollution)
+    }
+}
+
+struct EventSnapshot {
+    id: i64,
+    tick: i64,
+    kind: String,
+    text: String,
+    cause_id: i64,
+}
+
+struct WorldSnapshot {
+    gen: u64,
+    terrain_gen: u64,
+    tick: i64,
+    last_tick_ms: f64,
+    day_length_irl_sec: f64,
+    ticks_per_day: i64,
+    cell_size_m: f64,
+    entity_count: i64,
+    parcel_count: i64,
+    terrain_cells: i64,
+    total_parcel_mass_kg: f64,
+    total_water_m3: f64,
+    total_pollution: f64,
+    event_count: i64,
+    chrono_active: bool,
+    sph_active: bool,
+    dem_active: bool,
+    dem_backend: String,
+    entities: Vec<EntitySnapshot>,
+    events: Vec<EventSnapshot>,
+    terrain: Arc<TerrainGridSnapshot>,
+}
+
+struct LoadReply {
+    ok: bool,
+    path: String,
+    error: String,
+    tick: i64,
+    entity_count: i64,
+    terrain_cells: i64,
+    cell_size_m: f64,
+}
+
+struct CmdReply {
+    ok: bool,
+    output: String,
+    error: String,
+    terrain_dirty: bool,
+}
+
+struct EntityDetailReply {
+    ok: bool,
+    error: String,
+    id: String,
+    name: String,
+    entity_type: String,
+    model: String,
+    position: [f32; 3],
+    rotation: [f32; 3],
+    scale: [f32; 3],
+    mass_kg: f64,
+    health: f64,
+    age: f64,
+    job: String,
+    activity: String,
+    org_height_m: f64,
+    org_sick: f64,
+    env_water: f64,
+    env_temp_c: f64,
+    env_pollution: f64,
+    env_ph: f64,
+    emotions_raw: String,
+    bodily_raw: String,
+    regulation_raw: String,
+}
+
+enum SimCmd {
+    LoadScenario { path: String, reply: SyncSender<LoadReply> },
+    ResetWorld { reply: SyncSender<bool> },
+    StepTicks { n: usize, dt: f64, reply: SyncSender<i64> },
+    RunCommand { cmd: String, reply: SyncSender<CmdReply> },
+    GetEntityDetail { id: String, reply: SyncSender<EntityDetailReply> },
+    SaveWorld { path: String, reply: SyncSender<Result<String, String>> },
+    LoadSavedWorld { path: String, reply: SyncSender<Result<i64, String>> },
+    Wake,
+    Shutdown,
+}
+
+struct SimWorkerState {
     engine_root: PathBuf,
     world: World,
     last_scenario_path: String,
-    running: bool,
-    time_scale: f64,
-    tick_accum: f64,
     fixed_dt: f64,
     last_tick_ms: f64,
+    gen: u64,
+    terrain_gen: u64,
+    terrain: Arc<TerrainGridSnapshot>,
+    terrain_cells: usize,
+    total_water_m3: f64,
+    total_pollution: f64,
     #[cfg(feature = "chrono")]
     chrono: Option<waken_chrono::ChronoSession>,
+    #[cfg(feature = "dem")]
+    dem: Option<waken_dem::DemSession>,
+    #[cfg(feature = "dem")]
+    dem_backend: String,
     #[cfg(feature = "sph")]
     sph: Option<waken_fsi::SphSession>,
     #[cfg(feature = "sph")]
     sph_seeded: Vec<u64>,
-    ai_bridge: Option<AiBridge>,
 }
 
-#[godot_api]
-impl INode for NiuSimulation {
-    fn init(base: Base<Node>) -> Self {
-        let engine_root = find_engine_root();
+impl SimWorkerState {
+    fn new(engine_root: PathBuf) -> Self {
         let mut world = World::new(42);
         load_registries(&mut world, &engine_root);
+        let (terrain, terrain_cells, total_water_m3, total_pollution) =
+            TerrainGridSnapshot::from_world(&world);
         Self {
-            base,
             engine_root,
             world,
             last_scenario_path: String::new(),
-            running: false,
-            time_scale: 1.0,
-            tick_accum: 0.0,
             fixed_dt: 1.0,
             last_tick_ms: 0.0,
+            gen: 0,
+            terrain_gen: 1,
+            terrain: Arc::new(terrain),
+            terrain_cells,
+            total_water_m3,
+            total_pollution,
             #[cfg(feature = "chrono")]
             chrono: None,
+            #[cfg(feature = "dem")]
+            dem: None,
+            #[cfg(feature = "dem")]
+            dem_backend: "auto".into(),
             #[cfg(feature = "sph")]
             sph: None,
             #[cfg(feature = "sph")]
             sph_seeded: Vec::new(),
-            ai_bridge: None,
         }
     }
-}
 
-impl NiuSimulation {
+    fn clear_solvers(&mut self) {
+        #[cfg(feature = "chrono")]
+        {
+            self.chrono = None;
+        }
+        #[cfg(feature = "dem")]
+        {
+            self.dem = None;
+        }
+        #[cfg(feature = "sph")]
+        {
+            self.sph = None;
+            self.sph_seeded.clear();
+        }
+    }
+
     fn step_solvers(&mut self, dt: f64) {
         #[cfg(feature = "chrono")]
         if let Some(c) = &mut self.chrono {
             if let Err(e) = c.step_world(&mut self.world, dt) {
-                godot_warn!("[niu-godot] Chrono step failed: {}", e);
+                eprintln!("[niu-godot] Chrono step failed: {}", e);
+            }
+        }
+        #[cfg(feature = "dem")]
+        if let Some(d) = &mut self.dem {
+            let dem_dt = dt.clamp(0.005, 0.02);
+            if let Err(e) = d.advance(dem_dt) {
+                eprintln!("[niu-godot] DEM step failed: {}", e);
             }
         }
         #[cfg(feature = "sph")]
         if let Some(s) = &mut self.sph {
             if let Err(e) = s.step(dt) {
-                godot_warn!("[niu-godot] SPH step failed: {}", e);
+                eprintln!("[niu-godot] SPH step failed: {}", e);
             } else {
                 let mut poses = Vec::new();
                 for id in &self.sph_seeded {
@@ -232,8 +482,82 @@ impl NiuSimulation {
                 }
             }
         }
-        #[cfg(not(any(feature = "chrono", feature = "sph")))]
+        #[cfg(not(any(feature = "chrono", feature = "dem", feature = "sph")))]
         let _ = dt;
+    }
+
+    fn publish_snapshot(&mut self, shared: &Arc<RwLock<Arc<WorldSnapshot>>>, rebuild_terrain: bool) {
+        if rebuild_terrain {
+            let (t, count, water, pol) = TerrainGridSnapshot::from_world(&self.world);
+            self.terrain = Arc::new(t);
+            self.terrain_cells = count;
+            self.total_water_m3 = water;
+            self.total_pollution = pol;
+            self.terrain_gen += 1;
+        }
+        self.gen += 1;
+
+        let entities = self.world.get_all_entities_for_scene();
+        let parcels = self.world.parcels();
+        let mut total_parcel_mass_kg = 0.0f64;
+        for (_, _, p) in &parcels {
+            total_parcel_mass_kg += p.mass;
+        }
+        let events: Vec<EventSnapshot> = self
+            .world
+            .events
+            .recent(60)
+            .into_iter()
+            .map(|ev| EventSnapshot {
+                id: ev.id as i64,
+                tick: ev.tick as i64,
+                kind: ev.kind,
+                text: ev.text,
+                cause_id: ev.cause.map(|c| c as i64).unwrap_or(-1),
+            })
+            .collect();
+
+        #[cfg(feature = "chrono")]
+        let chrono_active = self.chrono.is_some();
+        #[cfg(not(feature = "chrono"))]
+        let chrono_active = false;
+
+        #[cfg(feature = "sph")]
+        let sph_active = self.sph.is_some();
+        #[cfg(not(feature = "sph"))]
+        let sph_active = false;
+
+        #[cfg(feature = "dem")]
+        let (dem_active, dem_backend) = (self.dem.is_some(), self.dem_backend.clone());
+        #[cfg(not(feature = "dem"))]
+        let (dem_active, dem_backend) = (false, "unavailable".to_string());
+
+        let snap = Arc::new(WorldSnapshot {
+            gen: self.gen,
+            terrain_gen: self.terrain_gen,
+            tick: self.world.clock.tick as i64,
+            last_tick_ms: self.last_tick_ms,
+            day_length_irl_sec: self.world.day_length_irl_sec,
+            ticks_per_day: self.world.calendar.ticks_per_day.max(1) as i64,
+            cell_size_m: self.world.cell_size_m.max(1.0),
+            entity_count: entities.len() as i64,
+            parcel_count: parcels.len() as i64,
+            terrain_cells: self.terrain_cells as i64,
+            total_parcel_mass_kg,
+            total_water_m3: self.total_water_m3,
+            total_pollution: self.total_pollution,
+            event_count: self.world.events.len() as i64,
+            chrono_active,
+            sph_active,
+            dem_active,
+            dem_backend,
+            entities,
+            events,
+            terrain: Arc::clone(&self.terrain),
+        });
+        if let Ok(mut guard) = shared.write() {
+            *guard = snap;
+        }
     }
 
     fn run_solver_cmd(&mut self, cmd: &str) -> Option<Result<String, String>> {
@@ -261,6 +585,123 @@ impl NiuSimulation {
                         c2.err(),
                         ac.err()
                     ))),
+                }
+            }
+            "dem_probe" => {
+                #[cfg(feature = "dem")]
+                {
+                    let t0 = Instant::now();
+                    let radius = 0.05;
+                    let mut s = match waken_dem::DemSession::new(radius, 2500.0, [0.0, 0.75, 0.0], [1.0, 1.5, 1.0], 0.6, 5e-4) {
+                        Ok(s) => s,
+                        Err(e) => return Some(Err(e)),
+                    };
+                    let backend = s.backend_name();
+                    self.dem_backend = backend.clone();
+                    let mut pts = Vec::with_capacity(48);
+                    for layer in 0..3 {
+                        for i in 0..16 {
+                            let gx = -0.24 + (i % 4) as f64 * 0.16;
+                            let gz = -0.24 + (i / 4) as f64 * 0.16;
+                            let gy = 0.45 + layer as f64 * 0.13;
+                            pts.push([gx, gy, gz]);
+                        }
+                    }
+                    if let Err(e) = s.set_particles(&pts) {
+                        return Some(Err(e));
+                    }
+                    if let Err(e) = s.initialize() {
+                        return Some(Err(e));
+                    }
+                    let mut ke_start = 0.0;
+                    for step in 0..6 {
+                        if let Err(e) = s.advance(0.025) {
+                            return Some(Err(e));
+                        }
+                        if step == 0 {
+                            ke_start = s.kinetic_energy().unwrap_or(0.0);
+                        }
+                    }
+                    let ke_end = s.kinetic_energy().unwrap_or(0.0);
+                    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+                    Some(Ok(format!(
+                        "{{\"ok\":true,\"backend\":\"{}\",\"grains\":{},\"ke_start\":{:.4},\"ke_end\":{:.4},\"elapsed_ms\":{:.2}}}",
+                        backend,
+                        pts.len(),
+                        ke_start,
+                        ke_end,
+                        elapsed_ms
+                    )))
+                }
+                #[cfg(not(feature = "dem"))]
+                {
+                    Some(Err("waken-dem not compiled in this build".into()))
+                }
+            }
+            "dem_on" => {
+                #[cfg(feature = "dem")]
+                {
+                    if self.dem.is_some() {
+                        return Some(Ok(format!("ok: DEM already active ({})", self.dem_backend)));
+                    }
+                    let (cx, cz, _sx, _sz, gy) = terrain_bounds(&self.world);
+                    let mut s = match waken_dem::DemSession::new(0.05, 2500.0, [cx, gy + 0.75, cz], [1.2, 1.5, 1.2], 0.6, 5e-4) {
+                        Ok(s) => s,
+                        Err(e) => return Some(Err(e)),
+                    };
+                    let backend = s.backend_name();
+                    let count = match s.seed_from_world(&self.world, 64) {
+                        Ok(n) => n,
+                        Err(_) => {
+                            let mut pts = Vec::with_capacity(32);
+                            for layer in 0..2 {
+                                for i in 0..16 {
+                                    let ox = -0.24 + (i % 4) as f64 * 0.16;
+                                    let oz = -0.24 + (i / 4) as f64 * 0.16;
+                                    pts.push([cx + ox, gy + 0.35 + layer as f64 * 0.13, cz + oz]);
+                                }
+                            }
+                            if let Err(e) = s.set_particles(&pts) {
+                                return Some(Err(e));
+                            }
+                            pts.len()
+                        }
+                    };
+                    if let Err(e) = s.initialize() {
+                        return Some(Err(e));
+                    }
+                    self.dem_backend = backend.clone();
+                    self.dem = Some(s);
+                    Some(Ok(format!("ok: DEM active ({}, {} grains)", backend, count)))
+                }
+                #[cfg(not(feature = "dem"))]
+                {
+                    Some(Err("waken-dem not compiled in this build".into()))
+                }
+            }
+            "dem_off" => {
+                #[cfg(feature = "dem")]
+                {
+                    self.dem = None;
+                    Some(Ok("ok: DEM off".into()))
+                }
+                #[cfg(not(feature = "dem"))]
+                {
+                    Some(Ok("ok: DEM not compiled".into()))
+                }
+            }
+            "dem_status" => {
+                #[cfg(feature = "dem")]
+                {
+                    Some(Ok(format!(
+                        "ok: dem compiled=true active={} backend={}",
+                        self.dem.is_some(),
+                        self.dem_backend
+                    )))
+                }
+                #[cfg(not(feature = "dem"))]
+                {
+                    Some(Ok("ok: dem compiled=false active=false backend=none".into()))
                 }
             }
             "chrono_on" => {
@@ -301,8 +742,7 @@ impl NiuSimulation {
             "chrono_status" => {
                 #[cfg(feature = "chrono")]
                 {
-                    let active = self.chrono.is_some();
-                    Some(Ok(format!("ok: chrono compiled=true active={}", active)))
+                    Some(Ok(format!("ok: chrono compiled=true active={}", self.chrono.is_some())))
                 }
                 #[cfg(not(feature = "chrono"))]
                 {
@@ -315,7 +755,7 @@ impl NiuSimulation {
                     if self.sph.is_some() {
                         return Some(Ok("ok: Chrono::FSI::SPH CUDA already active".into()));
                     }
-                    let (cx, cz, sx, sz, gy) = terrain_bounds(&self.world);
+                    let (_cx, _cz, sx, sz, _gy) = terrain_bounds(&self.world);
                     let dom_x = sx.clamp(0.4, 2.0);
                     let dom_z = sz.clamp(0.4, 2.0);
                     match waken_fsi::SphSession::open(0.05, 1e-4, 4.0) {
@@ -326,7 +766,6 @@ impl NiuSimulation {
                             if let Err(e) = s.initialize() {
                                 return Some(Err(e));
                             }
-                            let _ = (cx, cz, gy);
                             self.sph = Some(s);
                             self.sph_seeded.clear();
                             Some(Ok("ok: Chrono::FSI::SPH CUDA active (local 3D fluid pocket)".into()))
@@ -354,8 +793,7 @@ impl NiuSimulation {
             "sph_status" => {
                 #[cfg(feature = "sph")]
                 {
-                    let active = self.sph.is_some();
-                    Some(Ok(format!("ok: sph compiled=true active={}", active)))
+                    Some(Ok(format!("ok: sph compiled=true active={}", self.sph.is_some())))
                 }
                 #[cfg(not(feature = "sph"))]
                 {
@@ -363,6 +801,368 @@ impl NiuSimulation {
                 }
             }
             _ => None,
+        }
+    }
+
+    fn load_scenario_internal(&mut self, req: &str) -> LoadReply {
+        let resolved = if req.is_empty() {
+            self.engine_root.join("data").join("grand_village_150km2.json")
+        } else {
+            let p = PathBuf::from(req);
+            if p.is_absolute() {
+                p
+            } else {
+                self.engine_root.join(p)
+            }
+        };
+        self.clear_solvers();
+        match World::from_scenario_file(&resolved) {
+            Ok(mut w) => {
+                load_registries(&mut w, &self.engine_root);
+                let entity_count = w.get_all_entities_for_scene().len() as i64;
+                let terrain_cells = w.terrain_snapshot().len() as i64;
+                let tick = w.clock.tick as i64;
+                let cs = w.cell_size_m;
+                self.world = w;
+                self.last_scenario_path = resolved.to_string_lossy().into_owned();
+                self.last_tick_ms = 0.0;
+                LoadReply {
+                    ok: true,
+                    path: self.last_scenario_path.clone(),
+                    error: String::new(),
+                    tick,
+                    entity_count,
+                    terrain_cells,
+                    cell_size_m: cs,
+                }
+            }
+            Err(e) => LoadReply {
+                ok: false,
+                path: resolved.to_string_lossy().into_owned(),
+                error: e,
+                tick: 0,
+                entity_count: 0,
+                terrain_cells: 0,
+                cell_size_m: 1.0,
+            },
+        }
+    }
+
+    fn handle_cmd(&mut self, cmd: SimCmd, shared: &Arc<RwLock<Arc<WorldSnapshot>>>) -> bool {
+        match cmd {
+            SimCmd::LoadScenario { path, reply } => {
+                let res = self.load_scenario_internal(&path);
+                if res.ok {
+                    self.publish_snapshot(shared, true);
+                }
+                let _ = reply.send(res);
+            }
+            SimCmd::ResetWorld { reply } => {
+                let ok = if !self.last_scenario_path.is_empty() {
+                    let p = self.last_scenario_path.clone();
+                    self.load_scenario_internal(&p).ok
+                } else {
+                    self.clear_solvers();
+                    let mut w = World::new(42);
+                    load_registries(&mut w, &self.engine_root);
+                    self.world = w;
+                    self.last_tick_ms = 0.0;
+                    true
+                };
+                self.publish_snapshot(shared, true);
+                let _ = reply.send(ok);
+            }
+            SimCmd::StepTicks { n, dt, reply } => {
+                let count = n.clamp(1, 200);
+                let step_dt = if dt > 0.0 { dt } else { self.fixed_dt };
+                let t0 = Instant::now();
+                for _ in 0..count {
+                    self.world.tick_all(step_dt);
+                    self.world.clock.advance(1);
+                    self.step_solvers(step_dt);
+                }
+                self.last_tick_ms = t0.elapsed().as_secs_f64() * 1000.0 / count as f64;
+                self.publish_snapshot(shared, true);
+                let _ = reply.send(self.world.clock.tick as i64);
+            }
+            SimCmd::RunCommand { cmd, reply } => {
+                let trimmed = cmd.trim();
+                let res = if trimmed.is_empty() {
+                    CmdReply { ok: false, output: String::new(), error: "empty command".into(), terrain_dirty: false }
+                } else if let Some(sres) = self.run_solver_cmd(trimmed) {
+                    match sres {
+                        Ok(msg) => CmdReply { ok: true, output: msg, error: String::new(), terrain_dirty: false },
+                        Err(e) => CmdReply { ok: false, output: String::new(), error: e, terrain_dirty: false },
+                    }
+                } else {
+                    match apply_editor_command(&mut self.world, trimmed) {
+                        Ok(msg) => CmdReply {
+                            ok: true,
+                            output: msg,
+                            error: String::new(),
+                            terrain_dirty: command_dirties_terrain(trimmed),
+                        },
+                        Err(e) => CmdReply { ok: false, output: String::new(), error: e, terrain_dirty: false },
+                    }
+                };
+                self.publish_snapshot(shared, res.terrain_dirty);
+                let _ = reply.send(res);
+            }
+            SimCmd::GetEntityDetail { id, reply } => {
+                let ents = self.world.get_all_entities_for_scene();
+                let detail = if let Some(e) = ents.into_iter().find(|x| x.id == id) {
+                    let (emo, bod, reg) = if e.entity_type == "agent" {
+                        (
+                            apply_editor_command(&mut self.world, &format!("agent_emotions id={}", id)).unwrap_or_default(),
+                            apply_editor_command(&mut self.world, &format!("agent_bodily id={}", id)).unwrap_or_default(),
+                            apply_editor_command(&mut self.world, &format!("agent_regulation id={}", id)).unwrap_or_default(),
+                        )
+                    } else {
+                        (String::new(), String::new(), String::new())
+                    };
+                    EntityDetailReply {
+                        ok: true,
+                        error: String::new(),
+                        id: e.id,
+                        name: e.name,
+                        entity_type: e.entity_type,
+                        model: e.model_path.unwrap_or_default(),
+                        position: e.position,
+                        rotation: e.rotation,
+                        scale: e.scale,
+                        mass_kg: e.mass,
+                        health: e.health,
+                        age: e.age,
+                        job: e.job,
+                        activity: e.activity,
+                        org_height_m: e.org_height_m,
+                        org_sick: e.org_sick,
+                        env_water: e.org_env_water,
+                        env_temp_c: e.org_env_temp_c,
+                        env_pollution: e.org_env_pollution,
+                        env_ph: e.org_env_ph,
+                        emotions_raw: emo,
+                        bodily_raw: bod,
+                        regulation_raw: reg,
+                    }
+                } else {
+                    EntityDetailReply {
+                        ok: false,
+                        error: "entity not found".into(),
+                        id: String::new(),
+                        name: String::new(),
+                        entity_type: String::new(),
+                        model: String::new(),
+                        position: [0.0; 3],
+                        rotation: [0.0; 3],
+                        scale: [1.0; 3],
+                        mass_kg: 0.0,
+                        health: 0.0,
+                        age: 0.0,
+                        job: String::new(),
+                        activity: String::new(),
+                        org_height_m: 0.0,
+                        org_sick: 0.0,
+                        env_water: 0.0,
+                        env_temp_c: 0.0,
+                        env_pollution: 0.0,
+                        env_ph: 7.0,
+                        emotions_raw: String::new(),
+                        bodily_raw: String::new(),
+                        regulation_raw: String::new(),
+                    }
+                };
+                let _ = reply.send(detail);
+            }
+            SimCmd::SaveWorld { path, reply } => {
+                let res = self.world.save_to_file(Path::new(&path)).map(|()| path);
+                let _ = reply.send(res);
+            }
+            SimCmd::LoadSavedWorld { path, reply } => {
+                let res = fs::read_to_string(&path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|t| World::from_json(&t));
+                match res {
+                    Ok(mut w) => {
+                        self.clear_solvers();
+                        load_registries(&mut w, &self.engine_root);
+                        self.world = w;
+                        self.last_tick_ms = 0.0;
+                        let tick = self.world.clock.tick as i64;
+                        self.publish_snapshot(shared, true);
+                        let _ = reply.send(Ok(tick));
+                    }
+                    Err(e) => {
+                        let _ = reply.send(Err(e));
+                    }
+                }
+            }
+            SimCmd::Wake => {}
+            SimCmd::Shutdown => return false,
+        }
+        true
+    }
+}
+
+fn spawn_sim_worker(
+    engine_root: PathBuf,
+    snapshot: Arc<RwLock<Arc<WorldSnapshot>>>,
+    running: Arc<AtomicBool>,
+    time_scale_bits: Arc<AtomicU64>,
+    shutdown: Arc<AtomicBool>,
+    cmd_rx: mpsc::Receiver<SimCmd>,
+) -> JoinHandle<()> {
+    let (ready_tx, ready_rx) = mpsc::sync_channel::<()>(1);
+    let handle = thread::Builder::new()
+        .name("niu-sim-worker".into())
+        .spawn(move || {
+            let mut state = SimWorkerState::new(engine_root);
+            state.publish_snapshot(&snapshot, false);
+            let _ = ready_tx.send(());
+
+            let mut next_tick_at = Instant::now();
+            while !shutdown.load(Ordering::Relaxed) {
+                // Drain queued commands immediately.
+                let mut keep_going = true;
+                while let Ok(cmd) = cmd_rx.try_recv() {
+                    if !state.handle_cmd(cmd, &snapshot) {
+                        keep_going = false;
+                        break;
+                    }
+                }
+                if !keep_going || shutdown.load(Ordering::Relaxed) {
+                    break;
+                }
+
+                if running.load(Ordering::Relaxed) {
+                    let scale = f64::from_bits(time_scale_bits.load(Ordering::Relaxed)).clamp(0.1, 20.0);
+                    let interval = Duration::from_secs_f64((0.25 / scale).clamp(0.02, 2.5));
+                    let now = Instant::now();
+                    if now >= next_tick_at {
+                        let t0 = Instant::now();
+                        state.world.tick_all(state.fixed_dt);
+                        state.world.clock.advance(1);
+                        state.step_solvers(state.fixed_dt);
+                        state.last_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
+                        let rebuild_terrain = (state.world.clock.tick % 8) == 0;
+                        state.publish_snapshot(&snapshot, rebuild_terrain);
+                        next_tick_at = Instant::now() + interval;
+                    } else {
+                        let wait = next_tick_at.saturating_duration_since(now).min(Duration::from_millis(25));
+                        match cmd_rx.recv_timeout(wait) {
+                            Ok(cmd) => {
+                                if !state.handle_cmd(cmd, &snapshot) {
+                                    break;
+                                }
+                            }
+                            Err(RecvTimeoutError::Timeout) => {}
+                            Err(RecvTimeoutError::Disconnected) => break,
+                        }
+                    }
+                } else {
+                    match cmd_rx.recv() {
+                        Ok(cmd) => {
+                            if !state.handle_cmd(cmd, &snapshot) {
+                                break;
+                            }
+                            next_tick_at = Instant::now();
+                        }
+                        Err(_) => break,
+                    }
+                }
+            }
+        })
+        .expect("failed to spawn niu-sim-worker thread");
+    let _ = ready_rx.recv();
+    handle
+}
+
+#[derive(GodotClass)]
+#[class(base=Node)]
+pub struct NiuSimulation {
+    base: Base<Node>,
+    engine_root: PathBuf,
+    snapshot: Arc<RwLock<Arc<WorldSnapshot>>>,
+    running: Arc<AtomicBool>,
+    time_scale_bits: Arc<AtomicU64>,
+    shutdown: Arc<AtomicBool>,
+    cmd_tx: Sender<SimCmd>,
+    worker: Option<JoinHandle<()>>,
+    seen_gen: u64,
+    ai_bridge: Option<AiBridge>,
+}
+
+impl Drop for NiuSimulation {
+    fn drop(&mut self) {
+        self.running.store(false, Ordering::Relaxed);
+        self.shutdown.store(true, Ordering::Relaxed);
+        let _ = self.cmd_tx.send(SimCmd::Shutdown);
+        if let Some(h) = self.worker.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+impl NiuSimulation {
+    fn latest_snap(&self) -> Arc<WorldSnapshot> {
+        self.snapshot
+            .read()
+            .map(|g| Arc::clone(&*g))
+            .expect("snapshot lock poisoned")
+    }
+}
+
+#[godot_api]
+impl INode for NiuSimulation {
+    fn init(base: Base<Node>) -> Self {
+        let engine_root = find_engine_root();
+        let placeholder = Arc::new(WorldSnapshot {
+            gen: 0,
+            terrain_gen: 0,
+            tick: 0,
+            last_tick_ms: 0.0,
+            day_length_irl_sec: 1800.0,
+            ticks_per_day: 7200,
+            cell_size_m: 1.0,
+            entity_count: 0,
+            parcel_count: 0,
+            terrain_cells: 0,
+            total_parcel_mass_kg: 0.0,
+            total_water_m3: 0.0,
+            total_pollution: 0.0,
+            event_count: 0,
+            chrono_active: false,
+            sph_active: false,
+            dem_active: false,
+            dem_backend: "auto".into(),
+            entities: Vec::new(),
+            events: Vec::new(),
+            terrain: Arc::new(TerrainGridSnapshot::empty()),
+        });
+        let snapshot = Arc::new(RwLock::new(placeholder));
+        let running = Arc::new(AtomicBool::new(false));
+        let time_scale_bits = Arc::new(AtomicU64::new(1.0f64.to_bits()));
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let worker = spawn_sim_worker(
+            engine_root.clone(),
+            Arc::clone(&snapshot),
+            Arc::clone(&running),
+            Arc::clone(&time_scale_bits),
+            Arc::clone(&shutdown),
+            cmd_rx,
+        );
+        Self {
+            base,
+            engine_root,
+            snapshot,
+            running,
+            time_scale_bits,
+            shutdown,
+            cmd_tx,
+            worker: Some(worker),
+            seen_gen: 0,
+            ai_bridge: None,
         }
     }
 }
@@ -376,60 +1176,36 @@ impl NiuSimulation {
 
     #[func]
     fn load_scenario(&mut self, path: GString) -> VarDictionary {
+        self.running.store(false, Ordering::Relaxed);
+        let (tx, rx) = mpsc::sync_channel(1);
+        let _ = self.cmd_tx.send(SimCmd::LoadScenario { path: path.to_string(), reply: tx });
         let mut out = VarDictionary::new();
-        let req = path.to_string();
-        let resolved = if req.is_empty() {
-            self.engine_root.join("data").join("grand_village_150km2.json")
-        } else {
-            let p = PathBuf::from(&req);
-            if p.is_absolute() {
-                p
-            } else {
-                self.engine_root.join(p)
-            }
-        };
-
-        #[cfg(feature = "chrono")]
-        {
-            self.chrono = None;
-        }
-        #[cfg(feature = "sph")]
-        {
-            self.sph = None;
-            self.sph_seeded.clear();
-        }
-
-        match World::from_scenario_file(&resolved) {
-            Ok(mut w) => {
-                load_registries(&mut w, &self.engine_root);
-                let entity_count = w.get_all_entities_for_scene().len() as i64;
-                let terrain_cells = w.terrain_snapshot().len() as i64;
-                let tick = w.clock.tick as i64;
-                let cs = w.cell_size_m;
-                self.world = w;
-                self.last_scenario_path = resolved.to_string_lossy().into_owned();
-                self.tick_accum = 0.0;
-                self.running = false;
-
+        match rx.recv() {
+            Ok(res) if res.ok => {
+                self.seen_gen = self.latest_snap().gen;
                 out.set("ok", true);
-                out.set("path", &GString::from(self.last_scenario_path.as_str()).to_variant());
-                out.set("tick", tick);
-                out.set("entity_count", entity_count);
-                out.set("terrain_cells", terrain_cells);
-                out.set("cell_size_m", cs);
+                out.set("path", &GString::from(res.path.as_str()).to_variant());
+                out.set("tick", res.tick);
+                out.set("entity_count", res.entity_count);
+                out.set("terrain_cells", res.terrain_cells);
+                out.set("cell_size_m", res.cell_size_m);
                 godot_print!(
-                    "[niu-godot] Loaded {} ({} entities, {} terrain cells, tick {}, cell_size {} m)",
-                    self.last_scenario_path,
-                    entity_count,
-                    terrain_cells,
-                    tick,
-                    cs
+                    "[niu-godot] Loaded {} ({} entities, {} terrain cells, tick {}, cell_size {} m) [threaded]",
+                    res.path,
+                    res.entity_count,
+                    res.terrain_cells,
+                    res.tick,
+                    res.cell_size_m
                 );
             }
-            Err(e) => {
+            Ok(res) => {
                 out.set("ok", false);
-                out.set("error", &GString::from(e.as_str()).to_variant());
-                godot_error!("[niu-godot] Failed to load {}: {}", resolved.display(), e);
+                out.set("error", &GString::from(res.error.as_str()).to_variant());
+                godot_error!("[niu-godot] Failed to load {}: {}", res.path, res.error);
+            }
+            Err(_) => {
+                out.set("ok", false);
+                out.set("error", "simulation worker disconnected");
             }
         }
         out
@@ -437,87 +1213,73 @@ impl NiuSimulation {
 
     #[func]
     fn reset_world(&mut self) -> bool {
-        if !self.last_scenario_path.is_empty() {
-            let p = GString::from(self.last_scenario_path.as_str());
-            let res = self.load_scenario(p);
-            return res.get("ok").map(|v| v.to::<bool>()).unwrap_or(false);
-        }
-        let mut w = World::new(42);
-        load_registries(&mut w, &self.engine_root);
-        self.world = w;
-        self.tick_accum = 0.0;
-        self.running = false;
-        true
+        self.running.store(false, Ordering::Relaxed);
+        let (tx, rx) = mpsc::sync_channel(1);
+        let _ = self.cmd_tx.send(SimCmd::ResetWorld { reply: tx });
+        let ok = rx.recv().unwrap_or(false);
+        self.seen_gen = self.latest_snap().gen;
+        ok
     }
 
     #[func]
     fn set_running(&mut self, v: bool) {
-        self.running = v;
+        self.running.store(v, Ordering::Relaxed);
+        let _ = self.cmd_tx.send(SimCmd::Wake);
     }
 
     #[func]
     fn is_running(&self) -> bool {
-        self.running
+        self.running.load(Ordering::Relaxed)
     }
 
     #[func]
     fn set_time_scale(&mut self, scale: f64) {
-        self.time_scale = scale.clamp(0.1, 20.0);
+        self.time_scale_bits.store(scale.clamp(0.1, 20.0).to_bits(), Ordering::Relaxed);
+        let _ = self.cmd_tx.send(SimCmd::Wake);
     }
 
     #[func]
     fn get_time_scale(&self) -> f64 {
-        self.time_scale
+        f64::from_bits(self.time_scale_bits.load(Ordering::Relaxed))
     }
 
     #[func]
     fn step_ticks(&mut self, n: i32, dt: f64) -> i64 {
-        let count = n.clamp(1, 200) as usize;
-        let step_dt = if dt > 0.0 { dt } else { self.fixed_dt };
-        let t0 = Instant::now();
-        for _ in 0..count {
-            self.world.tick_all(step_dt);
-            self.world.clock.advance(1);
-            self.step_solvers(step_dt);
-        }
-        self.last_tick_ms = t0.elapsed().as_secs_f64() * 1000.0 / count as f64;
-        self.world.clock.tick as i64
+        let (tx, rx) = mpsc::sync_channel(1);
+        let _ = self.cmd_tx.send(SimCmd::StepTicks { n: n.clamp(1, 200) as usize, dt, reply: tx });
+        let tick = rx.recv().unwrap_or_else(|_| self.latest_snap().tick);
+        self.seen_gen = self.latest_snap().gen;
+        tick
     }
 
-    /// Fixed-timestep accumulator called every Godot frame.
-    /// Returns true if one or more authoritative simulation ticks ran.
+    /// Non-blocking check polled every Godot frame.
+    /// Returns true if the background simulation worker published a newer snapshot.
     #[func]
-    fn advance_frame(&mut self, delta: f64) -> bool {
-        if !self.running {
-            return false;
+    fn advance_frame(&mut self, _delta: f64) -> bool {
+        let cur = self.latest_snap().gen;
+        if cur != self.seen_gen {
+            self.seen_gen = cur;
+            true
+        } else {
+            false
         }
-        self.tick_accum += delta.clamp(0.0, 0.25) * self.time_scale;
-        // 4 sim ticks per real second at 1x speed (decoupled from render FPS).
-        let interval = 0.25;
-        let mut stepped = false;
-        let mut guard = 0;
-        while self.tick_accum >= interval && guard < 4 {
-            self.tick_accum -= interval;
-            let t0 = Instant::now();
-            self.world.tick_all(self.fixed_dt);
-            self.world.clock.advance(1);
-            self.step_solvers(self.fixed_dt);
-            self.last_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
-            stepped = true;
-            guard += 1;
-        }
-        stepped
+    }
+
+    #[func]
+    fn get_terrain_gen(&self) -> i64 {
+        self.latest_snap().terrain_gen as i64
     }
 
     #[func]
     fn get_tick(&self) -> i64 {
-        self.world.clock.tick as i64
+        self.latest_snap().tick
     }
 
     #[func]
     fn get_day_time(&self) -> VarDictionary {
-        let tpd = self.world.calendar.ticks_per_day.max(1) as f64;
-        let tick = self.world.clock.tick as f64;
+        let snap = self.latest_snap();
+        let tpd = snap.ticks_per_day.max(1) as f64;
+        let tick = snap.tick as f64;
         let day = (tick / tpd).floor() as i64 + 1;
         let frac = (tick % tpd) / tpd;
         let total_min = (frac * 24.0 * 60.0).floor() as i64;
@@ -527,97 +1289,42 @@ impl NiuSimulation {
         d.set("minute", total_min % 60);
         d.set("day_frac", frac);
         d.set("ticks_per_day", tpd as i64);
-        d.set("day_length_irl_sec", self.world.day_length_irl_sec);
+        d.set("day_length_irl_sec", snap.day_length_irl_sec);
         d
     }
 
-    /// Flat typed terrain arrays for zero-JSON Godot ArrayMesh construction.
+    /// Flat typed terrain arrays copied from the latest immutable snapshot.
     #[func]
     fn get_terrain_grid(&self) -> VarDictionary {
+        let snap = self.latest_snap();
+        let t = &snap.terrain;
         let mut out = VarDictionary::new();
-        let cells = self.world.terrain_snapshot();
-        if cells.is_empty() {
+        if !t.ok {
             out.set("ok", false);
             return out;
         }
-        let mut min_gx = i32::MAX;
-        let mut max_gx = i32::MIN;
-        let mut min_gz = i32::MAX;
-        let mut max_gz = i32::MIN;
-        for c in &cells {
-            min_gx = min_gx.min(c.gx);
-            max_gx = max_gx.max(c.gx);
-            min_gz = min_gz.min(c.gz);
-            max_gz = max_gz.max(c.gz);
-        }
-        let width = (max_gx - min_gx + 1) as usize;
-        let depth = (max_gz - min_gz + 1) as usize;
-        let n = width * depth;
-
-        let mut heights = vec![0.0f32; n];
-        let mut materials = vec![0u8; n];
-        let mut moisture = vec![0.0f32; n];
-        let mut heat = vec![0.0f32; n];
-        let mut pollution = vec![0.0f32; n];
-
-        let mut min_h = f64::INFINITY;
-        let mut basin_sum = 0.0f64;
-        let mut basin_count = 0usize;
-        let mut wet_count = 0usize;
-
-        for c in &cells {
-            let idx = (c.gz - min_gz) as usize * width + (c.gx - min_gx) as usize;
-            heights[idx] = c.height as f32;
-            materials[idx] = c.material;
-            moisture[idx] = c.water.clamp(0.0, 1.0) as f32;
-            heat[idx] = c.heat as f32;
-            pollution[idx] = c.pollution as f32;
-            if c.height < min_h {
-                min_h = c.height;
-            }
-            if c.water > 0.05 {
-                wet_count += 1;
-                if c.height <= 0.25 {
-                    basin_sum += (c.height + c.water.min(0.35)).min(0.18);
-                    basin_count += 1;
-                }
-            }
-        }
-        let has_water = wet_count > 0 || basin_count > 0;
-        let water_level = if has_water {
-            if min_h < -0.5 {
-                -0.35
-            } else if basin_count > 0 {
-                basin_sum / basin_count as f64
-            } else {
-                min_h + 0.35
-            }
-        } else if min_h.is_finite() {
-            min_h - 0.5
-        } else {
-            -0.5
-        };
-
         out.set("ok", true);
-        out.set("width", width as i64);
-        out.set("depth", depth as i64);
-        out.set("origin_x", min_gx as i64);
-        out.set("origin_z", min_gz as i64);
-        out.set("cell_size_m", self.world.cell_size_m.max(1.0));
-        out.set("water_level", water_level);
-        out.set("has_water", has_water);
-        out.set("heights", &PackedFloat32Array::from(heights.as_slice()).to_variant());
-        out.set("materials", &PackedByteArray::from(materials.as_slice()).to_variant());
-        out.set("moisture", &PackedFloat32Array::from(moisture.as_slice()).to_variant());
-        out.set("heat", &PackedFloat32Array::from(heat.as_slice()).to_variant());
-        out.set("pollution", &PackedFloat32Array::from(pollution.as_slice()).to_variant());
+        out.set("terrain_gen", snap.terrain_gen as i64);
+        out.set("width", t.width as i64);
+        out.set("depth", t.depth as i64);
+        out.set("origin_x", t.origin_x);
+        out.set("origin_z", t.origin_z);
+        out.set("cell_size_m", t.cell_size_m);
+        out.set("water_level", t.water_level);
+        out.set("has_water", t.has_water);
+        out.set("heights", &PackedFloat32Array::from(t.heights.as_slice()).to_variant());
+        out.set("materials", &PackedByteArray::from(t.materials.as_slice()).to_variant());
+        out.set("moisture", &PackedFloat32Array::from(t.moisture.as_slice()).to_variant());
+        out.set("heat", &PackedFloat32Array::from(t.heat.as_slice()).to_variant());
+        out.set("pollution", &PackedFloat32Array::from(t.pollution.as_slice()).to_variant());
         out
     }
 
-    /// Flat typed entity arrays for zero-JSON Godot MultiMesh / Node sync.
+    /// Flat typed entity arrays copied from the latest immutable snapshot.
     #[func]
     fn get_entities_packed(&self) -> VarDictionary {
-        let ents = self.world.get_all_entities_for_scene();
+        let snap = self.latest_snap();
+        let ents = &snap.entities;
         let mut ids = PackedStringArray::new();
         let mut names = PackedStringArray::new();
         let mut types = PackedStringArray::new();
@@ -634,7 +1341,7 @@ impl NiuSimulation {
         let mut sickness = PackedFloat32Array::new();
         let mut visible = PackedByteArray::new();
 
-        for e in &ents {
+        for e in ents {
             ids.push(&GString::from(e.id.as_str()));
             names.push(&GString::from(e.name.as_str()));
             types.push(&GString::from(e.entity_type.as_str()));
@@ -654,7 +1361,7 @@ impl NiuSimulation {
 
         let mut out = VarDictionary::new();
         out.set("count", ents.len() as i64);
-        out.set("tick", self.world.clock.tick as i64);
+        out.set("tick", snap.tick);
         out.set("ids", &ids.to_variant());
         out.set("names", &names.to_variant());
         out.set("types", &types.to_variant());
@@ -675,43 +1382,21 @@ impl NiuSimulation {
 
     #[func]
     fn run_command(&mut self, cmd: GString) -> VarDictionary {
-        let s = cmd.to_string();
-        let trimmed = s.trim();
+        let (tx, rx) = mpsc::sync_channel(1);
+        let _ = self.cmd_tx.send(SimCmd::RunCommand { cmd: cmd.to_string(), reply: tx });
         let mut out = VarDictionary::new();
-        if trimmed.is_empty() {
-            out.set("ok", false);
-            out.set("error", "empty command");
-            out.set("terrain_dirty", false);
-            return out;
-        }
-        if let Some(res) = self.run_solver_cmd(trimmed) {
-            match res {
-                Ok(msg) => {
-                    out.set("ok", true);
-                    out.set("output", &GString::from(msg.as_str()).to_variant());
-                    out.set("error", "");
-                    out.set("terrain_dirty", false);
-                }
-                Err(e) => {
-                    out.set("ok", false);
-                    out.set("output", "");
-                    out.set("error", &GString::from(e.as_str()).to_variant());
-                    out.set("terrain_dirty", false);
-                }
+        match rx.recv() {
+            Ok(res) => {
+                self.seen_gen = self.latest_snap().gen;
+                out.set("ok", res.ok);
+                out.set("output", &GString::from(res.output.as_str()).to_variant());
+                out.set("error", &GString::from(res.error.as_str()).to_variant());
+                out.set("terrain_dirty", res.terrain_dirty);
             }
-            return out;
-        }
-        match apply_editor_command(&mut self.world, trimmed) {
-            Ok(msg) => {
-                out.set("ok", true);
-                out.set("output", &GString::from(msg.as_str()).to_variant());
-                out.set("error", "");
-                out.set("terrain_dirty", command_dirties_terrain(trimmed));
-            }
-            Err(e) => {
+            Err(_) => {
                 out.set("ok", false);
                 out.set("output", "");
-                out.set("error", &GString::from(e.as_str()).to_variant());
+                out.set("error", "simulation worker disconnected");
                 out.set("terrain_dirty", false);
             }
         }
@@ -720,55 +1405,64 @@ impl NiuSimulation {
 
     #[func]
     fn get_entity_detail(&mut self, id_str: GString) -> VarDictionary {
-        let target = id_str.to_string();
+        let (tx, rx) = mpsc::sync_channel(1);
+        let _ = self.cmd_tx.send(SimCmd::GetEntityDetail { id: id_str.to_string(), reply: tx });
         let mut out = VarDictionary::new();
-        let ents = self.world.get_all_entities_for_scene();
-        if let Some(e) = ents.into_iter().find(|x| x.id == target) {
-            out.set("ok", true);
-            out.set("id", &GString::from(e.id.as_str()).to_variant());
-            out.set("name", &GString::from(e.name.as_str()).to_variant());
-            out.set("type", &GString::from(e.entity_type.as_str()).to_variant());
-            out.set("model", &GString::from(e.model_path.as_deref().unwrap_or("")).to_variant());
-            out.set("position", Vector3::new(e.position[0], e.position[1], e.position[2]));
-            out.set("rotation", Vector3::new(e.rotation[0], e.rotation[1], e.rotation[2]));
-            out.set("scale", Vector3::new(e.scale[0], e.scale[1], e.scale[2]));
-            out.set("mass_kg", e.mass);
-            out.set("health", e.health);
-            out.set("age", e.age);
-            out.set("job", &GString::from(e.job.as_str()).to_variant());
-            out.set("activity", &GString::from(e.activity.as_str()).to_variant());
-            out.set("org_height_m", e.org_height_m);
-            out.set("org_sick", e.org_sick);
-            out.set("env_water", e.org_env_water);
-            out.set("env_temp_c", e.org_env_temp_c);
-            out.set("env_pollution", e.org_env_pollution);
-            out.set("env_ph", e.org_env_ph);
-
-            if e.entity_type == "agent" {
-                let emo = apply_editor_command(&mut self.world, &format!("agent_emotions id={}", target)).unwrap_or_default();
-                let bod = apply_editor_command(&mut self.world, &format!("agent_bodily id={}", target)).unwrap_or_default();
-                let reg = apply_editor_command(&mut self.world, &format!("agent_regulation id={}", target)).unwrap_or_default();
-                out.set("emotions_raw", &GString::from(emo.as_str()).to_variant());
-                out.set("bodily_raw", &GString::from(bod.as_str()).to_variant());
-                out.set("regulation_raw", &GString::from(reg.as_str()).to_variant());
+        match rx.recv() {
+            Ok(d) if d.ok => {
+                out.set("ok", true);
+                out.set("id", &GString::from(d.id.as_str()).to_variant());
+                out.set("name", &GString::from(d.name.as_str()).to_variant());
+                out.set("type", &GString::from(d.entity_type.as_str()).to_variant());
+                out.set("model", &GString::from(d.model.as_str()).to_variant());
+                out.set("position", Vector3::new(d.position[0], d.position[1], d.position[2]));
+                out.set("rotation", Vector3::new(d.rotation[0], d.rotation[1], d.rotation[2]));
+                out.set("scale", Vector3::new(d.scale[0], d.scale[1], d.scale[2]));
+                out.set("mass_kg", d.mass_kg);
+                out.set("health", d.health);
+                out.set("age", d.age);
+                out.set("job", &GString::from(d.job.as_str()).to_variant());
+                out.set("activity", &GString::from(d.activity.as_str()).to_variant());
+                out.set("org_height_m", d.org_height_m);
+                out.set("org_sick", d.org_sick);
+                out.set("env_water", d.env_water);
+                out.set("env_temp_c", d.env_temp_c);
+                out.set("env_pollution", d.env_pollution);
+                out.set("env_ph", d.env_ph);
+                if !d.emotions_raw.is_empty() {
+                    out.set("emotions_raw", &GString::from(d.emotions_raw.as_str()).to_variant());
+                }
+                if !d.bodily_raw.is_empty() {
+                    out.set("bodily_raw", &GString::from(d.bodily_raw.as_str()).to_variant());
+                }
+                if !d.regulation_raw.is_empty() {
+                    out.set("regulation_raw", &GString::from(d.regulation_raw.as_str()).to_variant());
+                }
             }
-        } else {
-            out.set("ok", false);
-            out.set("error", "entity not found");
+            Ok(d) => {
+                out.set("ok", false);
+                out.set("error", &GString::from(d.error.as_str()).to_variant());
+            }
+            Err(_) => {
+                out.set("ok", false);
+                out.set("error", "simulation worker disconnected");
+            }
         }
         out
     }
 
     #[func]
     fn get_events_recent(&self, limit: i32) -> Array<VarDictionary> {
+        let snap = self.latest_snap();
+        let n = limit.clamp(1, 200) as usize;
         let mut arr = Array::new();
-        for ev in self.world.events.recent(limit.clamp(1, 200) as usize) {
+        for ev in snap.events.iter().rev().take(n).rev() {
             let mut d = VarDictionary::new();
-            d.set("id", ev.id as i64);
-            d.set("tick", ev.tick as i64);
+            d.set("id", ev.id);
+            d.set("tick", ev.tick);
             d.set("kind", &GString::from(ev.kind.as_str()).to_variant());
             d.set("text", &GString::from(ev.text.as_str()).to_variant());
-            d.set("cause_id", ev.cause.map(|c| c as i64).unwrap_or(-1));
+            d.set("cause_id", ev.cause_id);
             arr.push(&d);
         }
         arr
@@ -776,25 +1470,7 @@ impl NiuSimulation {
 
     #[func]
     fn get_physics_audit(&self) -> VarDictionary {
-        let cells = self.world.terrain_snapshot();
-        let cs = self.world.cell_size_m.max(1.0);
-        let cell_area = cs * cs;
-        let mut total_water_m3 = 0.0f64;
-        let mut total_pollution = 0.0f64;
-        for c in &cells {
-            if c.water > 0.0 {
-                total_water_m3 += c.water * cell_area;
-            }
-            if c.pollution > 0.0 {
-                total_pollution += c.pollution;
-            }
-        }
-        let parcels = self.world.parcels();
-        let mut total_parcel_mass_kg = 0.0f64;
-        for (_, _, p) in &parcels {
-            total_parcel_mass_kg += p.mass;
-        }
-        let ent_count = self.world.get_all_entities_for_scene().len() as i64;
+        let snap = self.latest_snap();
         let bridge_url = self
             .ai_bridge
             .as_ref()
@@ -802,42 +1478,46 @@ impl NiuSimulation {
             .unwrap_or_default();
 
         let mut d = VarDictionary::new();
-        d.set("tick", self.world.clock.tick as i64);
-        d.set("last_tick_ms", self.last_tick_ms);
-        d.set("entity_count", ent_count);
-        d.set("parcel_count", parcels.len() as i64);
-        d.set("terrain_cells", cells.len() as i64);
-        d.set("cell_size_m", cs);
-        d.set("total_parcel_mass_kg", total_parcel_mass_kg);
-        d.set("total_water_m3", total_water_m3);
-        d.set("total_pollution", total_pollution);
+        d.set("tick", snap.tick);
+        d.set("last_tick_ms", snap.last_tick_ms);
+        d.set("sim_threaded", true);
+        d.set("entity_count", snap.entity_count);
+        d.set("parcel_count", snap.parcel_count);
+        d.set("terrain_cells", snap.terrain_cells);
+        d.set("cell_size_m", snap.cell_size_m);
+        d.set("total_parcel_mass_kg", snap.total_parcel_mass_kg);
+        d.set("total_water_m3", snap.total_water_m3);
+        d.set("total_pollution", snap.total_pollution);
         d.set("chem_backend", "native_cpp_cantera_reaktoro");
         d.set("chrono_available", cfg!(feature = "chrono"));
-        #[cfg(feature = "chrono")]
-        d.set("chrono_active", self.chrono.is_some());
-        #[cfg(not(feature = "chrono"))]
-        d.set("chrono_active", false);
+        d.set("chrono_active", snap.chrono_active);
+        d.set("dem_available", cfg!(feature = "dem"));
+        d.set("dem_active", snap.dem_active);
+        d.set("dem_backend", &GString::from(snap.dem_backend.as_str()).to_variant());
         d.set("sph_available", cfg!(feature = "sph"));
-        #[cfg(feature = "sph")]
-        d.set("sph_active", self.sph.is_some());
-        #[cfg(not(feature = "sph"))]
-        d.set("sph_active", false);
+        d.set("sph_active", snap.sph_active);
         d.set("ai_bridge_url", &GString::from(bridge_url.as_str()).to_variant());
-        d.set("event_count", self.world.events.len() as i64);
+        d.set("event_count", snap.event_count);
         d
     }
 
     #[func]
     fn save_world(&self, path: GString) -> VarDictionary {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let _ = self.cmd_tx.send(SimCmd::SaveWorld { path: path.to_string(), reply: tx });
         let mut out = VarDictionary::new();
-        match self.world.save_to_file(Path::new(&path.to_string())) {
-            Ok(()) => {
+        match rx.recv() {
+            Ok(Ok(p)) => {
                 out.set("ok", true);
-                out.set("path", &path.to_variant());
+                out.set("path", &GString::from(p.as_str()).to_variant());
             }
-            Err(e) => {
+            Ok(Err(e)) => {
                 out.set("ok", false);
                 out.set("error", &GString::from(e.as_str()).to_variant());
+            }
+            Err(_) => {
+                out.set("ok", false);
+                out.set("error", "simulation worker disconnected");
             }
         }
         out
@@ -845,19 +1525,23 @@ impl NiuSimulation {
 
     #[func]
     fn load_saved_world(&mut self, path: GString) -> VarDictionary {
+        self.running.store(false, Ordering::Relaxed);
+        let (tx, rx) = mpsc::sync_channel(1);
+        let _ = self.cmd_tx.send(SimCmd::LoadSavedWorld { path: path.to_string(), reply: tx });
         let mut out = VarDictionary::new();
-        let s = path.to_string();
-        match fs::read_to_string(&s).and_then(|t| World::from_json(&t).map_err(|e| std::io::Error::other(e))) {
-            Ok(mut w) => {
-                load_registries(&mut w, &self.engine_root);
-                self.world = w;
-                self.running = false;
+        match rx.recv() {
+            Ok(Ok(tick)) => {
+                self.seen_gen = self.latest_snap().gen;
                 out.set("ok", true);
-                out.set("tick", self.world.clock.tick as i64);
+                out.set("tick", tick);
             }
-            Err(e) => {
+            Ok(Err(e)) => {
                 out.set("ok", false);
-                out.set("error", &GString::from(e.to_string().as_str()).to_variant());
+                out.set("error", &GString::from(e.as_str()).to_variant());
+            }
+            Err(_) => {
+                out.set("ok", false);
+                out.set("error", "simulation worker disconnected");
             }
         }
         out

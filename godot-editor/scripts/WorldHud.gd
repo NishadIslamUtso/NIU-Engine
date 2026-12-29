@@ -156,8 +156,10 @@ func _ready() -> void:
 	left_vb.add_child(tools_hb)
 	for cmd_pair in [
 		["Chem Probe", "chem_probe"],
+		["DEM Probe", "dem_probe"],
 		["Chrono On", "chrono_on"],
 		["Chrono Off", "chrono_off"],
+		["DEM On", "dem_on"],
 		["SPH On", "sph_on"],
 		["Dig Center", "dig 44 50 0.8"],
 		["Paint Sand", "paint 44 50 sand"],
@@ -211,12 +213,20 @@ func _ready() -> void:
 	tabs.add_child(cmd_tab)
 	tabs.current_tab = 1
 	_cmd_input = LineEdit.new()
-	_cmd_input.placeholder_text = "paint / dig / pour / chem_probe / chrono_on"
+	_cmd_input.placeholder_text = "paint / dig / pour / chem_probe / dem_probe / chrono_on"
 	_cmd_input.text_submitted.connect(func(t):
 		command_submitted.emit(t)
 		_cmd_input.text = ""
 	)
 	cmd_tab.add_child(_cmd_input)
+	var quick_solvers := HBoxContainer.new()
+	cmd_tab.add_child(quick_solvers)
+	for sp in [["Chem", "chem_probe"], ["DEM", "dem_probe"], ["Chrono+", "chrono_on"], ["Chrono-", "chrono_off"], ["SPH+", "sph_on"]]:
+		var qb := Button.new()
+		qb.text = sp[0]
+		var qc: String = sp[1]
+		qb.pressed.connect(func(): command_submitted.emit(qc))
+		quick_solvers.add_child(qb)
 	_cmd_output = RichTextLabel.new()
 	_cmd_output.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_cmd_output.scroll_following = true
@@ -316,7 +326,7 @@ func show_entity_detail(d: Dictionary) -> void:
 
 func show_audit(a: Dictionary, scatter_counts: Dictionary, lod_counts: Dictionary) -> void:
 	_audit_text.text = "\n".join([
-		"Tick: %d (%.2f ms/tick)" % [int(a["tick"]), float(a["last_tick_ms"])],
+		"Tick: %d (%.2f ms/tick, threaded=%s)" % [int(a["tick"]), float(a["last_tick_ms"]), str(a.get("sim_threaded", false))],
 		"Entities: %d | Parcels: %d" % [int(a["entity_count"]), int(a["parcel_count"])],
 		"Terrain: %d cells (%.1f m/cell)" % [int(a["terrain_cells"]), float(a["cell_size_m"])],
 		"Total parcel mass: %.1f kg" % float(a["total_parcel_mass_kg"]),
@@ -324,6 +334,7 @@ func show_audit(a: Dictionary, scatter_counts: Dictionary, lod_counts: Dictionar
 		"Total pollution: %.3f" % float(a["total_pollution"]),
 		"Chemistry: %s" % str(a["chem_backend"]),
 		"Chrono NSC: avail=%s active=%s" % [str(a["chrono_available"]), str(a["chrono_active"])],
+		"DEM: avail=%s active=%s (%s)" % [str(a.get("dem_available", false)), str(a.get("dem_active", false)), str(a.get("dem_backend", "none"))],
 		"FSI-SPH CUDA: avail=%s active=%s" % [str(a["sph_available"]), str(a["sph_active"])],
 		"Foliage: grass=%d wheat=%d flowers=%d" % [int(scatter_counts.get("grass", 0)), int(scatter_counts.get("wheat", 0)), int(scatter_counts.get("wildflowers", 0))],
 		"Rocks=%d Reeds=%d" % [int(scatter_counts.get("rocks", 0)), int(scatter_counts.get("reeds", 0))],

@@ -23,6 +23,7 @@ extern "C" {
     fn waken_dem_count(h: *mut c_void, out: *mut u64) -> c_int;
     fn waken_dem_get_positions(h: *mut c_void, out_xyz_world: *mut c_double) -> c_int;
     fn waken_dem_kinetic_energy(h: *mut c_void, out: *mut c_double) -> c_int;
+    fn waken_dem_backend(h: *mut c_void) -> *const std::ffi::c_char;
     fn waken_dem_free(h: *mut c_void) -> c_int;
 }
 
@@ -168,6 +169,41 @@ impl DemSession {
     }
 
     pub fn grain_radius(&self) -> f64 { self.radius }
+
+    pub fn backend_name(&self) -> String {
+        if self.handle.is_null() {
+            return "none".into();
+        }
+        unsafe {
+            let ptr = waken_dem_backend(self.handle);
+            if ptr.is_null() {
+                "unknown".into()
+            } else {
+                std::ffi::CStr::from_ptr(ptr).to_string_lossy().into_owned()
+            }
+        }
+    }
+
+    /// Probe whether Project Chrono granular DEM is available end-to-end
+    /// (GPU CUDA where concurrent managed access is supported, otherwise
+    /// native `ChSystemSMC` Hertz-Mindlin Smooth-Contact DEM).
+    pub fn probe_dem() -> (bool, String) {
+        let mut session = match Self::new(0.05, 2500.0, [0.0, 0.5, 0.0], [0.4, 0.6, 0.4], 0.5, 5e-4) {
+            Ok(s) => s,
+            Err(_) => return (false, "unavailable".into()),
+        };
+        let backend = session.backend_name();
+        if session.set_particles(&[[0.0, 0.35, 0.0]]).is_err() {
+            return (false, backend);
+        }
+        if session.initialize().is_err() {
+            return (false, backend);
+        }
+        if session.advance(5e-4).is_err() {
+            return (false, backend);
+        }
+        (true, backend)
+    }
 }
 
 impl Drop for DemSession {
