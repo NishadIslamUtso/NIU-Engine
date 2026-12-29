@@ -834,8 +834,9 @@ func show_audit(a: Dictionary, scatter_counts: Dictionary, lod_counts: Dictionar
 	_chrono_toggle_btn.text = "Off" if _chrono_is_on else "On"
 
 	var dem_bk := str(a.get("dem_backend", "auto"))
+	var dem_label := "GPU CUDA sm_86" if (dem_bk.contains("cuda_sm86") or dem_bk.contains("gpu_cuda")) else ("CPU DEM-C" if dem_bk.contains("nsc") else dem_bk)
 	(_solver_dots["dem"] as Label).add_theme_color_override("font_color", NiuTheme.SUCCESS if _dem_is_on else (NiuTheme.STEEL if bool(a.get("dem_available", false)) else NiuTheme.ERROR))
-	(_solver_state_lbls["dem"] as Label).text = ("Active · " + dem_bk) if _dem_is_on else ("Ready · " + dem_bk)
+	(_solver_state_lbls["dem"] as Label).text = ("Active · " + dem_label) if _dem_is_on else ("Ready · " + dem_label)
 	_dem_toggle_btn.text = "Off" if _dem_is_on else "On"
 
 	(_solver_dots["sph"] as Label).add_theme_color_override("font_color", NiuTheme.SUCCESS if _sph_is_on else (NiuTheme.STEEL if bool(a.get("sph_available", false)) else NiuTheme.ERROR))

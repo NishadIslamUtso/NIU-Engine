@@ -39,6 +39,7 @@ var _height_by_file: Dictionary = {
 }
 
 var _pbr_tex_cache: Dictionary = {}
+var _enhanced_mat_cache: Dictionary = {}
 var _fruit_mesh: SphereMesh
 var _fruit_mat: StandardMaterial3D
 var _egg_mat: StandardMaterial3D
@@ -58,20 +59,20 @@ func _ready() -> void:
 	_egg_mat.roughness = 0.65
 
 func _setup_lod_multimeshes() -> void:
-	# Distant buildings (walls + pitched roof)
+	# Distant buildings (textured plaster walls + clay roof tiles)
 	var wall_mesh := BoxMesh.new()
 	wall_mesh.size = Vector3(6.6, 5.2, 5.4)
-	wall_mesh.surface_set_material(0, _make_lod_mat(Color(0.84, 0.78, 0.68), 0.90))
+	wall_mesh.surface_set_material(0, _make_lod_mat(Color(0.92, 0.88, 0.82), 0.90, "plaster", 0.34))
 	_lod_buildings_mm = _create_mm("LodBuildings", wall_mesh, 400)
 
 	var roof_mesh := PrismMesh.new()
 	roof_mesh.size = Vector3(7.4, 2.8, 6.2)
-	roof_mesh.surface_set_material(0, _make_lod_mat(Color(0.56, 0.34, 0.24), 0.86))
+	roof_mesh.surface_set_material(0, _make_lod_mat(Color(1.0, 0.86, 0.74), 0.84, "rooftiles", 0.42))
 	_lod_roofs_mm = _create_mm("LodBuildingRoofs", roof_mesh, 400)
 
-	# Albion-style smooth 3-lobe canopy + trunk
+	# Albion-style smooth 3-lobe canopy + textured bark trunk
 	var canopy_mesh := _make_albion_canopy_mesh()
-	canopy_mesh.surface_set_material(0, _make_lod_mat(Color(0.38, 0.66, 0.26), 0.88))
+	canopy_mesh.surface_set_material(0, _make_lod_mat(Color(0.84, 0.94, 0.78), 0.86, "grass", 0.55))
 	_lod_trees_mm = _create_mm("LodTrees", canopy_mesh, 600)
 
 	var trunk_mesh := CylinderMesh.new()
@@ -79,7 +80,7 @@ func _setup_lod_multimeshes() -> void:
 	trunk_mesh.bottom_radius = 0.36
 	trunk_mesh.height = 4.6
 	trunk_mesh.radial_segments = 6
-	trunk_mesh.surface_set_material(0, _make_lod_mat(Color(0.38, 0.27, 0.18), 0.92))
+	trunk_mesh.surface_set_material(0, _make_lod_mat(Color(0.76, 0.64, 0.52), 0.92, "wood", 0.65))
 	_lod_trunks_mm = _create_mm("LodTreeTrunks", trunk_mesh, 600)
 
 	# Distant human agent capsules
@@ -88,7 +89,7 @@ func _setup_lod_multimeshes() -> void:
 	cap_mesh.height = 1.65
 	cap_mesh.radial_segments = 6
 	cap_mesh.rings = 2
-	cap_mesh.surface_set_material(0, _make_lod_mat(Color(0.45, 0.52, 0.64), 0.82))
+	cap_mesh.surface_set_material(0, _make_lod_mat(Color(0.78, 0.82, 0.88), 0.82))
 	_lod_agents_mm = _create_mm("LodAgents", cap_mesh, 400)
 
 func _create_mm(mm_name: String, mesh: Mesh, max_count: int) -> MultiMeshInstance3D:
@@ -105,11 +106,19 @@ func _create_mm(mm_name: String, mesh: Mesh, max_count: int) -> MultiMeshInstanc
 	add_child(inst)
 	return inst
 
-func _make_lod_mat(base_col: Color, rough: float) -> StandardMaterial3D:
+func _make_lod_mat(base_col: Color, rough: float, tex_id: String = "", uv_scale: float = 0.4) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = base_col
 	m.roughness = rough
+	m.metallic = 0.0
 	m.vertex_color_use_as_albedo = true
+	if not tex_id.is_empty():
+		var tex := _get_pbr_tex(tex_id, "diff")
+		if tex != null:
+			m.albedo_texture = tex
+			m.uv1_triplanar = true
+			m.uv1_world_triplanar = true
+			m.uv1_scale = Vector3(uv_scale, uv_scale, uv_scale)
 	return m
 
 func _make_albion_canopy_mesh() -> ArrayMesh:
@@ -176,11 +185,9 @@ func _get_pbr_tex(tex_id: String, suffix: String) -> Texture2D:
 		return t
 	return null
 
-func _apply_pbr_detail(sm: StandardMaterial3D, tex_id: String, scale_uv: float, rough_floor: float, norm_scale: float, use_albedo: bool = true, has_tangents: bool = false) -> void:
+func _apply_pbr_detail(sm: StandardMaterial3D, tex_id: String, scale_uv: float, rough_floor: float, norm_scale: float, use_albedo: bool = true, _has_tangents: bool = false) -> void:
 	var orig_c := sm.albedo_color
 	var orig_lum := orig_c.r * 0.299 + orig_c.g * 0.587 + orig_c.b * 0.114
-	var nor := _get_pbr_tex(tex_id, "nor") if has_tangents else null
-	var rough := _get_pbr_tex(tex_id, "rough")
 	var diff := _get_pbr_tex(tex_id, "diff") if use_albedo else null
 	sm.uv1_triplanar = true
 	sm.uv1_world_triplanar = true
@@ -197,18 +204,11 @@ func _apply_pbr_detail(sm: StandardMaterial3D, tex_id: String, scale_uv: float, 
 	if tex_id != "metal":
 		# Quaternius GLBs export metallic=0.4 on wood/stone/plaster/roof; force dielectric PBR!
 		sm.metallic = 0.0
-	if nor != null and false:
-		sm.normal_enabled = true
-		sm.normal_texture = nor
-		sm.normal_scale = norm_scale
-	else:
-		# World-space triplanar UVs don't share mesh-space tangent basis (and Quaternius GLBs lack UVs/tangents)
-		sm.normal_enabled = false
-	if rough != null:
-		sm.roughness_texture = rough
-		sm.roughness = 1.0
-	else:
-		sm.roughness = maxf(rough_floor, sm.roughness)
+	# World-space triplanar UVs don't share mesh-space tangent basis, and skipping
+	# 3-way triplanar normal/roughness taps cuts overview fragment bandwidth dramatically.
+	sm.normal_enabled = false
+	sm.roughness = maxf(rough_floor, 0.42 if tex_id == "metal" else 0.82)
+	var _unused_n := norm_scale
 
 func _enhance_materials(node: Node, is_plant: bool, is_agent: bool, model_low: String = "") -> void:
 	if node is MeshInstance3D:
@@ -218,26 +218,28 @@ func _enhance_materials(node: Node, is_plant: bool, is_agent: bool, model_low: S
 			for s in range(mi.mesh.get_surface_count()):
 				var mat := mi.get_active_material(s)
 				if mat is StandardMaterial3D:
-					var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-					if sm.albedo_texture == null:
-						var mname := sm.resource_name.to_lower()
+					var base_sm := mat as StandardMaterial3D
+					var mname := base_sm.resource_name.to_lower()
+					var c := base_sm.albedo_color
+					var has_tex := base_sm.albedo_texture != null
+					var cache_key := "%s|%s|%s|%d|%d|%d|%d" % [model_low, mi_low, mname, c.to_rgba32(), int(is_plant), int(is_agent), int(has_tex)]
+					if _enhanced_mat_cache.has(cache_key):
+						mi.set_surface_override_material(s, _enhanced_mat_cache[cache_key])
+						continue
+					var sm := base_sm.duplicate() as StandardMaterial3D
+					if not has_tex:
 						var key := mname + " " + mi_low
-						var c := sm.albedo_color
 						var mx := maxf(c.r, maxf(c.g, c.b))
 						var mn := minf(c.r, minf(c.g, c.b))
 						var sat := (mx - mn) / maxf(mx, 0.001)
 						var lum := c.r * 0.299 + c.g * 0.587 + c.b * 0.114
 
-						var has_tangents: bool = false
-						if mi.mesh is ArrayMesh:
-							has_tangents = ((mi.mesh as ArrayMesh).surface_get_format(s) & Mesh.ARRAY_FORMAT_TANGENT) != 0
-
 						if is_plant:
 							if key.contains("trunk") or key.contains("bark") or key.contains("stem") or key.contains("wood") or (c.r > c.g * 1.06 and lum < 0.52):
-								_apply_pbr_detail(sm, "bark", 0.75, 0.90, 0.75, true, has_tangents)
+								_apply_pbr_detail(sm, "bark", 0.75, 0.90, 0.75, true, false)
 							else:
 								sm.albedo_color = Color("#4a8a2e").lerp(c, 0.35)
-								_apply_pbr_detail(sm, "foliage", 0.95, 0.78, 0.42, false, has_tangents)
+								_apply_pbr_detail(sm, "foliage", 0.95, 0.78, 0.42, false, false)
 								sm.backlight_enabled = true
 								sm.backlight = Color(0.24, 0.38, 0.14)
 						elif is_agent:
@@ -246,32 +248,34 @@ func _enhance_materials(node: Node, is_plant: bool, is_agent: bool, model_low: S
 								sm.roughness = 0.68
 								sm.metallic = 0.0
 							elif key.contains("boot") or key.contains("shoe") or key.contains("belt") or key.contains("leather") or (lum < 0.18 and c.r >= c.b):
-								_apply_pbr_detail(sm, "leather", 1.8, 0.65, 0.38, false, has_tangents)
+								_apply_pbr_detail(sm, "leather", 1.8, 0.65, 0.38, false, false)
 							else:
-								_apply_pbr_detail(sm, "fabric", 2.2, 0.84, 0.32, false, has_tangents)
+								_apply_pbr_detail(sm, "fabric", 2.2, 0.84, 0.32, false, false)
 						else:
 							# Buildings, stalls, walls, boats, and props — explicit names FIRST, color heuristics last
 							if key.contains("metal") or key.contains("iron") or key.contains("steel") or key.contains("anvil") or key.contains("lantern"):
-								_apply_pbr_detail(sm, "metal", 0.75, 0.42, 0.55, false, has_tangents)
+								_apply_pbr_detail(sm, "metal", 0.75, 0.42, 0.55, false, false)
 								sm.metallic = 0.72
 								sm.roughness = 0.44
 							elif key.contains("wood") or key.contains("beam") or key.contains("door") or key.contains("plank") or key.contains("fence") or key.contains("cart") or key.contains("crate") or key.contains("barrel") or key.contains("dock") or key.contains("boat"):
-								_apply_pbr_detail(sm, "painted_wood", 0.55, 0.84, 0.65, true, has_tangents)
+								_apply_pbr_detail(sm, "painted_wood", 0.55, 0.84, 0.65, true, false)
 							elif key.contains("roof") or key.contains("shingle") or key.contains("tile"):
 								var rtex := "thatch" if (model_low.contains("hut") or model_low.contains("barn") or model_low.contains("stable") or model_low.contains("mill")) else "rooftiles"
-								_apply_pbr_detail(sm, rtex, 0.42, 0.82, 0.72, true, has_tangents)
+								_apply_pbr_detail(sm, rtex, 0.42, 0.82, 0.72, true, false)
 							elif key.contains("stone") or key.contains("brick") or key.contains("chimney") or key.contains("foundation") or key.contains("well") or key.contains("tower"):
-								_apply_pbr_detail(sm, "stonewall", 0.35, 0.86, 0.78, true, has_tangents)
+								_apply_pbr_detail(sm, "stonewall", 0.35, 0.86, 0.78, true, false)
 							elif key.contains("plaster") or key.contains("white") or key.contains("beige") or key.contains("wall") or lum >= 0.60:
-								_apply_pbr_detail(sm, "plaster", 0.34, 0.88, 0.52, true, has_tangents)
+								_apply_pbr_detail(sm, "plaster", 0.34, 0.88, 0.52, true, false)
 							elif sat < 0.14:
-								_apply_pbr_detail(sm, "stonewall", 0.38, 0.86, 0.62, true, has_tangents)
+								_apply_pbr_detail(sm, "stonewall", 0.38, 0.86, 0.62, true, false)
 							elif c.r > c.g * 1.65 and c.r > c.b * 2.0:
-								_apply_pbr_detail(sm, "rooftiles", 0.42, 0.82, 0.72, true, has_tangents)
+								_apply_pbr_detail(sm, "rooftiles", 0.42, 0.82, 0.72, true, false)
 							else:
-								_apply_pbr_detail(sm, "painted_wood", 0.55, 0.84, 0.65, true, has_tangents)
+								_apply_pbr_detail(sm, "painted_wood", 0.55, 0.84, 0.65, true, false)
 					else:
 						sm.roughness = maxf(0.50, sm.roughness)
+						sm.metallic = minf(sm.metallic, 0.15)
+					_enhanced_mat_cache[cache_key] = sm
 					mi.set_surface_override_material(s, sm)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if is_plant else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	for ch in node.get_children():
@@ -581,7 +585,7 @@ func update_frame(delta: float, cam_pos: Vector3, sim_running: bool, terrain: Te
 			node.visible = dist < 260.0
 			if node.visible: vis_t0 += 1
 		elif bool(meta["is_struct"]):
-			if dist < 96.0:
+			if dist < 72.0:
 				node.visible = true
 				vis_t0 += 1
 			elif dist < 900.0 and b_idx < 400:
@@ -597,7 +601,7 @@ func update_frame(delta: float, cam_pos: Vector3, sim_running: bool, terrain: Te
 			else:
 				node.visible = false
 		elif bool(meta["is_tree"]):
-			if dist < 76.0:
+			if dist < 62.0:
 				node.visible = true
 				vis_t0 += 1
 			elif dist < 850.0 and t_idx < 600:

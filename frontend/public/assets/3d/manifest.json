@@ -6,12 +6,12 @@
     "https://polyhaven.com (CC0 1.0)",
     "https://github.com/trebeljahr/quaternius-showcase (CC0 1.0)"
   ],
-  "downloaded_at": "2026-12-28T15:59:17.817Z",
+  "downloaded_at": "2026-12-29T08:37:16.255Z",
   "count": 75,
   "texture_sets": 13,
-  "total_model_bytes": 50241612,
+  "total_model_bytes": 65000448,
   "total_texture_bytes": 27326813,
-  "total_bytes": 77568425,
+  "total_bytes": 92327261,
   "textures": [
     {
       "name": "grass",
@@ -240,8 +240,8 @@
       "source": "polyhaven:Barrel_01",
       "category": "prop",
       "targetHeightM": 1,
-      "label": "Wooden Barrel (PBR)",
-      "bytes": 52384,
+      "label": "Wooden Barrel (Photogrammetry)",
+      "bytes": 691964,
       "provider": "Poly Haven (CC0 1.0)"
     },
     {
@@ -525,12 +525,12 @@
     },
     {
       "file": "crate.glb",
-      "source": "quaternius:medieval_village_pack/Crate.glb",
+      "source": "polyhaven:wooden_crate_01",
       "category": "prop",
-      "targetHeightM": 0.9,
-      "label": "Wooden Crate",
-      "bytes": 35776,
-      "provider": "Quaternius (CC0 1.0)"
+      "targetHeightM": 0.85,
+      "label": "Wooden Crate (Photogrammetry)",
+      "bytes": 2274892,
+      "provider": "Poly Haven (CC0 1.0)"
     },
     {
       "file": "hay.glb",
@@ -543,12 +543,12 @@
     },
     {
       "file": "bench.glb",
-      "source": "quaternius:medieval_village_pack/Bench_1.glb",
+      "source": "polyhaven:painted_wooden_bench",
       "category": "prop",
       "targetHeightM": 0.9,
-      "label": "Timber Bench",
-      "bytes": 21952,
-      "provider": "Quaternius (CC0 1.0)"
+      "label": "Wooden Bench (Photogrammetry)",
+      "bytes": 1988600,
+      "provider": "Poly Haven (CC0 1.0)"
     },
     {
       "file": "bonfire.glb",
@@ -741,12 +741,12 @@
     },
     {
       "file": "rat.glb",
-      "source": "quaternius:easy_enemies_pack/Rat.glb",
+      "source": "polyhaven:street_rat",
       "category": "animal",
       "targetHeightM": 0.35,
-      "label": "Rat",
-      "bytes": 550764,
-      "provider": "Quaternius (CC0 1.0)"
+      "label": "Rat (Photogrammetry)",
+      "bytes": 3609120,
+      "provider": "Poly Haven (CC0 1.0)"
     },
     {
       "file": "snake.glb",
@@ -786,12 +786,12 @@
     },
     {
       "file": "bush.glb",
-      "source": "quaternius:nature_pack/Bush_1.glb",
+      "source": "polyhaven:shrub_01",
       "category": "flora",
       "targetHeightM": 1.6,
-      "label": "Shrub",
-      "bytes": 21348,
-      "provider": "Quaternius (CC0 1.0)"
+      "label": "Shrub (Photogrammetry)",
+      "bytes": 6876484,
+      "provider": "Poly Haven (CC0 1.0)"
     },
     {
       "file": "tree_palm.glb",

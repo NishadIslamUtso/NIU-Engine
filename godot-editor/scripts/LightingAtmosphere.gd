@@ -12,11 +12,11 @@ func _ready() -> void:
 	sun.rotation_degrees = Vector3(-42.0, -34.0, 0.0)
 	sun.light_color = Color(1.0, 0.96, 0.88)
 	sun.light_energy = 1.12
-	sun.light_angular_distance = 0.6
+	sun.light_angular_distance = 0.0
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_blend_splits = true
-	sun.directional_shadow_max_distance = 220.0
+	sun.directional_shadow_max_distance = 175.0
 	sun.shadow_bias = 0.04
 	sun.shadow_normal_bias = 1.2
 	add_child(sun)

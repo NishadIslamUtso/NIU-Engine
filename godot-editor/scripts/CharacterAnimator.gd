@@ -6,6 +6,9 @@ var rest_poses: Dictionary = {}
 var rest_global_basis: Dictionary = {}
 var rest_arm_dir: Dictionary = {}
 var bone_idx: Dictionary = {}
+var rig_up: Vector3 = Vector3.UP
+var rig_left: Vector3 = Vector3.LEFT
+var rig_fwd: Vector3 = Vector3.BACK
 var phase: float = 0.0
 var walk_blend: float = 0.0
 var hand_l_history: Array[Vector3] = []
@@ -44,19 +47,37 @@ func bind(root: Node, seed_phase: float) -> bool:
 		"l_foot": ["foot.l", "leftfoot", "ankle.l"],
 		"r_foot": ["foot.r", "rightfoot", "ankle.r"],
 	}
+	# Match patterns in STRICT priority order so "upperarm.l" always beats "shoulder.l"!
+	var bone_names: Array[String] = []
 	for i in range(skeleton.get_bone_count()):
-		var bn := skeleton.get_bone_name(i).to_lower()
-		for key in targets.keys():
-			if bone_idx.has(key):
-				continue
-			for pat in targets[key]:
-				if bn.contains(pat):
+		bone_names.append(skeleton.get_bone_name(i).to_lower())
+	for key in targets.keys():
+		var matched := false
+		for pat in targets[key]:
+			if matched:
+				break
+			for i in range(bone_names.size()):
+				if bone_names[i].contains(pat):
 					bone_idx[key] = i
 					rest_poses[key] = skeleton.get_bone_rest(i).basis.get_rotation_quaternion()
 					rest_global_basis[key] = skeleton.get_bone_global_rest(i).basis.orthonormalized()
+					matched = true
 					break
 
-	# Compute exact rig-agnostic character-space arm rest direction vectors!
+	# Detect exact skeleton-space basis (handles BOTH Z-up Quaternius GLBs AND Y-up Mixamo/MetaHuman GLBs!)
+	if bone_idx.has("head") and bone_idx.has("hips"):
+		var u := skeleton.get_bone_global_rest(int(bone_idx["head"])).origin - skeleton.get_bone_global_rest(int(bone_idx["hips"])).origin
+		if u.length_squared() > 1e-10:
+			rig_up = u.normalized()
+	if bone_idx.has("l_arm") and bone_idx.has("r_arm"):
+		var s := skeleton.get_bone_global_rest(int(bone_idx["l_arm"])).origin - skeleton.get_bone_global_rest(int(bone_idx["r_arm"])).origin
+		if s.length_squared() > 1e-10:
+			rig_left = s.normalized()
+	rig_fwd = rig_left.cross(rig_up).normalized()
+	if rig_fwd.length_squared() < 0.1:
+		rig_fwd = Vector3.BACK
+
+	# Compute exact rig-agnostic skeleton-space arm rest direction vectors!
 	for pair in [["l_arm", "l_fore"], ["r_arm", "r_fore"]]:
 		var ak: String = pair[0]
 		var fk: String = pair[1]
@@ -65,14 +86,14 @@ func bind(root: Node, seed_phase: float) -> bool:
 			if bone_idx.has(fk):
 				var f_orig := skeleton.get_bone_global_rest(int(bone_idx[fk])).origin
 				var dir := (f_orig - a_orig)
-				if dir.length_squared() > 0.0001:
+				if dir.length_squared() > 1e-10:
 					rest_arm_dir[ak] = dir.normalized()
 			if not rest_arm_dir.has(ak):
 				rest_arm_dir[ak] = (rest_global_basis[ak] as Basis).y.normalized()
 
-	# Immediately relax arms out of T-pose so even paused villagers stand naturally!
-	_apply_arm_dir("l_arm", Vector3(0.16, -0.98, 0.05))
-	_apply_arm_dir("r_arm", Vector3(-0.16, -0.98, -0.05))
+	# Immediately relax arms naturally at sides in the rig's ACTUAL coordinate frame!
+	_apply_arm_dir("l_arm", -rig_up * 0.98 + rig_left * 0.14 + rig_fwd * 0.04)
+	_apply_arm_dir("r_arm", -rig_up * 0.98 - rig_left * 0.14 + rig_fwd * 0.04)
 	return bone_idx.size() >= 4
 
 func _apply_arm_dir(key: String, target_char_dir: Vector3) -> void:
@@ -114,25 +135,27 @@ func update_pose(delta: float, sim_running: bool, speed_mps: float, activity: St
 	var stride_opp := sin(phase + PI)
 	var act := activity.to_lower()
 
-	# Determine arm swing Z in character space (positive = forward, negative = backward)
-	var l_swing := stride_opp * 0.56 * walk_blend
-	var r_swing := stride * 0.56 * walk_blend
-	var fore_l_bend := 0.22 + maxf(0.0, -stride_opp) * 0.32 * walk_blend
-	var fore_r_bend := 0.22 + maxf(0.0, -stride) * 0.32 * walk_blend
+	# Determine natural opposite-phase arm swing while walking; blend subtle gestures ONLY when standing still!
+	var l_swing := stride_opp * 0.42 * walk_blend
+	var r_swing := stride * 0.42 * walk_blend
+	var fore_l_bend := clampf(0.12 + maxf(0.0, -stride_opp) * 0.24 * walk_blend, 0.08, 0.42)
+	var fore_r_bend := clampf(0.12 + maxf(0.0, -stride) * 0.24 * walk_blend, 0.08, 0.42)
+	var still_blend := 1.0 - smoothstep(0.15, 0.55, walk_blend)
 
-	if act.contains("work") or act.contains("build") or act.contains("cut_wood") or act.contains("farm"):
-		r_swing = 0.52 + sin(phase * 1.4) * 0.38
-		fore_r_bend += 0.45
-	elif act.contains("cook") or act.contains("eat"):
-		r_swing = 0.62 + sin(phase * 1.6) * 0.18
-		fore_r_bend += 0.65
-		l_swing = 0.38
-	elif act.contains("social") or act.contains("sell") or act.contains("buy") or act.contains("learn"):
-		r_swing = 0.28 + sin(phase * 0.9) * 0.22
-		fore_r_bend += 0.32
+	if still_blend > 0.01:
+		if act.contains("work") or act.contains("build") or act.contains("cut_wood") or act.contains("farm"):
+			r_swing = lerpf(r_swing, 0.24 + sin(phase * 1.2) * 0.16, still_blend)
+			fore_r_bend = lerpf(fore_r_bend, clampf(0.28 + sin(phase * 1.2) * 0.10, 0.08, 0.42), still_blend)
+		elif act.contains("cook") or act.contains("eat"):
+			r_swing = lerpf(r_swing, 0.28 + sin(phase * 1.3) * 0.12, still_blend)
+			l_swing = lerpf(l_swing, 0.18, still_blend)
+			fore_r_bend = lerpf(fore_r_bend, 0.36, still_blend)
+		elif act.contains("social") or act.contains("sell") or act.contains("buy") or act.contains("learn"):
+			r_swing = lerpf(r_swing, 0.18 + sin(phase * 0.9) * 0.12, still_blend)
+			fore_r_bend = lerpf(fore_r_bend, 0.24, still_blend)
 
-	_apply_arm_dir("l_arm", Vector3(0.15, -0.96, l_swing))
-	_apply_arm_dir("r_arm", Vector3(-0.15, -0.96, r_swing))
+	_apply_arm_dir("l_arm", -rig_up * 0.96 + rig_left * 0.14 + rig_fwd * l_swing)
+	_apply_arm_dir("r_arm", -rig_up * 0.96 - rig_left * 0.14 + rig_fwd * r_swing)
 	_set_rot("l_fore", Quaternion(Vector3(1, 0, 0), -fore_l_bend))
 	_set_rot("r_fore", Quaternion(Vector3(1, 0, 0), -fore_r_bend))
 
