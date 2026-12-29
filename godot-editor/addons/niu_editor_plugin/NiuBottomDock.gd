@@ -18,6 +18,9 @@ signal rig_preview(clip: String, spd: float, paused: bool)
 signal rig_seek(t_norm: float)
 signal rig_clear_preview()
 signal inspect_skeleton_requested(id: String)
+signal focus_rig_requested(id: String)
+signal npc_selected(id: String)
+signal ai_bridge_toggled(enabled: bool)
 signal open_godot_settings(which: String)
 
 const PAINT_MATS := ["grass", "dirt", "mud", "sand", "stone", "path", "farmland", "clay"]
@@ -43,10 +46,14 @@ var _solver_states: Dictionary = {"chrono": false, "dem": false, "sph": false}
 var _rig_items: Array[Dictionary] = []
 var _rig_opt: OptionButton
 var _rig_clip_opt: OptionButton
+var _rig_cat_opt: OptionButton
+var _rig_all_clips: Array[String] = []
 var _rig_info: Label
 var _rig_bones: ItemList
 var _selected_rig_id := ""
 
+var _npc_items: Array[Dictionary] = []
+var _npc_opt: OptionButton
 var _npc_sel_lbl: Label
 var _npc_emo: RichTextLabel
 var _npc_bod: RichTextLabel
@@ -59,6 +66,8 @@ var _events_txt: RichTextLabel
 var _console_out: RichTextLabel
 var _plugins_list: ItemList
 var _selected_ent_id := ""
+var _last_cell := Vector2i(44, 50)
+var _ai_btn: Button
 
 func _init() -> void:
 	name = "NIU Studio"
@@ -109,6 +118,20 @@ func _build_ui() -> void:
 		var code: String = pr[1]
 		cb.pressed.connect(func(): if code.begins_with("t:"): tod_changed.emit(float(code.substr(2))) else: cmd_requested.emit(code))
 		climate_row.add_child(cb)
+	var item_row := HBoxContainer.new(); w_right.add_child(item_row)
+	var sc_btn := Button.new(); sc_btn.text = "Scoop Terrain -> Item"
+	sc_btn.pressed.connect(func():
+		var aid := _get_actor_id()
+		if not aid.is_empty(): cmd_requested.emit("scoop_terrain %s %d %d 0.35" % [aid, _last_cell.x, _last_cell.y])
+	)
+	item_row.add_child(sc_btn)
+	var pl_btn := Button.new(); pl_btn.text = "Place Terrain Item"
+	pl_btn.pressed.connect(func():
+		var aid := _get_actor_id()
+		var mat := _tool_param if _active_tool == "paint" else "sand"
+		if not aid.is_empty(): cmd_requested.emit("place_terrain %s %d %d %s 0.25" % [aid, _last_cell.x, _last_cell.y, mat])
+	)
+	item_row.add_child(pl_btn)
 
 	# 2. Physics & CUDA
 	var t2 := _make_tab("Physics & CUDA")
@@ -143,30 +166,52 @@ func _build_ui() -> void:
 			rig_selected.emit(_selected_rig_id)
 	)
 	sl.add_child(_rig_opt)
-	_rig_info = Label.new(); _rig_info.text = "Pick a rigged human (14 clips) or animal (12-13 clips)."; sl.add_child(_rig_info)
-	_rig_clip_opt = OptionButton.new(); sl.add_child(_rig_clip_opt)
+	_rig_info = Label.new(); _rig_info.text = "Pick a rigged human (45 UAL clips) or animal (12-13 clips)."; sl.add_child(_rig_info)
+	var clip_row := HBoxContainer.new(); sl.add_child(clip_row)
+	_rig_cat_opt = OptionButton.new(); _rig_cat_opt.custom_minimum_size = Vector2(115, 0)
+	for cat in ["All", "Locomotion", "Work & Social", "Combat", "Sit & Crouch"]: _rig_cat_opt.add_item(cat)
+	_rig_cat_opt.item_selected.connect(func(_i: int): _apply_rig_clip_filter())
+	clip_row.add_child(_rig_cat_opt)
+	_rig_clip_opt = OptionButton.new(); _rig_clip_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL; clip_row.add_child(_rig_clip_opt)
 	var sbtn := HBoxContainer.new(); sl.add_child(sbtn)
 	var p1 := Button.new(); p1.text = "Preview"; p1.pressed.connect(func(): if _rig_clip_opt.selected >= 0: rig_preview.emit(_rig_clip_opt.get_item_text(_rig_clip_opt.selected), 1.0, false)); sbtn.add_child(p1)
 	var p2 := Button.new(); p2.text = "Pause"; p2.pressed.connect(func(): if _rig_clip_opt.selected >= 0: rig_preview.emit(_rig_clip_opt.get_item_text(_rig_clip_opt.selected), 1.0, true)); sbtn.add_child(p2)
 	var p3 := Button.new(); p3.text = "Auto AI"; p3.pressed.connect(func(): rig_clear_preview.emit()); sbtn.add_child(p3)
-	var p4 := Button.new(); p4.text = "Inspect Skeleton3D"; p4.pressed.connect(func(): if not _selected_rig_id.is_empty(): inspect_skeleton_requested.emit(_selected_rig_id)); sbtn.add_child(p4)
+	var p4 := Button.new(); p4.text = "Inspect"; p4.pressed.connect(func(): if not _selected_rig_id.is_empty(): inspect_skeleton_requested.emit(_selected_rig_id)); sbtn.add_child(p4)
+	var p5 := Button.new(); p5.text = "Focus"; p5.pressed.connect(func(): if not _selected_rig_id.is_empty(): focus_rig_requested.emit(_selected_rig_id)); sbtn.add_child(p5)
 	_slider(sl, "Speed", 0.1, 2.5, 0.05, 1.0, "%.2fx", func(v): if _rig_clip_opt.selected >= 0: rig_preview.emit(_rig_clip_opt.get_item_text(_rig_clip_opt.selected), v, false))
 	_slider(sl, "Scrub", 0.0, 1.0, 0.01, 0.0, "%.2f", func(v): rig_seek.emit(v))
 	_rig_bones = ItemList.new(); _rig_bones.size_flags_horizontal = Control.SIZE_EXPAND_FILL; t3.add_child(_rig_bones)
 
 	# 4. NPC Mind & Emotions
 	var t4 := _make_tab("NPC Mind & Emotions")
-	var nl := VBoxContainer.new(); nl.custom_minimum_size = Vector2(260, 0); t4.add_child(nl)
-	_npc_sel_lbl = Label.new(); _npc_sel_lbl.text = "Select an NPC in 3D."; nl.add_child(_npc_sel_lbl)
+	var nl := VBoxContainer.new(); nl.custom_minimum_size = Vector2(310, 0); t4.add_child(nl)
+	_npc_opt = OptionButton.new()
+	_npc_opt.item_selected.connect(func(i: int):
+		if i >= 0 and i < _npc_items.size():
+			_selected_ent_id = String(_npc_items[i]["id"])
+			npc_selected.emit(_selected_ent_id)
+	)
+	nl.add_child(_npc_opt)
+	_npc_sel_lbl = Label.new(); _npc_sel_lbl.text = "Pick an NPC above or click in 3D."; _npc_sel_lbl.clip_text = true; nl.add_child(_npc_sel_lbl)
 	var nb := HBoxContainer.new(); nl.add_child(nb)
-	for pr in [["Heal", "heal"], ["Feed", "feed"]]:
+	for pr in [["Heal", "heal"], ["Feed", "feed"], ["Give Goods", "give"], ["Focus", "focus"]]:
 		var b := Button.new(); b.text = pr[0]
 		var act: String = pr[1]
-		b.pressed.connect(func(): if not _selected_ent_id.is_empty(): cmd_requested.emit("%s %s 30" % [act, _selected_ent_id]))
+		b.pressed.connect(func():
+			var aid := _get_actor_id()
+			if aid.is_empty(): return
+			if act == "focus": focus_rig_requested.emit(aid)
+			elif act == "give": cmd_requested.emit("give %s goods 5" % aid)
+			else: cmd_requested.emit("%s %s 30" % [act, aid])
+		)
 		nb.add_child(b)
 	var r_in := LineEdit.new(); r_in.placeholder_text = "Rule: curfew:22:06 | no_hit"
 	r_in.text_submitted.connect(func(tx: String): if not tx.strip_edges().is_empty(): cmd_requested.emit("rule add " + tx.strip_edges()); r_in.text = "")
 	nl.add_child(r_in)
+	var dr_in := LineEdit.new(); dr_in.placeholder_text = "Display rule: secrecy | rumor"
+	dr_in.text_submitted.connect(func(tx: String): if not tx.strip_edges().is_empty(): cmd_requested.emit("display_rule add " + tx.strip_edges()); dr_in.text = "")
+	nl.add_child(dr_in)
 	_npc_emo = RichTextLabel.new(); _npc_emo.size_flags_horizontal = Control.SIZE_EXPAND_FILL; _npc_emo.text = "Emotions (select an agent)"; t4.add_child(_npc_emo)
 	_npc_reg = RichTextLabel.new(); _npc_reg.size_flags_horizontal = Control.SIZE_EXPAND_FILL; _npc_reg.text = "Regulation & Display Rules"; t4.add_child(_npc_reg)
 
@@ -174,8 +219,28 @@ func _build_ui() -> void:
 	var t5 := _make_tab("Bodily & Medical")
 	_npc_bod = RichTextLabel.new(); _npc_bod.size_flags_horizontal = Control.SIZE_EXPAND_FILL; _npc_bod.text = "Bodily coupling state (select an agent)"; t5.add_child(_npc_bod)
 	var m_mid := VBoxContainer.new(); m_mid.custom_minimum_size = Vector2(220, 0); t5.add_child(m_mid)
+	var tr_b := Button.new(); tr_b.text = "Treat Selected"
+	tr_b.pressed.connect(func(): var aid := _get_actor_id(); if not aid.is_empty(): cmd_requested.emit("heal %s 40" % aid))
+	m_mid.add_child(tr_b)
+	var inf_b := Button.new(); inf_b.text = "Infect Selected"
+	inf_b.pressed.connect(func():
+		var aid := _get_actor_id()
+		if aid.is_empty(): return
+		var sel := _med_list.get_selected_items()
+		var dis := _med_list.get_item_text(sel[0]).split(" ")[0].to_lower() if not sel.is_empty() else "fever"
+		cmd_requested.emit("contagion infect %s %s 0.4" % [aid, dis])
+	)
+	m_mid.add_child(inf_b)
 	for pr in [["Contagion Stats", "contagion stats"], ["Contagion List", "contagion list"], ["Anatomy Help", "help"]]:
-		var b := Button.new(); b.text = pr[0]; var c: String = pr[1]; b.pressed.connect(func(): cmd_requested.emit(c)); m_mid.add_child(b)
+		var b := Button.new(); b.text = pr[0]; var c: String = pr[1]
+		b.pressed.connect(func():
+			if c == "contagion list":
+				var aid := _get_actor_id()
+				if not aid.is_empty(): cmd_requested.emit("contagion list " + aid)
+			else:
+				cmd_requested.emit(c)
+		)
+		m_mid.add_child(b)
 	_med_list = ItemList.new(); _med_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL; t5.add_child(_med_list)
 
 	# 6. Species & Ecology
@@ -192,6 +257,15 @@ func _build_ui() -> void:
 	_mats_list = ItemList.new(); _mats_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL; t7.add_child(_mats_list)
 	_recipes_list = ItemList.new(); _recipes_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL; t7.add_child(_recipes_list)
 	var ch_r := VBoxContainer.new(); ch_r.custom_minimum_size = Vector2(220, 0); t7.add_child(ch_r)
+	var cr := Button.new(); cr.text = "Craft Selected Recipe"
+	cr.pressed.connect(func():
+		var aid := _get_actor_id()
+		if aid.is_empty(): return
+		var sel := _recipes_list.get_selected_items()
+		var rname := _recipes_list.get_item_text(sel[0]).split(" ")[0] if not sel.is_empty() else "feast"
+		cmd_requested.emit("craft %s %s" % [aid, rname])
+	)
+	ch_r.add_child(cr)
 	var cp := Button.new(); cp.text = "Run Cantera+Reaktoro Probe"; cp.pressed.connect(func(): cmd_requested.emit("chem_probe")); ch_r.add_child(cp)
 	var dp := Button.new(); dp.text = "Run CUDA sm_86 DEM Probe"; dp.pressed.connect(func(): cmd_requested.emit("dem_probe")); ch_r.add_child(dp)
 
@@ -227,7 +301,16 @@ func _build_ui() -> void:
 	# 10. Scripts, Logic & Plugins
 	var t10 := _make_tab("Scripts & Plugins")
 	var sc_box := VBoxContainer.new(); sc_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; t10.add_child(sc_box)
-	var sc_edit := TextEdit.new(); sc_edit.placeholder_text = "# Core command script (one command per line)\nstats\nchem_probe"; sc_edit.size_flags_vertical = Control.SIZE_EXPAND_FILL; sc_box.add_child(sc_edit)
+	var sc_edit := TextEdit.new(); sc_edit.placeholder_text = "# Core command script (one command per line)\nstats\nchem_probe"; sc_edit.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var sc_presets := HBoxContainer.new(); sc_box.add_child(sc_presets)
+	for pr in [
+		["Village Census", "stats\ncontagion stats"],
+		["Chem Stress", "chem_probe\ndem_probe"],
+		["Hydraulic Erosion", "erode_hydraulic 6\nstats"],
+	]:
+		var pb := Button.new(); pb.text = pr[0]; var body: String = pr[1]
+		pb.pressed.connect(func(): sc_edit_put(sc_edit, body)); sc_presets.add_child(pb)
+	sc_box.add_child(sc_edit)
 	var sc_run := Button.new(); sc_run.text = "Run Script Lines"
 	sc_run.pressed.connect(func():
 		for ln in sc_edit.text.split("\n"):
@@ -236,10 +319,10 @@ func _build_ui() -> void:
 				cmd_requested.emit(cl)
 	)
 	sc_box.add_child(sc_run)
-	_plugins_list = ItemList.new(); _plugins_list.custom_minimum_size = Vector2(200, 0); t10.add_child(_plugins_list)
-	_plugins_list.add_item("example-terrace-pack (macro)")
-	_plugins_list.add_item("example-wasm (sandboxed)")
-	_plugins_list.add_item("example-native (signed)")
+	var pl_col := VBoxContainer.new(); pl_col.custom_minimum_size = Vector2(210, 0); t10.add_child(pl_col)
+	_plugins_list = ItemList.new(); _plugins_list.size_flags_vertical = Control.SIZE_EXPAND_FILL; pl_col.add_child(_plugins_list)
+	var pl_rel := Button.new(); pl_rel.text = "Reload Plugins"; pl_rel.pressed.connect(_scan_plugins); pl_col.add_child(pl_rel)
+	_scan_plugins()
 	_events_txt = RichTextLabel.new(); _events_txt.bbcode_enabled = true; _events_txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL; _events_txt.scroll_following = true; t10.add_child(_events_txt)
 
 	# 11. AI Bridge & Console + Native Godot Settings
@@ -251,6 +334,12 @@ func _build_ui() -> void:
 	var chips := HBoxContainer.new(); cl_box.add_child(chips)
 	for c in ["help", "stats", "chem_probe", "dem_probe"]:
 		var cb := Button.new(); cb.text = c; var cc: String = c; cb.pressed.connect(func(): cmd_requested.emit(cc)); chips.add_child(cb)
+	_ai_btn = Button.new(); _ai_btn.text = "Start AI Bridge (:19420)"; _ai_btn.toggle_mode = true
+	_ai_btn.toggled.connect(func(on: bool):
+		_ai_btn.text = "AI Bridge Active (:19420)" if on else "Start AI Bridge (:19420)"
+		ai_bridge_toggled.emit(on)
+	)
+	chips.add_child(_ai_btn)
 	var s_proj := Button.new(); s_proj.text = "Godot Project Settings"; s_proj.pressed.connect(func(): open_godot_settings.emit("project")); chips.add_child(s_proj)
 	var s_edit := Button.new(); s_edit.text = "Godot Editor Settings"; s_edit.pressed.connect(func(): open_godot_settings.emit("editor")); chips.add_child(s_edit)
 	_console_out = RichTextLabel.new(); _console_out.size_flags_vertical = Control.SIZE_EXPAND_FILL; _console_out.scroll_following = true; cl_box.add_child(_console_out)
@@ -331,17 +420,84 @@ func populate_rig_list(items: Array[Dictionary]) -> void:
 	for it in items:
 		_rig_opt.add_item("[%s] %s (%d clips)" % [str(it["type"]).substr(0, 1).to_upper(), str(it["name"]), int(it["clips"])])
 
+func populate_npc_list(items: Array[Dictionary]) -> void:
+	_npc_items.clear()
+	_npc_opt.clear()
+	for it in items:
+		if str(it.get("type", "")) == "human":
+			_npc_items.append(it)
+			_npc_opt.add_item(str(it.get("name", "NPC")))
+	if not _npc_items.is_empty() and _selected_ent_id.is_empty():
+		_selected_ent_id = String(_npc_items[0]["id"])
+
+func set_last_cell(cell: Vector2i) -> void:
+	_last_cell = cell
+
+func _get_actor_id() -> String:
+	if not _selected_ent_id.is_empty():
+		return _selected_ent_id
+	if not _npc_items.is_empty():
+		return String(_npc_items[0]["id"])
+	return ""
+
+func sc_edit_put(ed: TextEdit, txt: String) -> void:
+	if ed != null:
+		ed.text = txt
+
+func _scan_plugins() -> void:
+	if _plugins_list == null:
+		return
+	_plugins_list.clear()
+	var root_path := ProjectSettings.globalize_path("res://../plugins")
+	var da := DirAccess.open(root_path)
+	if da == null:
+		_plugins_list.add_item("(plugins/ dir missing)")
+		return
+	da.list_dir_begin()
+	var nm := da.get_next()
+	while not nm.is_empty():
+		if da.current_is_dir() and not nm.begins_with("."):
+			var kind := "pack"
+			var mpath := root_path.path_join(nm).path_join("plugin.json")
+			if FileAccess.file_exists(mpath):
+				var f := FileAccess.open(mpath, FileAccess.READ)
+				if f:
+					var parsed = JSON.parse_string(f.get_as_text())
+					f.close()
+					if typeof(parsed) == TYPE_DICTIONARY:
+						kind = str(parsed.get("kind", parsed.get("type", "pack")))
+			_plugins_list.add_item("%s (%s)" % [nm, kind])
+		nm = da.get_next()
+	da.list_dir_end()
+	if _plugins_list.item_count == 0:
+		_plugins_list.add_item("(no plugins found)")
+
+func _apply_rig_clip_filter() -> void:
+	_rig_clip_opt.clear()
+	var cat := _rig_cat_opt.get_item_text(_rig_cat_opt.selected) if _rig_cat_opt != null and _rig_cat_opt.selected >= 0 else "All"
+	for c in _rig_all_clips:
+		var cl := c.to_lower()
+		var keep := true
+		match cat:
+			"Locomotion": keep = cl.contains("walk") or cl.contains("jog") or cl.contains("sprint") or cl.contains("run") or cl.contains("swim") or cl.contains("jump") or cl.contains("push") or cl.contains("gallop") or cl.contains("roll")
+			"Work & Social": keep = cl.contains("idle") or cl.contains("talk") or cl.contains("interact") or cl.contains("fix") or cl.contains("pickup") or cl.contains("work") or cl.contains("cook") or cl.contains("farm") or cl.contains("build") or cl.contains("dance") or cl.contains("eat") or cl.contains("cut")
+			"Combat": keep = cl.contains("sword") or cl.contains("punch") or cl.contains("pistol") or cl.contains("hit") or cl.contains("death") or cl.contains("fight") or cl.contains("attack") or cl.contains("spell")
+			"Sit & Crouch": keep = cl.contains("sit") or cl.contains("crouch") or cl.contains("sleep") or cl.contains("driv")
+		if keep:
+			_rig_clip_opt.add_item(c)
+
 func show_rig_detail(info: Dictionary) -> void:
-	_rig_clip_opt.clear(); _rig_bones.clear()
+	_rig_all_clips.clear(); _rig_clip_opt.clear(); _rig_bones.clear()
 	if not info.get("ok", false):
 		_rig_info.text = str(info.get("error", "No rig")); return
 	_selected_rig_id = str(info.get("id", ""))
-	for c in info.get("clips", []): _rig_clip_opt.add_item(str(c))
+	for c in info.get("clips", []): _rig_all_clips.append(str(c))
+	_apply_rig_clip_filter()
 	for i in range(_rig_clip_opt.item_count):
 		if _rig_clip_opt.get_item_text(i) == str(info.get("current_clip", "")):
 			_rig_clip_opt.selected = i; break
 	for bn in info.get("bones", []): _rig_bones.add_item(str(bn))
-	_rig_info.text = "%s · %d bones · %d clips" % [str(info["name"]), int(info["bone_count"]), _rig_clip_opt.item_count]
+	_rig_info.text = "%s · %d bones · %d clips" % [str(info["name"]), int(info["bone_count"]), _rig_all_clips.size()]
 
 func show_entity_detail(d: Dictionary) -> void:
 	if not d.get("ok", false): return

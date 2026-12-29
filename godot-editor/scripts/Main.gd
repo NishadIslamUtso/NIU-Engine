@@ -34,6 +34,7 @@ var _brush_strength: float = 0.8
 var _hover_timer: float = 0.0
 var _selected_id: String = ""
 var _rig_preview_id: String = ""
+var _editor_ai_bridge_on: bool = false
 var _last_cam_pos := Vector3(534.0, 50.0, 720.0)
 
 const SETTINGS_FILE := "res://user_settings.json"
@@ -361,6 +362,8 @@ func _on_viewport_click(screen_pos: Vector2) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _is_editor:
+		if _editor_ai_bridge_on:
+			_poll_ai_requests()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var fo := get_viewport().gui_get_focus_owner()
@@ -399,6 +402,8 @@ func _process(delta: float) -> void:
 		audio_mgr.set_water_proximity(clampf(1.0 - cam_alt / 85.0, 0.08, 1.0))
 
 	if _is_editor:
+		if _editor_ai_bridge_on:
+			_poll_ai_requests()
 		return
 
 	_hud_timer += delta
@@ -560,6 +565,16 @@ func editor_reset_world() -> void:
 	if sim == null: return
 	sim.reset_world()
 	_rebuild_full_world()
+
+func editor_start_ai_bridge(port: int = 19420) -> bool:
+	if sim == null: return false
+	if _editor_ai_bridge_on: return true
+	var ok := bool(sim.start_ai_bridge(port))
+	_editor_ai_bridge_on = ok
+	return ok
+
+func editor_is_ai_bridge_on() -> bool:
+	return _editor_ai_bridge_on
 
 func _poll_ai_requests() -> void:
 	for _i in range(4):

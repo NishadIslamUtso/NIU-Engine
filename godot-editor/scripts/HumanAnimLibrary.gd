@@ -16,10 +16,48 @@ const CLIP_NAMES := [
 	"Eat", "Sit", "Talk", "Carry", "Build", "Fight", "Sleep",
 ]
 
+const UAL_PATH := "res://assets/3d/ual_godot_standard.glb"
+const UAL_ONE_SHOT_CLIPS := {
+	"Death01": true, "Jump_Start": true, "Jump_Land": true,
+	"Sitting_Enter": true, "Sitting_Exit": true,
+	"Spell_Simple_Enter": true, "Spell_Simple_Exit": true,
+	"Hit_Chest": true, "Hit_Head": true, "Roll": true, "Roll_RM": true,
+	"Pistol_Reload": true, "Pistol_Shoot": true, "Punch_Enter": true,
+}
+const UAL_TO_KEY := {
+	"DEF-hips": "hips",
+	"DEF-spine.001": "abdomen",
+	"DEF-spine.002": "spine",
+	"DEF-spine.003": "chest",
+	"DEF-neck": "neck",
+	"DEF-head": "head",
+	"DEF-shoulder.L": "l_shoulder",
+	"DEF-shoulder.R": "r_shoulder",
+	"DEF-upper_arm.L": "l_arm",
+	"DEF-upper_arm.R": "r_arm",
+	"DEF-forearm.L": "l_fore",
+	"DEF-forearm.R": "r_fore",
+	"DEF-hand.L": "l_hand",
+	"DEF-hand.R": "r_hand",
+	"DEF-thigh.L": "l_thigh",
+	"DEF-thigh.R": "r_thigh",
+	"DEF-shin.L": "l_shin",
+	"DEF-shin.R": "r_shin",
+	"DEF-foot.L": "l_foot",
+	"DEF-foot.R": "r_foot",
+}
+
+static var _ual_cache: Dictionary = {}
+
 static var _patterns := {
 	"hips": ["hips", "pelvis", "root"],
-	"spine": ["torso", "spine", "chest", "abdomen"],
+	"abdomen": ["abdomen", "spine1", "spine.001"],
+	"spine": ["torso", "spine2", "spine.002", "spine"],
+	"chest": ["chest", "upperchest", "spine3", "spine.003"],
+	"neck": ["neck"],
 	"head": ["head", "neck"],
+	"l_shoulder": ["shoulder.l", "leftshoulder", "clavicle.l"],
+	"r_shoulder": ["shoulder.r", "rightshoulder", "clavicle.r"],
 	"l_arm": ["upperarm.l", "upper_arm.l", "leftarm", "l_upperarm", "shoulder.l"],
 	"r_arm": ["upperarm.r", "upper_arm.r", "rightarm", "r_upperarm", "shoulder.r"],
 	"l_fore": ["lowerarm.l", "forearm.l", "leftforearm", "l_forearm"],
@@ -188,7 +226,197 @@ static func _key_track(anim: Animation, tracks: Dictionary, sk: Skeleton3D, sk_p
 		tracks["map"][key] = tr
 	anim.rotation_track_insert_key(tr, t, q)
 
+static func _find_node_by_type(root: Node, want_skel: bool) -> Node:
+	if (want_skel and root is Skeleton3D) or (not want_skel and root is AnimationPlayer):
+		return root
+	for ch in root.get_children():
+		var found := _find_node_by_type(ch, want_skel)
+		if found != null:
+			return found
+	return null
+
+static func _load_ual_source() -> Dictionary:
+	if not _ual_cache.is_empty():
+		return _ual_cache
+	if not ResourceLoader.exists(UAL_PATH):
+		return {}
+	var packed := load(UAL_PATH) as PackedScene
+	if packed == null:
+		return {}
+	var inst := packed.instantiate()
+	if inst == null:
+		return {}
+	var usk := _find_node_by_type(inst, true) as Skeleton3D
+	var uap := _find_node_by_type(inst, false) as AnimationPlayer
+	if usk == null or uap == null:
+		inst.free()
+		return {}
+
+	var rest_rot: Dictionary = {}
+	var global_basis: Dictionary = {}
+	var hips_rest_pos := Vector3.ZERO
+	var hips_h := 0.85
+	var u_hips := usk.find_bone("DEF-hips")
+	var u_foot := usk.find_bone("DEF-foot.L")
+	if u_hips >= 0:
+		hips_rest_pos = usk.get_bone_rest(u_hips).origin
+		if u_foot >= 0:
+			hips_h = maxf(0.1, usk.get_bone_global_rest(u_hips).origin.y - usk.get_bone_global_rest(u_foot).origin.y)
+	for ub in UAL_TO_KEY.keys():
+		var bi := usk.find_bone(ub)
+		if bi >= 0:
+			rest_rot[ub] = usk.get_bone_rest(bi).basis.get_rotation_quaternion().normalized()
+			global_basis[ub] = usk.get_bone_global_rest(bi).basis.orthonormalized()
+
+	var anims: Dictionary = {}
+	for cn in uap.get_animation_list():
+		var s := str(cn)
+		if s == "RESET" or s == "A_TPose":
+			continue
+		var a := uap.get_animation(cn)
+		if a == null:
+			continue
+		var rot_tracks: Dictionary = {}
+		var hips_pos_times: Array[float] = []
+		var hips_pos_vals: Array[Vector3] = []
+		for ti in range(a.get_track_count()):
+			var tp := str(a.track_get_path(ti))
+			var col := tp.rfind(":")
+			if col < 0:
+				continue
+			var bname := tp.substr(col + 1)
+			var ttype := a.track_get_type(ti)
+			if ttype == Animation.TYPE_ROTATION_3D and UAL_TO_KEY.has(bname):
+				var kc := a.track_get_key_count(ti)
+				var ts: Array[float] = []
+				var qs: Array[Quaternion] = []
+				for ki in range(kc):
+					ts.append(a.track_get_key_time(ti, ki))
+					qs.append((a.track_get_key_value(ti, ki) as Quaternion).normalized())
+				rot_tracks[bname] = {"times": ts, "quats": qs}
+			elif ttype == Animation.TYPE_POSITION_3D and bname == "DEF-hips":
+				var kc2 := a.track_get_key_count(ti)
+				for ki in range(kc2):
+					hips_pos_times.append(a.track_get_key_time(ti, ki))
+					hips_pos_vals.append(a.track_get_key_value(ti, ki) as Vector3)
+		anims[s] = {
+			"length": a.length,
+			"rot_tracks": rot_tracks,
+			"hips_pos_times": hips_pos_times,
+			"hips_pos_vals": hips_pos_vals,
+		}
+	inst.free()
+	_ual_cache = {
+		"rest_rot": rest_rot,
+		"global_basis": global_basis,
+		"hips_rest_pos": hips_rest_pos,
+		"hips_h": hips_h,
+		"b_src": Basis(Vector3.RIGHT, Vector3.UP, Vector3.BACK),
+		"anims": anims,
+	}
+	return _ual_cache
+
+static func build_ual_retargeted_library(sk: Skeleton3D, sk_path: String, rig: Dictionary) -> AnimationLibrary:
+	var ual := _load_ual_source()
+	if ual.is_empty():
+		return null
+	var bidx: Dictionary = rig["bone_idx"]
+	if not bidx.has("hips") or not bidx.has("l_arm") or not bidx.has("l_thigh"):
+		return null
+
+	var r_left: Vector3 = (rig["rig_left"] as Vector3).normalized()
+	var r_up: Vector3 = (rig["rig_up"] as Vector3).normalized()
+	var r_fwd: Vector3 = (rig["rig_fwd"] as Vector3).normalized()
+	var b_dst := Basis(r_left, r_up, r_fwd)
+	if b_dst.determinant() < 0.0:
+		b_dst = Basis(-r_left, r_up, r_fwd)
+	b_dst = b_dst.orthonormalized()
+	var b_src: Basis = ual["b_src"]
+	var c_mat := (b_dst * b_src.inverse()).orthonormalized()
+	var c_inv := c_mat.inverse()
+
+	var u_rest: Dictionary = ual["rest_rot"]
+	var u_gb: Dictionary = ual["global_basis"]
+	var t_rest: Dictionary = rig["rest_rot"]
+	var t_gb: Dictionary = rig["global_basis"]
+
+	# Precompute exact per-bone similarity conjugation matrices once for all 45 clips
+	var bone_maps: Dictionary = {}
+	for ub in UAL_TO_KEY.keys():
+		var t_key: String = UAL_TO_KEY[ub]
+		if not bidx.has(t_key) or not u_gb.has(ub) or not t_gb.has(t_key):
+			continue
+		var gu: Basis = u_gb[ub]
+		var gt: Basis = t_gb[t_key]
+		bone_maps[ub] = {
+			"t_key": t_key,
+			"t_name": sk.get_bone_name(int(bidx[t_key])),
+			"m_left": gt.inverse() * c_mat * gu,
+			"m_right": gu.inverse() * c_inv * gt,
+			"qu_rest_inv": (u_rest[ub] as Quaternion).inverse(),
+			"qt_rest": t_rest[t_key] as Quaternion,
+		}
+
+	var t_hips_idx := int(bidx["hips"])
+	var t_hips_rest_pos: Vector3 = sk.get_bone_rest(t_hips_idx).origin
+	var t_hips_parent := sk.get_bone_parent(t_hips_idx)
+	var t_hips_parent_basis: Basis = sk.get_bone_global_rest(t_hips_parent).basis.orthonormalized() if t_hips_parent >= 0 else Basis.IDENTITY
+	var t_hips_parent_inv := t_hips_parent_basis.inverse()
+	var t_hips_h := 0.85
+	var foot_key := "l_foot" if bidx.has("l_foot") else ("r_foot" if bidx.has("r_foot") else "")
+	if not foot_key.is_empty():
+		var dh := sk.get_bone_global_rest(t_hips_idx).origin - sk.get_bone_global_rest(int(bidx[foot_key])).origin
+		t_hips_h = maxf(0.001, dh.dot(r_up))
+	var h_ratio := t_hips_h / maxf(float(ual["hips_h"]), 0.1)
+	var u_hips_rest_pos: Vector3 = ual["hips_rest_pos"]
+
+	var lib := AnimationLibrary.new()
+	var anims: Dictionary = ual["anims"]
+	var sorted_names := anims.keys()
+	sorted_names.sort()
+	for cn in sorted_names:
+		var ad: Dictionary = anims[cn]
+		var anim := Animation.new()
+		anim.length = maxf(0.05, float(ad["length"]))
+		anim.loop_mode = Animation.LOOP_NONE if UAL_ONE_SHOT_CLIPS.has(cn) else Animation.LOOP_LINEAR
+		var rtracks: Dictionary = ad["rot_tracks"]
+		for ub in rtracks.keys():
+			if not bone_maps.has(ub):
+				continue
+			var bm: Dictionary = bone_maps[ub]
+			var tr := anim.add_track(Animation.TYPE_ROTATION_3D)
+			anim.track_set_path(tr, NodePath("%s:%s" % [sk_path, String(bm["t_name"])]))
+			anim.track_set_interpolation_type(tr, Animation.INTERPOLATION_LINEAR)
+			var m_l: Basis = bm["m_left"]
+			var m_r: Basis = bm["m_right"]
+			var qu_inv: Quaternion = bm["qu_rest_inv"]
+			var qt_r: Quaternion = bm["qt_rest"]
+			var ts: Array = rtracks[ub]["times"]
+			var qs: Array = rtracks[ub]["quats"]
+			for ki in range(ts.size()):
+				var dq_u := (qu_inv * (qs[ki] as Quaternion)).normalized()
+				var r_dst := (m_l * Basis(dq_u) * m_r).orthonormalized()
+				var qt := (qt_r * r_dst.get_rotation_quaternion()).normalized()
+				anim.rotation_track_insert_key(tr, float(ts[ki]), qt)
+
+		var hpt: Array = ad["hips_pos_times"]
+		var hpv: Array = ad["hips_pos_vals"]
+		if hpt.size() > 0:
+			var ptr := anim.add_track(Animation.TYPE_POSITION_3D)
+			anim.track_set_path(ptr, NodePath("%s:%s" % [sk_path, sk.get_bone_name(t_hips_idx)]))
+			anim.track_set_interpolation_type(ptr, Animation.INTERPOLATION_LINEAR)
+			for ki in range(hpt.size()):
+				var dy := ((hpv[ki] as Vector3) - u_hips_rest_pos).y
+				var dp_local := t_hips_parent_inv * (r_up * (dy * h_ratio))
+				anim.position_track_insert_key(ptr, float(hpt[ki]), t_hips_rest_pos + dp_local)
+
+		lib.add_animation(str(cn), anim)
+	return lib
+
 static func build_library(sk: Skeleton3D, sk_path: String, rig: Dictionary) -> AnimationLibrary:
+	var ual_lib := build_ual_retargeted_library(sk, sk_path, rig)
+	if ual_lib != null and ual_lib.get_animation_list().size() >= 20:
+		return ual_lib
 	var lib := AnimationLibrary.new()
 	var up: Vector3 = rig["rig_up"]
 	var left: Vector3 = rig["rig_left"]

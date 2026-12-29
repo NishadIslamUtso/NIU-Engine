@@ -132,10 +132,35 @@ func _connect_panel() -> void:
 			EditorInterface.get_selection().add_node(sk)
 			EditorInterface.inspect_object(sk)
 	)
+	_bottom_panel.focus_rig_requested.connect(func(id):
+		var m := _get_main()
+		if m == null: return
+		var pos: Vector3 = m.editor_get_entity_pos(id) + Vector3(0.0, 1.0, 0.0)
+		var vp_cam := EditorInterface.get_editor_viewport_3d(0).get_camera_3d()
+		if vp_cam != null:
+			vp_cam.global_position = pos + Vector3(2.8, 1.2, 3.2)
+			vp_cam.look_at(pos, Vector3.UP)
+	)
+	_bottom_panel.npc_selected.connect(func(id):
+		var m := _get_main()
+		if m != null:
+			_bottom_panel.show_entity_detail(m.editor_get_entity_detail(id))
+			var ri: Dictionary = m.editor_get_rig_info(id)
+			if ri.get("ok", false): _bottom_panel.show_rig_detail(ri)
+	)
+	_bottom_panel.ai_bridge_toggled.connect(func(on):
+		var m := _get_main()
+		if m == null: return
+		if on:
+			var ok: bool = m.editor_start_ai_bridge(19420)
+			_bottom_panel.append_output("ai_bridge", {"ok": ok, "output": "Listening on http://127.0.0.1:19420" if ok else "Failed to bind port 19420"})
+		else:
+			_bottom_panel.append_output("ai_bridge", {"ok": true, "output": "AI Bridge remains bound until Editor closes (stop polling disabled only on restart)"})
+	)
 	_bottom_panel.open_godot_settings.connect(func(which):
 		if which == "project":
 			EditorInterface.get_base_control().get_tree().call_group("_editor", "show_project_settings")
-		_bottom_panel.append_output("settings", {"ok": true, "output": "Use Godot top menu: %s" % ("Project → Project Settings" if which == "project" else "Editor → Editor Settings")})
+		_bottom_panel.append_output("settings", {"ok": true, "output": "Open via Godot top menu: %s" % ("Project → Project Settings" if which == "project" else "Editor → Editor Settings")})
 	)
 
 func _process(delta: float) -> void:
@@ -153,6 +178,7 @@ func _process(delta: float) -> void:
 		_bottom_panel.populate_registries(m.editor_get_registries())
 		var rigs: Array[Dictionary] = m.editor_get_rigged_list()
 		_bottom_panel.populate_rig_list(rigs)
+		_bottom_panel.populate_npc_list(rigs)
 		if not rigs.is_empty():
 			_bottom_panel.show_rig_detail(m.editor_get_rig_info(String(rigs[0]["id"])))
 	_bottom_panel.update_audit(m.editor_get_audit())
@@ -187,6 +213,7 @@ func _forward_3d_gui_input(viewport_camera: Camera3D, event: InputEvent) -> int:
 				return AFTER_GUI_INPUT_PASS
 			var hit2: Dictionary = m.editor_raycast(orig, dir)
 			if hit2.get("hit", false):
+				_bottom_panel.set_last_cell(hit2["cell"])
 				m.editor_apply_brush(_active_tool, _tool_param, _brush_radius, _brush_strength, hit2["cell"], hit2["pos"])
 				_bottom_panel.update_audit(m.editor_get_audit())
 				return AFTER_GUI_INPUT_STOP

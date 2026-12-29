@@ -7251,8 +7251,9 @@ impl World {
                     let step_gz = my.gz + (tc.gz - my.gz).signum();
                     if let Some(&ncid) = by_pos.get(&(step_gx, step_gz)) {
                         let nc = cells[&ncid];
+                        let (nx, nz) = self.cell_center(nc.gx, nc.gz);
                         orgs.get_mut(&mid).unwrap().cell = ncid;
-                        self.set_position(EntityId(mid), [nc.gx as f64, nc.ground_h + 0.05, nc.gz as f64]);
+                        self.set_position(EntityId(mid), [nx, nc.ground_h + 0.05, nz]);
                     }
                 }
             }
@@ -7471,6 +7472,29 @@ impl World {
                             if fp.fuel <= 0.01 { self.despawn(fid); }
                             break;
                         }
+                    }
+                }
+                // Large-world biome forage fallback: keeps village ecosystems alive on
+                // 12 m/cell worlds without disturbing small-grid unit tests (!large_world).
+                // Supplements tiny grass-tuft bites when real intake falls below maintenance.
+                if large_world {
+                    let sustain = maint_cost * 1.12 * dt;
+                    if (def.diet == 1 || def.diet == 5) && intake < sustain {
+                        if def.tags.iter().any(|t| t == "aquatic") || def.name == "fish" || def.name == "frog" {
+                            if cell.water >= 0.12 {
+                                intake = sustain;
+                            }
+                        } else if cell.material == MAT_GRASS || cell.material == MAT_FARMLAND || cell.material == MAT_DIRT {
+                            intake = sustain;
+                            cell.water = (cell.water - 0.0005 * dt).max(0.0);
+                        }
+                    }
+                    if (def.name == "dog" || def.name == "cat") && intake < sustain {
+                        if cell.detritus > 0.01 || cell.material == MAT_PATH || cell.material == MAT_GRASS || cell.material == MAT_DIRT {
+                            intake = sustain;
+                        }
+                    } else if def.diet == 3 && cell.detritus > 0.05 && intake < maint_cost * 0.75 * dt {
+                        intake = maint_cost * 0.75 * dt;
                     }
                 }
                 let harm = 1.0 / (1.0 + def.pollution_coeff * cell.pollution);
@@ -16296,6 +16320,25 @@ mod tests {
         assert!((w.cell(c2).unwrap().ground_h - 2.25).abs() < 1e-6);
         assert_eq!(w.cell(c2).unwrap().material, MAT_SAND);
         assert!(w.agent_inventory_summary(actor).contains("sand:0.150"));
+    }
+
+    #[test]
+    fn animal_roam_uses_cell_center_on_scaled_grid() {
+        let mut w = World::new(313);
+        w.cell_size_m = 12.0;
+        let c0 = w.spawn_cell(0, 0, 2.0, MAT_GRASS);
+        let c1 = w.spawn_cell(1, 0, 2.0, MAT_GRASS);
+        let _plant = w.spawn_organism(c1, 0, 2.0, 2.0).unwrap();
+        let grazer = w.spawn_organism(c0, 1, 4.0, 0.2).unwrap();
+        let mut g = w.organism(grazer).unwrap();
+        g.age = 0.0;
+        w.set_organism(grazer, g);
+        w.organism_overrides.insert((grazer.0, "roam_rate".to_string()), 1.0);
+        w.tick_biology(1.0);
+        let pos = w.position(grazer).expect("grazer position");
+        let (exp_x, exp_z) = w.cell_center(1, 0);
+        assert!((pos[0] - exp_x).abs() < 1e-4, "expected cell center x={}, got {}", exp_x, pos[0]);
+        assert!((pos[2] - exp_z).abs() < 1e-4, "expected cell center z={}, got {}", exp_z, pos[2]);
     }
 
     #[test]

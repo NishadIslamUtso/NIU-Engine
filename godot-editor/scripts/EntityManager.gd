@@ -546,7 +546,10 @@ func sync_from_packed(data: Dictionary, terrain: TerrainRenderer, full_rebuild: 
 		var is_struct := (tp == "structure" or tp == "parcel") and (key_str.contains("house") or key_str.contains("hall") or key_str.contains("inn") or key_str.contains("clinic") or key_str.contains("school") or key_str.contains("tower") or key_str.contains("mill") or key_str.contains("market") or key_str.contains("barn") or key_str.contains("cottage") or key_str.contains("hut") or key_str.contains("gate") or key_str.contains("forge") or key_str.contains("bakery") or key_str.contains("courthouse") or key_str.contains("treasury") or key_str.contains("shop") or key_str.contains("smithy") or key_str.contains("shrine") or key_str.contains("watchhouse"))
 		var is_small_prop := key_str.contains("fruit:") or key_str.contains("eggs:") or key_str.contains("lantern") or key_str.contains("chair") or key_str.contains("bed") or key_str.contains("wardrobe") or key_str.contains("stove") or key_str.contains("pot") or key_str.contains("table") or key_str.contains("barrel") or key_str.contains("crate") or key_str.contains("bench") or key_str.contains("hay") or key_str.contains("fence") or key_str.contains("cart") or key_str.contains("bonfire") or key_str.contains("log") or key_str.contains("rock") or key_str.contains("anvil") or key_str.contains("loom")
 		var skip_building_lod := key_str.contains("farm_plot") or key_str.contains("farmland") or key_str.contains("dock") or key_str.contains("bridge") or key_str.contains("boat") or key_str.contains("barge") or key_str.contains("pier") or key_str.contains("field") or key_str.contains("kiln") or key_str.contains("trash")
-		var is_tree := tp == "organism" and heights[i] >= 2.8
+		var is_bridge_or_dock := key_str.contains("bridge") or key_str.contains("dock") or key_str.contains("pier")
+		var is_market_stall := is_struct and (key_str.contains("stall") or key_str.contains("market_stall"))
+		var is_landmark := is_struct and not is_market_stall and (key_str.contains("market") or key_str.contains("town hall") or key_str.contains("townhall") or key_str.contains("courthouse") or key_str.contains("treasury") or key_str.contains("guild") or key_str.contains("mill") or key_str.contains("watchhouse") or key_str.contains("watchtower"))
+		var is_tree := tp == "organism" and (key_str.contains("tree") or key_str.contains("oak") or key_str.contains("pine") or key_str.contains("palm") or key_str.contains("birch") or key_str.contains("willow"))
 		var is_micro_org := tp == "organism" and (key_str.contains("bacteria") or key_str.contains("virus") or key_str.contains("plankton"))
 		var is_tiny_org := tp == "organism" and not is_tree and not is_micro_org and (key_str.contains("grass") or key_str.contains("plant") or key_str.contains("shrub") or key_str.contains("fungi") or key_str.contains("mushroom") or key_str.contains("fern") or key_str.contains("insect") or key_str.contains("ant") or key_str.contains("beetle") or key_str.contains("butterfly") or key_str.contains("frog") or key_str.contains("rat") or key_str.contains("bird") or key_str.contains("chicken"))
 		var is_animal := tp == "organism" and not is_tree and not is_micro_org
@@ -563,6 +566,8 @@ func sync_from_packed(data: Dictionary, terrain: TerrainRenderer, full_rebuild: 
 			var gy := terrain.sample_height(pos.x, pos.z)
 			if tp == "agent" or tp == "organism":
 				pos.y = gy
+			elif is_bridge_or_dock:
+				pos.y = maxf(gy - 0.06, terrain.water_level - 0.15)
 			elif (is_struct or skip_building_lod) and not is_boat:
 				pos.y = gy - 0.06
 			elif (tp == "structure" or tp == "parcel") and not is_boat and absf(pos.y - gy) < 6.0:
@@ -586,6 +591,8 @@ func sync_from_packed(data: Dictionary, terrain: TerrainRenderer, full_rebuild: 
 				"mass": masses[i], "health": healths[i], "org_height": heights[i],
 				"visible": vis, "is_struct": is_struct, "is_small_prop": is_small_prop,
 				"skip_building_lod": skip_building_lod, "is_tree": is_tree,
+				"is_landmark": is_landmark, "is_market_stall": is_market_stall,
+				"is_bridge_or_dock": is_bridge_or_dock,
 				"is_micro_org": is_micro_org, "is_tiny_org": is_tiny_org,
 				"is_animal": is_animal, "is_boat": is_boat,
 			}
@@ -604,6 +611,8 @@ func sync_from_packed(data: Dictionary, terrain: TerrainRenderer, full_rebuild: 
 				_curr_speed[id] = dist_xz / maxf(_tick_period, 0.14)
 			if tp == "agent" or tp == "organism":
 				pos.y = terrain.sample_height(pos.x, pos.z)
+			elif is_bridge_or_dock:
+				pos.y = maxf(terrain.sample_height(pos.x, pos.z) - 0.06, terrain.water_level - 0.15)
 			elif (is_struct or skip_building_lod) and not is_boat:
 				pos.y = terrain.sample_height(pos.x, pos.z) - 0.06
 			elif (tp == "structure" or tp == "parcel") and not is_boat:
@@ -713,8 +722,11 @@ func update_frame(delta: float, cam_pos: Vector3, sim_running: bool, terrain: Te
 		elif bool(meta["is_small_prop"]):
 			node.visible = dist < 24.0
 			if node.visible: vis_t0 += 1
-		elif bool(meta["skip_building_lod"]):
+		elif bool(meta["skip_building_lod"]) or bool(meta.get("is_landmark", false)):
 			node.visible = dist < 290.0
+			if node.visible: vis_t0 += 1
+		elif bool(meta.get("is_market_stall", false)):
+			node.visible = dist < 190.0
 			if node.visible: vis_t0 += 1
 		elif bool(meta["is_struct"]):
 			if dist < 50.0:
@@ -888,7 +900,7 @@ func inspect_anim() -> Dictionary:
 		if anim.is_animal or not is_instance_valid(n) or not n.visible:
 			continue
 		var sm_spd := float(_smooth_speed.get(id, 0.0))
-		var is_striding := (anim.current_clip == "Walk" or anim.current_clip == "Run" or anim.current_clip == "Carry") and sm_spd > 0.55
+		var is_striding := (anim.current_clip == "Walk" or anim.current_clip == "Jog_Fwd" or anim.current_clip == "Sprint" or anim.current_clip == "Run" or anim.current_clip == "Push" or anim.current_clip == "Carry") and sm_spd > 0.55
 		if is_striding:
 			var sc := ha + fa
 			if sc > best_stride_score:

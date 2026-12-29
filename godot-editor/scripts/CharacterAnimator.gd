@@ -84,8 +84,12 @@ func bind(root: Node, seed_phase: float, animal_mode: bool = false, cache_key: S
 		_lib_cache[lib_key] = lib
 	anim_player.add_animation_library("", lib)
 	clip_list.clear()
-	for cn in HumanAnimLibrary.CLIP_NAMES:
-		clip_list.append(cn)
+	var loaded_names := lib.get_animation_list()
+	loaded_names.sort()
+	for cn in loaded_names:
+		var s := str(cn)
+		if s != "RESET":
+			clip_list.append(s)
 
 	# Immediately enter Idle at staggered phase so paused villagers stand relaxed & natural!
 	_start_clip("Idle", 0.0, 1.0)
@@ -110,23 +114,30 @@ func _pick_animal_move(speed_mps: float) -> String:
 				return cn
 	return _pick_animal_idle()
 
-func _pick_human_clip(speed_mps: float, activity: String) -> String:
-	if speed_mps > 3.2:
-		return "Run"
-	if speed_mps > 0.45:
-		return "Carry" if activity.to_lower().contains("carry") else "Walk"
-	var act := activity.to_lower()
-	if act.contains("sleep") or act.contains("rest"): return "Sleep"
-	if act.contains("sit"): return "Sit"
-	if act.contains("fight") or act.contains("attack"): return "Fight"
-	if act.contains("cut_wood") or act.contains("chop"): return "CutWood"
-	if act.contains("farm") or act.contains("harvest"): return "Farm"
-	if act.contains("build"): return "Build"
-	if act.contains("cook"): return "Cook"
-	if act.contains("eat"): return "Eat"
-	if act.contains("work") or act.contains("mine") or act.contains("craft"): return "Work"
-	if act.contains("social") or act.contains("sell") or act.contains("buy") or act.contains("talk") or act.contains("learn"): return "Talk"
+func _pick_first_avail(prefs: Array[String]) -> String:
+	if anim_player != null:
+		for p in prefs:
+			if anim_player.has_animation(p):
+				return p
 	return "Idle"
+
+func _pick_human_clip(speed_mps: float, activity: String) -> String:
+	var act := activity.to_lower()
+	if speed_mps > 4.2:
+		return _pick_first_avail(["Sprint", "Jog_Fwd", "Run"])
+	if speed_mps > 2.4:
+		return _pick_first_avail(["Jog_Fwd", "Run", "Walk"])
+	if speed_mps > 0.45:
+		return _pick_first_avail(["Push", "Carry", "Walk"]) if act.contains("carry") else _pick_first_avail(["Walk", "Jog_Fwd"])
+	if act.contains("sleep") or act.contains("rest"): return _pick_first_avail(["Sitting_Idle", "Sleep", "Idle"])
+	if act.contains("sit"): return _pick_first_avail(["Sitting_Idle", "Sit", "Idle"])
+	if act.contains("fight") or act.contains("attack"): return _pick_first_avail(["Sword_Attack", "Punch_Cross", "Fight"])
+	if act.contains("cut_wood") or act.contains("chop"): return _pick_first_avail(["Sword_Attack", "CutWood", "Interact"])
+	if act.contains("farm") or act.contains("harvest") or act.contains("herd"): return _pick_first_avail(["Fixing_Kneeling", "Farm", "Interact"])
+	if act.contains("build") or act.contains("work") or act.contains("mine") or act.contains("craft"): return _pick_first_avail(["Interact", "Work", "Build"])
+	if act.contains("cook") or act.contains("eat"): return _pick_first_avail(["PickUp_Table", "Cook", "Eat", "Interact"])
+	if act.contains("social") or act.contains("sell") or act.contains("buy") or act.contains("talk") or act.contains("learn") or act.contains("heal"): return _pick_first_avail(["Idle_Talking", "Talk", "Idle"])
+	return _pick_first_avail(["Idle"])
 
 func _start_clip(clip_name: String, blend: float, speed_scale: float) -> void:
 	if anim_player == null or clip_name.is_empty() or not anim_player.has_animation(clip_name):
@@ -221,10 +232,10 @@ func update_pose(delta: float, sim_running: bool, speed_mps: float, activity: St
 
 	var clip := _pick_human_clip(speed_mps, activity)
 	var spd := 1.0
-	if clip == "Walk":
-		spd = clampf(0.75 + speed_mps * 0.28, 0.75, 1.65)
-	elif clip == "Run":
-		spd = clampf(0.90 + speed_mps * 0.14, 0.9, 1.85)
+	if clip == "Walk" or clip == "Push":
+		spd = clampf(0.75 + speed_mps * 0.30, 0.75, 1.65)
+	elif clip == "Jog_Fwd" or clip == "Sprint" or clip == "Run":
+		spd = clampf(0.85 + speed_mps * 0.14, 0.85, 1.75)
 	_start_clip(clip, 0.22, spd)
 
 	_record_rel("l_hand", hand_l_history)
