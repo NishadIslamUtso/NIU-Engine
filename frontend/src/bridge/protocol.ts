@@ -35,6 +35,7 @@ export interface EntitySnapshot {
   health?: number;
   age?: number;
   job?: string;
+  activity?: string;
   disabilities?: string[];
   /** Organism body cycle state (scene v6+; organisms only). */
   org_sex?: number;

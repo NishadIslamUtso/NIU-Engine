@@ -548,6 +548,7 @@ export type ArchPbrName =
   | 'leather'
   | 'thatch'
   | 'bark'
+  | 'foliage'
   | 'metal'
   | 'rust'
   | 'copper_metal'
@@ -606,90 +607,165 @@ export function getArchPbr(name: ArchPbrName, repeat = 2.2): PbrTexSet {
   return set;
 }
 
-function ensureBoxUvs(geo: THREE.BufferGeometry) {
-  if (geo.attributes.uv) {
+function ensureWorldBoxUvs(mesh: THREE.Mesh, tilesPerMeter = 0.55, forceRecompute = false): void {
+  const geo = mesh.geometry;
+  if (!geo?.attributes?.position) return;
+  if (!forceRecompute && geo.attributes.uv) {
     ensureUv1ForAo(geo);
     return;
   }
-  const pos = geo.attributes.position as THREE.BufferAttribute | undefined;
-  const nor = geo.attributes.normal as THREE.BufferAttribute | undefined;
-  if (!pos) return;
-  if (!nor) geo.computeVertexNormals();
-  const nAttr = geo.attributes.normal as THREE.BufferAttribute;
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  if (!geo.attributes.normal) geo.computeVertexNormals();
+  const nor = geo.attributes.normal as THREE.BufferAttribute;
+  const mw = mesh.matrixWorld;
+  const nm = new THREE.Matrix3().getNormalMatrix(mw);
+  const v = new THREE.Vector3();
+  const n = new THREE.Vector3();
   const uvs = new Float32Array(pos.count * 2);
   for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-    const nx = Math.abs(nAttr.getX(i)), ny = Math.abs(nAttr.getY(i)), nz = Math.abs(nAttr.getZ(i));
+    v.fromBufferAttribute(pos, i).applyMatrix4(mw);
+    n.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
+    const nx = Math.abs(n.x), ny = Math.abs(n.y), nz = Math.abs(n.z);
     if (ny >= nx && ny >= nz) {
-      uvs[i * 2] = x * 0.4; uvs[i * 2 + 1] = z * 0.4;
+      uvs[i * 2] = v.x * tilesPerMeter;
+      uvs[i * 2 + 1] = v.z * tilesPerMeter;
     } else if (nx >= nz) {
-      uvs[i * 2] = z * 0.4; uvs[i * 2 + 1] = y * 0.4;
+      uvs[i * 2] = v.z * tilesPerMeter;
+      uvs[i * 2 + 1] = v.y * tilesPerMeter;
     } else {
-      uvs[i * 2] = x * 0.4; uvs[i * 2 + 1] = y * 0.4;
+      uvs[i * 2] = v.x * tilesPerMeter;
+      uvs[i * 2 + 1] = v.y * tilesPerMeter;
     }
   }
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   ensureUv1ForAo(geo);
 }
 
-function upgradeBuildingMaterial(mesh: THREE.Mesh, key: string): void {
-  const isArch = /(house_|hut\.|cottage\.|hall\.|school\.|clinic\.|inn\.|smithy\.|mill\.|lumbermill\.|barn\.|shrine\.|market|farm_plot\.|dock\.|watchtower\.|well\.|fence\.|cart\.|crate\.|bench\.|tree_oak|tree_palm|bonfire\.|hay\.)/i.test(key);
-  if (!isArch) return;
+function upgradeSolidGlbMaterial(mesh: THREE.Mesh, key: string, isSkinned: boolean): void {
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  const isHuman = key.includes('human_');
+  const isAnimal = /(cow|bull|horse|donkey|sheep|dog|deer|wolf|fox|rat|snake|frog|fish)\.glb$/i.test(key) || /dog_shiba|fish_2/i.test(key);
+  const isTreeOrBush = /(tree_|bush|fern|wheat|mushroom)/i.test(key);
   const upgraded = mats.map((rawMat) => {
     const sm = rawMat as THREE.MeshStandardMaterial;
     if (!sm || (sm as unknown as { isMeshBasicMaterial?: boolean }).isMeshBasicMaterial) return rawMat;
+    // Preserve Poly Haven photogrammetry GLBs that already ship authored diffuse textures
+    if (sm.map) {
+      ensureUv1ForAo(mesh.geometry);
+      return rawMat;
+    }
     const mn = (sm.name || '').toLowerCase();
+    if (/window|glass|glow|water|fire|flame|eye|pupil|tooth|teeth|mouth/.test(mn)) {
+      return rawMat;
+    }
+
+    if (isHuman && isSkinned) {
+      if (/skin|face|head|hand|arm|ear|lip|neck|eyebrow/.test(mn)) {
+        const cloned = sm.clone();
+        cloned.roughness = 0.68;
+        cloned.metalness = 0.02;
+        cloned.needsUpdate = true;
+        return cloned;
+      }
+      if (/hair|beard|moustache/.test(mn)) {
+        const cloned = sm.clone();
+        cloned.roughness = 0.78;
+        cloned.metalness = 0.02;
+        cloned.needsUpdate = true;
+        return cloned;
+      }
+      const pbrName: ArchPbrName = /leather|boot|shoe|belt|strap|buckle|brown2/.test(mn) ? 'leather' : 'fabric';
+      ensureWorldBoxUvs(mesh, pbrName === 'leather' ? 2.2 : 2.6, true);
+      const pbr = getArchPbr(pbrName, 1.0);
+      const cloned = sm.clone();
+      cloned.map = pbr.map;
+      if (cloned.color) cloned.color.lerp(new THREE.Color('#ffffff'), 0.28);
+      cloned.normalMap = pbr.normalMap;
+      cloned.normalScale = new THREE.Vector2(0.85, 0.85);
+      cloned.roughnessMap = pbr.roughnessMap ?? null;
+      cloned.roughness = pbr.roughnessMap ? 1.0 : (pbrName === 'leather' ? 0.58 : 0.90);
+      cloned.metalness = 0.02;
+      cloned.needsUpdate = true;
+      return cloned;
+    }
+
+    if (isAnimal && isSkinned) {
+      if (/nose|hoof|hooves|horn/.test(mn)) {
+        const cloned = sm.clone();
+        cloned.roughness = 0.45;
+        cloned.metalness = 0.04;
+        cloned.needsUpdate = true;
+        return cloned;
+      }
+      const pbrName: ArchPbrName = key.includes('sheep') ? 'fabric' : 'leather';
+      ensureWorldBoxUvs(mesh, key.includes('sheep') ? 2.6 : 2.0, true);
+      const pbr = getArchPbr(pbrName, 1.0);
+      const cloned = sm.clone();
+      cloned.map = pbr.map;
+      if (cloned.color) cloned.color.lerp(new THREE.Color('#ffffff'), 0.25);
+      cloned.normalMap = pbr.normalMap;
+      cloned.normalScale = new THREE.Vector2(0.8, 0.8);
+      cloned.roughnessMap = pbr.roughnessMap ?? null;
+      cloned.roughness = pbr.roughnessMap ? 1.0 : 0.82;
+      cloned.metalness = 0.02;
+      cloned.needsUpdate = true;
+      return cloned;
+    }
+
     let pbrName: ArchPbrName | null = null;
+    let tilesPerMeter = 0.65;
     let pbRough = 0.86;
     let pbMetal = 0.0;
-    if (/window|glass|glow|water|fire|flame|leaf|leaves/.test(mn)) {
-      return rawMat;
-    } else if (/roof|tile|shingle/.test(mn)) {
-      pbrName = 'rooftiles'; pbRough = 0.82;
-    } else if (/thatch|straw|hay|wheat/.test(mn)) {
-      pbrName = 'thatch'; pbRough = 0.94;
+
+    if (/roof|tile|shingle/.test(mn)) {
+      pbrName = 'rooftiles'; tilesPerMeter = 0.75; pbRough = 0.82;
+    } else if (/thatch|straw|hay|wheat/.test(mn) || key.includes('hay.glb') || key.includes('wheat.glb')) {
+      pbrName = 'thatch'; tilesPerMeter = 0.9; pbRough = 0.94;
     } else if (/brick/.test(mn)) {
-      pbrName = 'bricks'; pbRough = 0.86;
-    } else if (/marble|column|shrine/.test(mn)) {
-      pbrName = 'marble'; pbRough = 0.22;
-    } else if (/stone|rock|wall_dark|cobble|foundation/.test(mn)) {
-      pbrName = 'stonewall'; pbRough = 0.88;
-    } else if (/plaster|stucco|beige|white|cream/.test(mn)) {
-      pbrName = 'plaster'; pbRough = 0.90;
-    } else if (/cloth|fabric|awning|canopy|banner|sail/.test(mn)) {
-      pbrName = 'fabric'; pbRough = 0.92;
-    } else if (/copper|bronze/.test(mn)) {
-      pbrName = 'copper_metal'; pbRough = 0.28; pbMetal = 1.0;
+      pbrName = 'bricks'; tilesPerMeter = 0.7; pbRough = 0.86;
+    } else if (/marble|column/.test(mn) || (key.includes('shrine') && /white|stone|main/.test(mn))) {
+      pbrName = 'marble'; tilesPerMeter = 0.6; pbRough = 0.25;
+    } else if (/stone|rock|wall|cobble|foundation/.test(mn) || (/(hall|clinic|watchtower)\.glb$/i.test(key) && mn === 'main')) {
+      pbrName = 'stonewall'; tilesPerMeter = 0.55; pbRough = 0.88;
+    } else if (/plaster|stucco|beige|white|cream/.test(mn) && !key.includes('tree_birch')) {
+      pbrName = 'plaster'; tilesPerMeter = 0.5; pbRough = 0.90;
+    } else if (/cloth|fabric|awning|canopy|banner|sail|bag/.test(mn) || (/(market|cart|watchtower)/i.test(key) && /red|green|yellow|blue|main/.test(mn))) {
+      pbrName = 'fabric'; tilesPerMeter = 1.4; pbRough = 0.90;
+    } else if (/copper|bronze|gold|bell/.test(mn)) {
+      pbrName = 'copper_metal'; tilesPerMeter = 1.2; pbRough = 0.28; pbMetal = 1.0;
     } else if (/rust|forge|stove/.test(mn)) {
-      pbrName = 'rust'; pbRough = 0.82; pbMetal = 0.65;
+      pbrName = 'rust'; tilesPerMeter = 1.2; pbRough = 0.82; pbMetal = 0.65;
     } else if (/iron|steel|metal|anvil|chain|blade|lantern/.test(mn)) {
-      pbrName = 'metal'; pbRough = 0.30; pbMetal = 1.0;
-    } else if (/bark|trunk|log/.test(mn)) {
-      pbrName = 'bark'; pbRough = 0.94;
+      pbrName = 'metal'; tilesPerMeter = 1.2; pbRough = 0.30; pbMetal = 1.0;
+    } else if (/bark|trunk|log/.test(mn) || (key.includes('tree_') && /wood|white|black/.test(mn))) {
+      pbrName = 'bark'; tilesPerMeter = 0.85; pbRough = 0.94;
+    } else if (isTreeOrBush && /green|leaf|leaves|foliage|berry|mushroom|red/.test(mn)) {
+      pbrName = 'moss'; tilesPerMeter = 0.55; pbRough = 0.88;
     } else if (/leather|strap/.test(mn)) {
-      pbrName = 'leather'; pbRough = 0.62;
-    } else if (/wood|timber|plank|door|beam|barrel|cart|fence|crate|bench|brown/.test(mn)) {
-      pbrName = 'wood'; pbRough = 0.78;
-    } else if (/tree_oak|tree_palm/.test(key) && !/leaf|green|foliage/.test(mn)) {
-      pbrName = 'bark'; pbRough = 0.94;
+      pbrName = 'leather'; tilesPerMeter = 1.6; pbRough = 0.58;
+    } else if (/wood|timber|plank|door|beam|barrel|cart|fence|crate|bench|brown|darkwood/.test(mn)) {
+      pbrName = 'wood'; tilesPerMeter = 0.85; pbRough = 0.78;
+    } else {
+      // Fallback for any remaining solid architectural material (e.g. generic Quaternius colors)
+      pbrName = key.includes('mushroom') ? 'moss' : 'plaster';
+      tilesPerMeter = 0.65;
+      pbRough = 0.86;
     }
+
     if (!pbrName) return rawMat;
-    ensureBoxUvs(mesh.geometry);
-    const pbr = getArchPbr(pbrName, pbrName === 'rooftiles' ? 3.2 : 2.2);
+    // Generate true SI-meter world-space UVs (fixes 0.003..0.03 raw Quaternius coordinates!)
+    ensureWorldBoxUvs(mesh, tilesPerMeter, true);
+    const pbr = getArchPbr(pbrName, 1.0);
     const cloned = sm.clone();
-    // Preserve existing diffuse palette texture if the GLB already has one; attach real ambientCG normal/roughness/AO!
-    if (!cloned.map) {
-      cloned.map = pbr.map;
-      if (cloned.color) cloned.color.lerp(new THREE.Color('#ffffff'), 0.58);
-    }
+    cloned.map = pbr.map;
+    if (cloned.color) cloned.color.lerp(new THREE.Color('#ffffff'), pbrName === 'fabric' ? 0.16 : 0.32);
     cloned.normalMap = pbr.normalMap;
     cloned.normalScale = new THREE.Vector2(1.05, 1.05);
     cloned.roughnessMap = pbr.roughnessMap ?? null;
     cloned.roughness = pbr.roughnessMap ? 1.0 : pbRough;
     if (pbr.aoMap && mesh.geometry.attributes.uv1) {
       cloned.aoMap = pbr.aoMap;
-      cloned.aoMapIntensity = 0.75;
+      cloned.aoMapIntensity = 0.72;
     }
     if (pbr.metalnessMap && pbMetal > 0.5) {
       cloned.metalnessMap = pbr.metalnessMap;
@@ -833,40 +909,20 @@ export function preloadBundledGlb(relPath: string, targetHeightM?: number): Prom
           let hasSkin = false;
           const wrapper = new THREE.Group();
           wrapper.add(raw);
+          // Critical: update matrixWorld BEFORE computing SI world-space box UVs on 0.003..0.03 raw Quaternius GLBs!
+          wrapper.updateMatrixWorld(true);
           wrapper.traverse((obj) => {
             const m = obj as THREE.Mesh;
             if (m.isMesh) {
               m.castShadow = true;
               m.receiveShadow = true;
-              if ((m as THREE.SkinnedMesh).isSkinnedMesh) {
+              const isSkinned = Boolean((m as THREE.SkinnedMesh).isSkinnedMesh);
+              if (isSkinned) {
                 hasSkin = true;
                 // Critical: never frustum-cull SkinnedMeshes whose bind-pose box lags animated bones
                 m.frustumCulled = false;
-                if (key.includes('human_') && m.material) {
-                  const mats = Array.isArray(m.material) ? m.material : [m.material];
-                  const tuned = mats.map((rawMat) => {
-                    const sm = rawMat as THREE.MeshStandardMaterial;
-                    if (!sm || !('roughness' in sm)) return rawMat;
-                    const cloned = sm.clone();
-                    const mn = (cloned.name || '').toLowerCase();
-                    if (/skin|face|head|hand|arm|ear|lip|neck/.test(mn)) {
-                      cloned.roughness = 0.68;
-                      cloned.metalness = 0.04;
-                    } else if (/leather|boot|shoe|belt|strap|buckle/.test(mn)) {
-                      cloned.roughness = 0.55;
-                      cloned.metalness = 0.04;
-                    } else {
-                      cloned.roughness = 0.88;
-                      cloned.metalness = 0.04;
-                    }
-                    cloned.needsUpdate = true;
-                    return cloned;
-                  });
-                  m.material = Array.isArray(m.material) ? tuned : tuned[0];
-                }
-              } else {
-                upgradeBuildingMaterial(m, key);
               }
+              upgradeSolidGlbMaterial(m, key, isSkinned);
               m.userData = { ...(m.userData ?? {}), sharedAsset: true };
             }
           });

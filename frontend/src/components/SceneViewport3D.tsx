@@ -17,7 +17,7 @@ import {
   disposeObject3D,
   getMaterialColorHex,
 } from '../utils/meshFactory';
-import { parseAndCacheMeshAsset, onBundledGlbLoaded, HumanBoneBinding, ensureUv1ForAo } from '../utils/assetGeometryCache';
+import { parseAndCacheMeshAsset, onBundledGlbLoaded, HumanBoneBinding, ensureUv1ForAo, getArchPbr } from '../utils/assetGeometryCache';
 import { audioManager } from '../utils/audioManager';
 import { loadPhysicallyBasedDb } from '../utils/physicallyBasedDb';
 import {
@@ -733,6 +733,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     lodBuildingsIM: THREE.InstancedMesh;
     lodBuildingRoofsIM: THREE.InstancedMesh;
     lodTreesIM: THREE.InstancedMesh;
+    lodTreeTrunksIM: THREE.InstancedMesh;
     lodAgentsIM: THREE.InstancedMesh;
     lodLanternsIM: THREE.InstancedMesh;
     leavesInstanced: THREE.InstancedMesh;
@@ -1237,12 +1238,22 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     grainsInstanced.visible = false;
     scene.add(grainsInstanced);
 
-    // 3-Tier GPU-Instanced LOD Layers (1 draw call each for mid/far buildings, roofs, trees & agents)
+    // 3-Tier GPU-Instanced LOD Layers (textured w/ ambientCG PBR maps + real per-building dimensions!)
+    const lodPlasterPbr = getArchPbr('plaster', 1.6);
+    const lodRoofPbr = getArchPbr('rooftiles', 2.2);
+    const lodFoliagePbr = getArchPbr('moss', 1.6);
+    const lodBarkPbr = getArchPbr('bark', 1.4);
+    const lodFabricPbr = getArchPbr('fabric', 1.5);
+
     const lodBuildingGeo = new THREE.BoxGeometry(6.6, 4.6, 5.4);
     lodBuildingGeo.translate(0, 2.3, 0);
+    ensureUv1ForAo(lodBuildingGeo);
     const lodBuildingMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.92,
+      map: lodPlasterPbr.map,
+      normalMap: lodPlasterPbr.normalMap,
+      roughnessMap: lodPlasterPbr.roughnessMap,
+      roughness: 1.0,
       metalness: 0.03,
     });
     const lodBuildingsIM = new THREE.InstancedMesh(lodBuildingGeo, lodBuildingMat, 400);
@@ -1256,9 +1267,13 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     lodRoofGeo.rotateY(Math.PI / 4);
     lodRoofGeo.scale(1.06, 1.0, 0.9);
     lodRoofGeo.translate(0, 6.0, 0);
+    ensureUv1ForAo(lodRoofGeo);
     const lodRoofMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.9,
+      map: lodRoofPbr.map,
+      normalMap: lodRoofPbr.normalMap,
+      roughnessMap: lodRoofPbr.roughnessMap,
+      roughness: 1.0,
       metalness: 0.03,
     });
     const lodBuildingRoofsIM = new THREE.InstancedMesh(lodRoofGeo, lodRoofMat, 400);
@@ -1271,9 +1286,13 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     const lodTreeGeo = new THREE.DodecahedronGeometry(2.8, 0);
     lodTreeGeo.scale(1.0, 1.25, 1.0);
     lodTreeGeo.translate(0, 6.0, 0);
+    ensureUv1ForAo(lodTreeGeo);
     const lodTreeMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.94,
+      map: lodFoliagePbr.map,
+      normalMap: lodFoliagePbr.normalMap,
+      roughnessMap: lodFoliagePbr.roughnessMap,
+      roughness: 1.0,
       metalness: 0.02,
     });
     const lodTreesIM = new THREE.InstancedMesh(lodTreeGeo, lodTreeMat, 500);
@@ -1283,12 +1302,34 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     lodTreesIM.count = 0;
     scene.add(lodTreesIM);
 
+    const lodTrunkGeo = new THREE.CylinderGeometry(0.28, 0.48, 4.4, 6);
+    lodTrunkGeo.translate(0, 2.2, 0);
+    ensureUv1ForAo(lodTrunkGeo);
+    const lodTrunkMat = new THREE.MeshStandardMaterial({
+      color: 0x9b7e62,
+      map: lodBarkPbr.map,
+      normalMap: lodBarkPbr.normalMap,
+      roughnessMap: lodBarkPbr.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.02,
+    });
+    const lodTreeTrunksIM = new THREE.InstancedMesh(lodTrunkGeo, lodTrunkMat, 500);
+    lodTreeTrunksIM.castShadow = false;
+    lodTreeTrunksIM.receiveShadow = true;
+    lodTreeTrunksIM.frustumCulled = false;
+    lodTreeTrunksIM.count = 0;
+    scene.add(lodTreeTrunksIM);
+
     const lodAgentGeo = new THREE.CapsuleGeometry(0.28, 1.15, 4, 6);
     lodAgentGeo.translate(0, 0.85, 0);
+    ensureUv1ForAo(lodAgentGeo);
     const lodAgentMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.85,
-      metalness: 0.04,
+      map: lodFabricPbr.map,
+      normalMap: lodFabricPbr.normalMap,
+      roughnessMap: lodFabricPbr.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.03,
     });
     const lodAgentsIM = new THREE.InstancedMesh(lodAgentGeo, lodAgentMat, 400);
     lodAgentsIM.castShadow = false;
@@ -1501,6 +1542,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       lodBuildingsIM,
       lodBuildingRoofsIM,
       lodTreesIM,
+      lodTreeTrunksIM,
       lodAgentsIM,
       lodLanternsIM,
       leavesInstanced,
@@ -1874,6 +1916,88 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       ctxNow.perspCam.position.set(px, py, pz);
       ctxNow.controls.target.set(tx, ty, tz);
       ctxNow.controls.update();
+    };
+
+    (window as unknown as { __niuInspectAnimAndScale?: () => unknown }).__niuInspectAnimAndScale = () => {
+      const ctxNow = threeRef.current;
+      if (!ctxNow) return null;
+      const stNow = stateRef.current;
+      const activityCounts: Record<string, number> = {};
+      const agents: Array<{
+        id: string;
+        name: string;
+        job: string;
+        activity: string;
+        speedMps: number;
+        walkBlend: number;
+        hipsWorld: [number, number, number];
+        handLRel: [number, number, number] | null;
+        handRRel: [number, number, number] | null;
+        footLRel: [number, number, number] | null;
+        footRRel: [number, number, number] | null;
+      }> = [];
+      const tmpW = new THREE.Vector3();
+      const hipsW = new THREE.Vector3();
+      const sampleHeights: Record<string, number> = {};
+      const box = new THREE.Box3();
+      const sz = new THREE.Vector3();
+      const pickHeight = (label: string, grp: THREE.Group) => {
+        if (sampleHeights[label] !== undefined) return;
+        grp.updateMatrixWorld(true);
+        box.setFromObject(grp);
+        box.getSize(sz);
+        if (sz.y > 0.05) sampleHeights[label] = Number(sz.y.toFixed(2));
+      };
+
+      for (const ent of stNow.world.entities) {
+        if (ent.partKind === 'agent') {
+          const act = ent.activity || 'idle';
+          activityCounts[act] = (activityCounts[act] ?? 0) + 1;
+        }
+        const grp = ctxNow.entityMap.get(ent.id);
+        if (!grp) continue;
+        const low = `${ent.name} ${ent.sourcePath ?? ''}`.toLowerCase();
+        if (ent.partKind === 'agent') pickHeight('agent', grp);
+        else if (low.includes('market.glb')) pickHeight('market', grp);
+        else if (low.includes('market_stall')) pickHeight('market_stall', grp);
+        else if (low.includes('house_1.glb')) pickHeight('house', grp);
+        else if (low.includes('barrel.glb')) pickHeight('barrel', grp);
+        else if (low.includes('crate.glb')) pickHeight('crate', grp);
+        else if (low.includes('lantern.glb')) pickHeight('lantern', grp);
+        else if (low.includes('cow')) pickHeight('cow', grp);
+        else if (low.includes('tree_oak')) pickHeight('tree_oak', grp);
+
+        if (ent.partKind === 'agent' && grp.visible && grp.userData?.humanBones && agents.length < 20) {
+          const hb = grp.userData.humanBones as Record<string, HumanBoneBinding>;
+          if (hb['Hips']) {
+            grp.updateMatrixWorld(true);
+            hb['Hips'].bone.getWorldPosition(hipsW);
+            const rel = (key: string): [number, number, number] | null => {
+              if (!hb[key]) return null;
+              hb[key].bone.getWorldPosition(tmpW);
+              return [
+                Number((tmpW.x - hipsW.x).toFixed(3)),
+                Number((tmpW.y - hipsW.y).toFixed(3)),
+                Number((tmpW.z - hipsW.z).toFixed(3)),
+              ];
+            };
+            agents.push({
+              id: ent.id,
+              name: ent.name,
+              job: ent.job ?? '',
+              activity: String(grp.userData.entActivity || ent.activity || 'idle'),
+              speedMps: Number((grp.userData.smoothSpeedMps ?? 0).toFixed(3)),
+              walkBlend: Number((grp.userData.walkBlend ?? 0).toFixed(3)),
+              hipsWorld: [Number(hipsW.x.toFixed(3)), Number(hipsW.y.toFixed(3)), Number(hipsW.z.toFixed(3))],
+              handLRel: rel('Hand.L'),
+              handRRel: rel('Hand.R'),
+              footLRel: rel('Foot.L'),
+              footRRel: rel('Foot.R'),
+            });
+          }
+        }
+      }
+      return { sampleHeights, activityCounts, agents };
     };
 
     let prevAnimMs = 0;
@@ -2307,7 +2431,16 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               grp.visible = false;
               lodPos.copy(grp.position);
               lodQuat.copy(grp.quaternion);
-              lodScale.copy(grp.scale);
+              const dims = grp.userData.lodDims as [number, number, number] | undefined;
+              if (dims) {
+                lodScale.set(
+                  grp.scale.x * Math.max(0.45, Math.min(2.4, dims[0] / 6.6)),
+                  grp.scale.y * Math.max(0.45, Math.min(2.4, dims[1] / 6.8)),
+                  grp.scale.z * Math.max(0.45, Math.min(2.4, dims[2] / 5.4))
+                );
+              } else {
+                lodScale.copy(grp.scale);
+              }
               lodMatrix.compose(lodPos, lodQuat, lodScale);
               const bh = hashId(id);
               ctx.lodBuildingsIM.setMatrixAt(lodB, lodMatrix);
@@ -2337,6 +2470,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               ctx.lodTreesIM.setMatrixAt(lodT, lodMatrix);
               lodColor.setHex(lodTreeTints[hashId(id) % lodTreeTints.length]);
               ctx.lodTreesIM.setColorAt(lodT, lodColor);
+              ctx.lodTreeTrunksIM.setMatrixAt(lodT, lodMatrix);
               lodT++;
               return;
             } else {
@@ -2406,39 +2540,53 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           }
         }
 
-        // Drive natural bind-pose-relative quaternion skeletal pose on rigged Human NPCs
-        // Freeze cleanly in a grounded standing pose whenever paused; zero marching-in-place when stopped!
+        // Drive natural bind-pose-relative quaternion skeletal pose on rigged Human NPCs.
+        // Fix: apply pitch (localRight) FIRST, then T-pose drop (localFwd), so arms swing forward/backward
+        // in world space instead of twisting in place! Elbow/wrist hinge around localUp after drop.
         const hb = grp.userData?.humanBones as Record<string, HumanBoneBinding> | null | undefined;
         if (hb) {
           const isRunning = stLoop.simState === 'running';
           const seedOff = Number(grp.userData?.animPhase ?? 0);
-          const isWalking = isRunning && speedXZ > 0.04;
-          const targetW = !isRunning ? 0.0 : speedXZ > 0.04 ? Math.min(1.0, speedXZ / 1.35) : 0.0;
+          const tickSec = Math.max(0.08, tickIntervalRef.current / 1000);
+          const instSpeedMps = isRunning ? speedXZ / tickSec : 0;
+          const prevSpd = Number(grp.userData.smoothSpeedMps ?? 0);
+          const smoothSpeed = isRunning ? prevSpd + (instSpeedMps - prevSpd) * 0.22 : 0;
+          grp.userData.smoothSpeedMps = smoothSpeed;
+          const isWalking = isRunning && smoothSpeed > 0.08;
+          const targetW = !isRunning ? 0.0 : smoothSpeed > 0.08 ? Math.min(1.0, smoothSpeed / 1.15) : 0.0;
           const prevW = Number(grp.userData.walkBlend ?? 0);
-          const walkW = isRunning ? prevW + (targetW - prevW) * 0.14 : 0.0;
+          const walkW = isRunning ? prevW + (targetW - prevW) * 0.16 : 0.0;
           grp.userData.walkBlend = walkW;
           const prevPhase = Number(grp.userData.walkPhase ?? seedOff);
-          const walkPhase = isWalking ? prevPhase + frameDtSec * (2.6 + Math.min(3.0, speedXZ * 1.9)) : prevPhase;
+          const walkPhase = walkW > 0.04 ? prevPhase + frameDtSec * (4.2 + Math.min(3.5, smoothSpeed * 2.2)) : prevPhase;
           grp.userData.walkPhase = walkPhase;
           const s = isRunning ? Math.sin(walkPhase) : 0;
           const c = isRunning ? Math.cos(walkPhase) : 0;
           const sLag = isRunning ? Math.sin(walkPhase - 0.55) : 0;
           const cLag = isRunning ? Math.cos(walkPhase - 0.55) : 0;
           const breathe = isRunning ? Math.sin(tSec * 1.6 + seedOff) : 0;
-          const actPhase = tSec * 2.6 + seedOff;
+          const actPhase = tSec * 3.1 + seedOff;
+          const actLow = String(grp.userData?.entActivity ?? '').toLowerCase();
           const jobLow = String(grp.userData?.entJob ?? '').toLowerCase();
-          const actKind: 'work' | 'social' | 'tensed' | 'idle' =
-            /guard/.test(jobLow) || (seedOff % 1.0) > 0.9
-              ? 'tensed'
-              : /farmer|lumberjack|builder|smith|cook|herder|fisher|collector/.test(jobLow)
-                ? 'work'
-                : /trader|teacher|herbalist|politician/.test(jobLow)
-                  ? 'social'
-                  : 'idle';
+          let actKind: 'eat' | 'cook' | 'work' | 'social' | 'tensed' | 'sleep' | 'idle' = 'idle';
+          if (/eat|drink/.test(actLow)) actKind = 'eat';
+          else if (/cook/.test(actLow)) actKind = 'cook';
+          else if (/cut_wood|farm|build|work|smith|herd|fish|heal/.test(actLow)) actKind = 'work';
+          else if (/buy|sell|social|teach|learn|govern/.test(actLow)) actKind = 'social';
+          else if (/tensed|patrol/.test(actLow)) actKind = 'tensed';
+          else if (/sleep/.test(actLow)) actKind = 'sleep';
+          else if (/guard/.test(jobLow)) actKind = 'tensed';
+          else if (/farmer|lumberjack|builder|smith|cook|herder|fisher|collector/.test(jobLow)) actKind = 'work';
+          else if (/trader|teacher|herbalist|politician/.test(jobLow)) actKind = 'social';
+
           const idleAmt = isRunning ? Math.max(0, 1 - walkW) : 0;
           const workSwing = actKind === 'work' ? Math.sin(actPhase) * idleAmt : 0;
+          const eatCycle = actKind === 'eat' ? (0.5 + 0.5 * Math.sin(actPhase * 0.9)) * idleAmt : 0;
+          const cookStirL = actKind === 'cook' ? Math.sin(actPhase) * idleAmt : 0;
+          const cookStirR = actKind === 'cook' ? Math.cos(actPhase) * idleAmt : 0;
           const socialGest = actKind === 'social' ? Math.sin(actPhase * 0.85) * idleAmt : 0;
           const tensedLift = actKind === 'tensed' ? idleAmt : 0;
+          const sleepDrop = actKind === 'sleep' ? idleAmt : 0;
 
           const poseAxis = (key: string, axis: 'localRight' | 'localFwd' | 'localUp', ang: number) => {
             const e = hb[key];
@@ -2447,66 +2595,102 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ);
           };
 
-          // Pelvis & spine counter-twist (grounded, gentle)
+          // Pelvis & spine counter-twist (grounded, natural contralateral motion)
           if (hb['Hips']) {
             const e = hb['Hips'];
-            tmpDeltaQ.setFromAxisAngle(e.localUp, -s * 0.055 * walkW);
-            tmpDeltaQ2.setFromAxisAngle(e.localFwd, s * 0.022 * walkW);
+            tmpDeltaQ.setFromAxisAngle(e.localUp, -s * 0.075 * walkW);
+            tmpDeltaQ2.setFromAxisAngle(e.localFwd, s * 0.025 * walkW);
             e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
           }
-          poseAxis('Abdomen', 'localUp', s * 0.03 * walkW);
-          poseAxis('Torso', 'localUp', s * 0.06 * walkW + socialGest * 0.06);
-          poseAxis('Chest', 'localRight', breathe * 0.022 + 0.025 * walkW + Math.abs(workSwing) * 0.08);
+          poseAxis('Abdomen', 'localUp', s * 0.04 * walkW);
+          poseAxis('Torso', 'localUp', s * 0.08 * walkW + socialGest * 0.08 + workSwing * 0.08);
+          poseAxis('Chest', 'localRight', breathe * 0.022 + 0.04 * walkW + Math.abs(workSwing) * 0.14 + eatCycle * 0.06);
 
           // Shoulders: subtle natural elevation
-          poseAxis('Shoulder.L', 'localFwd', (-0.02 * s - 0.012 * breathe) * (0.3 + 0.7 * walkW));
-          poseAxis('Shoulder.R', 'localFwd', (0.02 * s + 0.012 * breathe) * (0.3 + 0.7 * walkW));
+          poseAxis('Shoulder.L', 'localFwd', (-0.025 * s - 0.012 * breathe) * (0.3 + 0.7 * walkW));
+          poseAxis('Shoulder.R', 'localFwd', (0.025 * s + 0.012 * breathe) * (0.3 + 0.7 * walkW));
 
-          // Legs: zero leg-pumping when standing still; damped natural stride when walking
-          poseAxis('UpperLeg.L', 'localRight', s * 0.34 * walkW);
-          poseAxis('UpperLeg.R', 'localRight', -s * 0.34 * walkW);
-          poseAxis('LowerLeg.L', 'localRight', Math.max(0, -c) * 0.44 * walkW + 0.03 * walkW);
-          poseAxis('LowerLeg.R', 'localRight', Math.max(0, c) * 0.44 * walkW + 0.03 * walkW);
-          poseAxis('Foot.L', 'localRight', (-s * 0.14 + Math.max(0, sLag) * 0.1) * walkW);
-          poseAxis('Foot.R', 'localRight', (s * 0.14 + Math.max(0, -sLag) * 0.1) * walkW);
+          // Legs: natural opposite-phase stride (right-hand rule: +angle swings -Y leg backward -Z, -angle forward +Z)
+          poseAxis('UpperLeg.L', 'localRight', s * 0.48 * walkW);
+          poseAxis('UpperLeg.R', 'localRight', -s * 0.48 * walkW);
+          poseAxis('LowerLeg.L', 'localRight', Math.max(0, -c) * 0.56 * walkW + 0.04 * walkW);
+          poseAxis('LowerLeg.R', 'localRight', Math.max(0, c) * 0.56 * walkW + 0.04 * walkW);
+          poseAxis('Foot.L', 'localRight', (-s * 0.16 + Math.max(0, sLag) * 0.12) * walkW);
+          poseAxis('Foot.R', 'localRight', (s * 0.16 + Math.max(0, -sLag) * 0.12) * walkW);
 
-          // Arms: relaxed rest drop (±1.24 rad) + stride swing OR activity-specific pose (work/social/tensed)
+          // Arms: rest * R_pitch(localRight) * R_drop(localFwd) so hands swing cleanly FORWARD/BACKWARD in world space!
+          // Contralateral: when s > 0 (left leg back), left arm swings FORWARD (negative pitchL) & right arm BACK (positive pitchR).
           if (hb['UpperArm.L']) {
             const e = hb['UpperArm.L'];
-            tmpDeltaQ.setFromAxisAngle(e.localFwd, -1.24 - breathe * 0.02);
-            const pitchL = -s * 0.28 * walkW - Math.abs(workSwing) * 0.32 - socialGest * 0.18 - tensedLift * 0.22;
-            tmpDeltaQ2.setFromAxisAngle(e.localRight, pitchL);
+            const pitchL =
+              -s * 0.62 * walkW -
+              Math.abs(workSwing) * 0.48 -
+              eatCycle * 0.18 -
+              cookStirL * 0.18 -
+              (actKind === 'cook' ? 0.55 * idleAmt : 0) -
+              Math.max(0, socialGest) * 0.34 -
+              tensedLift * 0.24;
+            tmpDeltaQ.setFromAxisAngle(e.localRight, pitchL);
+            tmpDeltaQ2.setFromAxisAngle(e.localFwd, -1.34 - breathe * 0.02);
             e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
           }
           if (hb['UpperArm.R']) {
             const e = hb['UpperArm.R'];
-            tmpDeltaQ.setFromAxisAngle(e.localFwd, 1.24 + breathe * 0.02);
-            const pitchR = s * 0.28 * walkW + workSwing * 0.42 + socialGest * 0.26 - tensedLift * 0.22;
-            tmpDeltaQ2.setFromAxisAngle(e.localRight, pitchR);
+            const pitchR =
+              s * 0.62 * walkW -
+              (0.28 + 0.65 * Math.max(0, workSwing)) * (actKind === 'work' ? idleAmt : 0) -
+              eatCycle * 0.95 -
+              cookStirR * 0.18 -
+              (actKind === 'cook' ? 0.55 * idleAmt : 0) -
+              Math.max(0, -socialGest) * 0.36 -
+              tensedLift * 0.24;
+            tmpDeltaQ.setFromAxisAngle(e.localRight, pitchR);
+            tmpDeltaQ2.setFromAxisAngle(e.localFwd, 1.34 + breathe * 0.02);
             e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
           }
-          const elbowL = -0.18 - (isWalking ? (0.1 + Math.max(0, s) * 0.26) * walkW : Math.abs(workSwing) * 0.48 + Math.abs(socialGest) * 0.32 + tensedLift * 0.55);
-          const elbowR = -0.18 - (isWalking ? (0.1 + Math.max(0, -s) * 0.26) * walkW : Math.max(0, workSwing) * 0.65 + Math.abs(socialGest) * 0.42 + tensedLift * 0.55);
-          poseAxis('LowerArm.L', 'localRight', elbowL);
-          poseAxis('LowerArm.R', 'localRight', elbowR);
 
-          // Hands: gentle phase-lagged wrist follow-through
+          // Elbows hinge around localUp AFTER T-pose drop (negative bends L forward, positive bends R forward!)
+          const elbowBendL =
+            (isWalking ? (0.12 + Math.max(0, s) * 0.55) * walkW : 0) +
+            Math.abs(workSwing) * 0.55 +
+            (actKind === 'cook' ? (0.85 + cookStirL * 0.18) * idleAmt : 0) +
+            Math.max(0, socialGest) * 0.56 +
+            tensedLift * 0.52;
+          const elbowBendR =
+            (isWalking ? (0.12 + Math.max(0, -s) * 0.55) * walkW : 0) +
+            (actKind === 'work' ? (0.35 + Math.max(0, workSwing) * 0.72) * idleAmt : 0) +
+            eatCycle * 1.15 +
+            (actKind === 'cook' ? (0.85 + cookStirR * 0.18) * idleAmt : 0) +
+            Math.max(0, -socialGest) * 0.60 +
+            tensedLift * 0.52;
+          poseAxis('LowerArm.L', 'localUp', -(0.20 + elbowBendL));
+          poseAxis('LowerArm.R', 'localUp', +(0.20 + elbowBendR));
+
+          // Hands: phase-lagged wrist follow-through around localUp + subtle roll around localFwd
           if (hb['Hand.L']) {
             const e = hb['Hand.L'];
-            tmpDeltaQ.setFromAxisAngle(e.localRight, -sLag * 0.18 * walkW + socialGest * 0.16);
-            tmpDeltaQ2.setFromAxisAngle(e.localFwd, -0.04 + cLag * 0.06 * walkW);
+            tmpDeltaQ.setFromAxisAngle(e.localUp, -(sLag * 0.22 * walkW + socialGest * 0.24));
+            tmpDeltaQ2.setFromAxisAngle(e.localFwd, -0.04 + cLag * 0.08 * walkW);
             e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
           }
           if (hb['Hand.R']) {
             const e = hb['Hand.R'];
-            tmpDeltaQ.setFromAxisAngle(e.localRight, sLag * 0.18 * walkW + workSwing * 0.24 - socialGest * 0.16);
-            tmpDeltaQ2.setFromAxisAngle(e.localFwd, 0.04 - cLag * 0.06 * walkW);
+            tmpDeltaQ.setFromAxisAngle(e.localUp, +(sLag * 0.22 * walkW + workSwing * 0.30 + eatCycle * 0.22 - socialGest * 0.24));
+            tmpDeltaQ2.setFromAxisAngle(e.localFwd, 0.04 - cLag * 0.08 * walkW);
             e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
           }
 
-          // Neck counter-stabilization & natural head look-around
-          poseAxis('Neck', 'localUp', -s * 0.04 * walkW);
-          poseAxis('Head', 'localUp', Math.sin(tSec * (actKind === 'tensed' ? 1.5 : 0.55) + seedOff * 1.7) * (actKind === 'tensed' ? 0.32 : 0.16));
+          // Neck counter-stabilization & natural head look-around / eat-nod / sleep-droop
+          poseAxis('Neck', 'localUp', -s * 0.045 * walkW);
+          if (hb['Head']) {
+            const e = hb['Head'];
+            tmpDeltaQ.setFromAxisAngle(
+              e.localUp,
+              Math.sin(tSec * (actKind === 'tensed' ? 1.5 : 0.65) + seedOff * 1.7) * (actKind === 'tensed' ? 0.32 : 0.16)
+            );
+            tmpDeltaQ2.setFromAxisAngle(e.localRight, sleepDrop * 0.28 + eatCycle * 0.14);
+            e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
+          }
         }
       });
 
@@ -2519,6 +2703,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       ctx.lodTreesIM.count = lodT;
       ctx.lodTreesIM.instanceMatrix.needsUpdate = true;
       if (ctx.lodTreesIM.instanceColor) ctx.lodTreesIM.instanceColor.needsUpdate = true;
+      ctx.lodTreeTrunksIM.count = lodT;
+      ctx.lodTreeTrunksIM.instanceMatrix.needsUpdate = true;
       ctx.lodAgentsIM.count = lodA;
       ctx.lodAgentsIM.instanceMatrix.needsUpdate = true;
       if (ctx.lodAgentsIM.instanceColor) ctx.lodAgentsIM.instanceColor.needsUpdate = true;
@@ -3225,6 +3411,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         });
         existing.userData.entVisible = ent.visible;
         existing.userData.partKind = ent.partKind;
+        existing.userData.entActivity = ent.activity ?? '';
         existing.userData.orgHeightM = ent.orgHeightM ?? 0;
         if (!ent.visible) existing.visible = false;
         continue;
@@ -3253,6 +3440,13 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       const animPhase = (Math.abs(phHash) % 628) / 100;
       const isSmallProp = /(lantern|chair|bed|wardrobe|stove|pot|table|barrel|crate|bench|hay|fence|cart|bonfire|wood_log|rock|anvil|loom|waste_dump|compost_pit)/i.test(`${ent.name} ${ent.sourcePath ?? ''}`);
       const isLantern = /lantern/i.test(`${ent.name} ${ent.sourcePath ?? ''}`);
+      let lodDims: [number, number, number] | undefined;
+      if (ent.partKind === 'structure' && !isSmallProp) {
+        const b = new THREE.Box3().setFromObject(group);
+        const s = new THREE.Vector3();
+        b.getSize(s);
+        if (s.x > 0.5 && s.y > 0.5 && s.z > 0.5) lodDims = [s.x, s.y, s.z];
+      }
       group.userData = {
         ...group.userData,
         visualKey,
@@ -3261,7 +3455,9 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         partKind: ent.partKind,
         isSmallProp,
         isLantern,
+        lodDims,
         entJob: ent.job ?? '',
+        entActivity: ent.activity ?? '',
         orgHeightM: ent.orgHeightM ?? 0,
       };
       // Disable shadow-casting on plants & ALL small/high-poly micro-props (even when partKind === 'structure'!)
@@ -3423,6 +3619,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     setWireOnObj(ctx.lodBuildingsIM);
     setWireOnObj(ctx.lodBuildingRoofsIM);
     setWireOnObj(ctx.lodTreesIM);
+    setWireOnObj(ctx.lodTreeTrunksIM);
     setWireOnObj(ctx.lodAgentsIM);
     ctx.entityMap.forEach((grp) => setWireOnObj(grp));
   }, [viewMode, world.entities.length]);

@@ -259,19 +259,19 @@ const TOWN_X = 44 * CELL_M + CELL_M * 0.5; // 534 m
 const TOWN_Z = 50 * CELL_M + CELL_M * 0.5; // 606 m
 
 const structures = [];
-const addStruct = (kind, x, z, name, model_path) => {
+const addStruct = (kind, x, z, name, model_path, fixed = true) => {
   const s = { kind, x: Number(x.toFixed(2)), z: Number(z.toFixed(2)), name, single_mesh: true };
   if (model_path) s.model_path = model_path;
+  if (!fixed) s.fixed = false;
   structures.push(s);
 };
 
-// 1) Civic Core — Town Hall, Market Plaza, Courthouse, Jail, Guild Hall, Treasury, 8 Stalls, 4 Schools, 3 Clinics, 3 Inns, 2 Shrines, 6 Wells
+// 1) Civic Core — Town Hall, Market Plaza (spawned once via markets[0]), Courthouse, Jail, Guild Hall, Treasury, 8 Stalls, 4 Schools, 3 Clinics, 3 Inns, 2 Shrines, 6 Wells
 addStruct('hall', TOWN_X, TOWN_Z - 26, 'Grand Town Hall', 'hall.glb');
 addStruct('courthouse', TOWN_X + 26, TOWN_Z - 28, 'Village Courthouse & Council', 'hall.glb');
 addStruct('jail', TOWN_X + 46, TOWN_Z - 32, 'Watchhouse & Jail', 'watchtower.glb');
 addStruct('guild_hall', TOWN_X - 28, TOWN_Z + 32, 'Guild & Team Arena', 'hall.glb');
 addStruct('treasury', TOWN_X - 24, TOWN_Z - 28, 'Village Mint & Treasury', 'smithy.glb');
-addStruct('market', TOWN_X, TOWN_Z + 10, 'Central Market Plaza', 'market.glb');
 addStruct('well', TOWN_X - 15, TOWN_Z - 6, 'Plaza Well', 'well.glb');
 addStruct('well', TOWN_X + 15, TOWN_Z - 6, 'East Well', 'well.glb');
 addStruct('shrine', TOWN_X + 42, TOWN_Z - 26, 'North Hill Shrine', 'shrine.glb');
@@ -521,12 +521,14 @@ for (let i = 0; i < 8; i++) {
 for (let i = 0; i < 12; i++) {
   const side = i < 6 ? -1 : 1;
   const row = i % 6;
-  addStruct('barrel', TOWN_X + side * 27.5, TOWN_Z - 8 + row * 7.2, `Barrel ${i + 1}`, 'barrel.glb');
+  const looseBarrel = i < 3;
+  addStruct('barrel', TOWN_X + side * 27.5, TOWN_Z - 8 + row * 7.2, `Barrel ${i + 1}`, 'barrel.glb', !looseBarrel);
 }
 for (let i = 0; i < 12; i++) {
   const side = i < 6 ? -1 : 1;
   const row = i % 6;
-  addStruct('crate', TOWN_X + side * 29.5, TOWN_Z - 7 + row * 7.2, `Crate ${i + 1}`, 'crate.glb');
+  const looseCrate = i >= 9;
+  addStruct('crate', TOWN_X + side * 29.5, TOWN_Z - 7 + row * 7.2, `Crate ${i + 1}`, 'crate.glb', !looseCrate);
 }
 for (let i = 0; i < 8; i++) {
   addStruct('cart', TOWN_X + (i - 3.5) * 15, TOWN_Z + (i % 2 === 0 ? -15 : 24), `Cargo Cart ${i + 1}`, 'cart.glb');
@@ -704,9 +706,11 @@ for (let i = 0; i < 200; i++) {
        isChild ? structures.filter((s) => s.kind === 'school')[i % 4].z + range(-8, 8) : homeZ]
     : findWorkPos(job, i);
 
-  // Morning (08:30 AM) placement: workers start at their actual workplace, children at school, infants/elders near home or plaza
-  const ax = isInfant ? homeX : (i >= 188 && i % 2 === 0 ? TOWN_X + range(-22, 22) : workX);
-  const az = isInfant ? homeZ : (i >= 188 && i % 2 === 0 ? TOWN_Z + range(-18, 18) : workZ);
+  // Morning (08:30 AM) placement: workers start at their actual workplace, children at school,
+  // and plaza-area citizens/traders/cooks start with varied hunger/food/coins so buying, eating, trading & socializing happen immediately.
+  const isPlazaCitizen = i >= 188 || (job === 'trader' && i < 160) || (job === 'cook' && i % 2 === 0);
+  const ax = isInfant ? homeX : (i >= 188 ? TOWN_X + range(-20, 20) : workX);
+  const az = isInfant ? homeZ : (i >= 188 ? TOWN_Z + range(-14, 16) : workZ);
 
   const coins = job === 'politician' || job === 'trader'
     ? range(35, 95)
@@ -714,7 +718,9 @@ for (let i = 0; i < 200; i++) {
       ? range(18, 52)
       : job === 'collector' || isInfant
         ? range(1, 10)
-        : range(6, 36);
+        : isPlazaCitizen
+          ? range(14, 50)
+          : range(6, 36);
   const goods = Number(range(job === 'trader' ? 4 : 0, job === 'trader' ? 14 : 8).toFixed(1));
   const wealth = coins + goods * 3.0;
   const rank = job === 'politician' ? 4 : job === 'guard' ? 2 : job === 'trader' || job === 'herbalist' || job === 'teacher' ? 2 : job === 'smith' || job === 'builder' ? 1 : 0;
@@ -727,6 +733,8 @@ for (let i = 0; i < 200; i++) {
         ? 'Civic Reformers'
         : factions[i % factions.length];
   const team = teamByJob[job] || 'Harvest Crew';
+  const seededHunger = isPlazaCitizen ? (i % 3 === 0 ? range(50, 65) : range(20, 52)) : range(5, 45);
+  const seededFood = isPlazaCitizen && i % 3 === 0 ? 0.0 : isPlazaCitizen ? range(1.0, 4.0) : range(1, 6);
 
   agents.push({
     name: `${firstNames[i % firstNames.length]} ${lastNames[(i * 7 + Math.floor(i / 30)) % lastNames.length]}`,
@@ -736,9 +744,9 @@ for (let i = 0; i < 200; i++) {
     home_z: Number(homeZ.toFixed(2)),
     work_x: Number(workX.toFixed(2)),
     work_z: Number(workZ.toFixed(2)),
-    hunger: Number(range(5, 45).toFixed(1)),
+    hunger: Number(seededHunger.toFixed(1)),
     health: Number((disorders.length ? range(55, 84) : isElder ? range(62, 88) : range(80, 100)).toFixed(1)),
-    food: Number(range(1, 6).toFixed(1)),
+    food: Number(seededFood.toFixed(1)),
     goods,
     coins: Number(coins.toFixed(1)),
     age: Number(ageTicks.toFixed(0)),

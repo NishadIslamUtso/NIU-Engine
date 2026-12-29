@@ -128,6 +128,7 @@ export interface EntityNode {
   health?: number;
   age?: number;
   job?: string;
+  activity?: string;
   disabilities?: string[];
   isPlaceholder?: boolean;
   replacementHistory?: string[];

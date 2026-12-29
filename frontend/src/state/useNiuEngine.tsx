@@ -164,6 +164,7 @@ function protocolEntitiesToNodes(entities: CoreEntitySnapshot[]): EntityNode[] {
     health: e.health,
     age: e.age,
     job: e.job,
+    activity: e.activity,
     disabilities: e.disabilities ? [...e.disabilities] : undefined,
     years: 0,
     sunUv: 0,
@@ -179,7 +180,7 @@ function protocolEntitiesToNodes(entities: CoreEntitySnapshot[]): EntityNode[] {
         ? 'agent'
         : e.entity_type === 'organism'
           ? 'plant'
-          : e.entity_type === 'structure'
+          : e.entity_type === 'structure' || e.entity_type === 'market'
             ? 'structure'
             : e.entity_type === 'terrain'
               ? 'terrain'

@@ -201,6 +201,8 @@ pub struct EntitySnapshot {
     #[serde(default)]
     pub job: String,
     #[serde(default)]
+    pub activity: String,
+    #[serde(default)]
     pub disabilities: Vec<String>,
 }
 
@@ -1796,12 +1798,13 @@ impl World {
             }
             let Some(mut pos) = self.position(id) else { continue };
             let mut vel = self.parcel_vel.get(&raw).copied().unwrap_or([0.0; 3]);
-            let (gx, gz) = (pos[0].round() as i32, pos[2].round() as i32);
+            let (gx, gz) = self.pos_to_cell(pos[0], pos[2]);
             let h = p.half_height();
             vel[1] -= 9.81 * dt;
             let cell = self.cell_pos.get(&(gx, gz)).and_then(|cid| self.cell(*cid));
             if let Some(c) = cell {
-                let surface = c.ground_h + c.water;
+                let ground_y = if self.cell_size_m > 1.0 { self.ground_height_at(pos[0], pos[2]) } else { c.ground_h };
+                let surface = if c.water > 0.0 { ground_y + c.water } else { ground_y };
                 let bottom = pos[1] - h;
                 if c.water > 0.0 && bottom < surface {
                     let sub = ((surface - bottom) / (2.0 * h.max(0.01))).clamp(0.0, 1.0);
@@ -1813,7 +1816,8 @@ impl World {
             }
             pos = [pos[0] + vel[0] * dt, pos[1] + vel[1] * dt, pos[2] + vel[2] * dt];
             if let Some(c) = cell {
-                let rest_y = c.ground_h + h;
+                let ground_y = if self.cell_size_m > 1.0 { self.ground_height_at(pos[0], pos[2]) } else { c.ground_h };
+                let rest_y = ground_y + h;
                 if pos[1] < rest_y {
                     pos[1] = rest_y;
                     if vel[1] < -0.5 && p.restitution > 0.0 {
@@ -1850,10 +1854,11 @@ impl World {
             }
         }
         for _pass in 0..2 {
-            // Broadphase buckets keyed by rounded (gx, gz) of centres.
+            // Broadphase buckets keyed by world cell size so macro 12m/cell worlds collide properly.
+            let bsize = self.cell_size_m.max(2.0);
             let mut buckets: BTreeMap<(i32, i32), Vec<u64>> = BTreeMap::new();
             for (id, pos, _) in self.parcels() {
-                let key = (pos[0].round() as i32, pos[2].round() as i32);
+                let key = ((pos[0] / bsize).floor() as i32, (pos[2] / bsize).floor() as i32);
                 buckets.entry(key).or_default().push(id.0);
             }
             let dyn_ids: Vec<u64> = self
@@ -1872,8 +1877,8 @@ impl World {
                 }
                 let Some(pos_a) = self.position(a_id) else { continue };
                 let he_a = half_extents(&pa);
-                let gx = pos_a[0].round() as i32;
-                let gz = pos_a[2].round() as i32;
+                let gx = (pos_a[0] / bsize).floor() as i32;
+                let gz = (pos_a[2] / bsize).floor() as i32;
                 for dx in -1..=1 {
                     for dz in -1..=1 {
                         let Some(cell_ids) = buckets.get(&(gx + dx, gz + dz)) else { continue };
@@ -4102,8 +4107,7 @@ impl World {
         let parcel_ids: Vec<EntityId> = self.parcels()
             .into_iter()
             .filter(|(_, pos, _)| {
-                let pgx = pos[0].round() as i32;
-                let pgz = pos[2].round() as i32;
+                let (pgx, pgz) = self.pos_to_cell(pos[0], pos[2]);
                 pgx >= min_x && pgx <= max_x && pgz >= min_z && pgz <= max_z
             })
             .map(|(id, _, _)| id)
@@ -4200,8 +4204,7 @@ impl World {
         }
         // Also from parcels
         for (_, pos, _) in self.parcels() {
-            let pgx = pos[0].round() as i32;
-            let pgz = pos[2].round() as i32;
+            let (pgx, pgz) = self.pos_to_cell(pos[0], pos[2]);
             let (cgx, cgz) = self.chunk_coords(pgx, pgz);
             chunk_coords.insert((cgx, cgz));
         }
@@ -5037,10 +5040,14 @@ impl World {
         } else {
             "leisure"
         };
-        p.last_act = act_label.to_string();
-        if p.activity.as_ref().map(|x| x.act.as_str()) != Some(act_label) {
+        let keep_concrete = !p.last_act.is_empty() && p.last_act != "idle";
+        if !keep_concrete {
+            p.last_act = act_label.to_string();
+        }
+        let final_act = p.last_act.clone();
+        if p.activity.as_ref().map(|x| x.act.as_str()) != Some(final_act.as_str()) {
             p.activity = Some(Activity {
-                act: act_label.to_string(),
+                act: final_act,
                 started: tick_now,
                 until: tick_now + 30,
                 target: None,
@@ -6020,8 +6027,12 @@ impl World {
     pub fn settle_preview(&self, parcel_id: EntityId) -> Result<String, String> {
         let pp = self.parcel(parcel_id).ok_or("settlecheck: not a parcel")?;
         let pos = self.position(parcel_id).ok_or("settlecheck: parcel has no position")?;
-        let (gx, gz) = (pos[0].round() as i32, pos[2].round() as i32);
-        let ground = self.cell_pos.get(&(gx, gz)).and_then(|id| self.cell(*id)).map(|c| c.ground_h).unwrap_or(0.0);
+        let (gx, gz) = self.pos_to_cell(pos[0], pos[2]);
+        let ground = if self.cell_size_m > 1.0 {
+            self.ground_height_at(pos[0], pos[2])
+        } else {
+            self.cell_pos.get(&(gx, gz)).and_then(|id| self.cell(*id)).map(|c| c.ground_h).unwrap_or(0.0)
+        };
         let bottom = pos[1] - pp.half_height();
         if bottom <= ground + 0.05 {
             return Ok(format!("grounded on cell ({},{}) at {:.2} m", gx, gz, ground));
@@ -6161,7 +6172,7 @@ impl World {
     /// light and mind-raised attention grow it.
     pub fn effective_perception_radius(&self, actor: EntityId, base: f64) -> f64 {
         let Some(ap) = self.position(actor) else { return 0.0 };
-        let (gx, gz) = (ap[0].round() as i32, ap[2].round() as i32);
+        let (gx, gz) = self.pos_to_cell(ap[0], ap[2]);
         let glow = self.cell_pos.get(&(gx, gz)).and_then(|id| self.cell(*id)).map(|c| c.glow).unwrap_or(0.0);
         let attention = self.agent(actor).map(|a| a.attention).unwrap_or(1.0);
         base.max(0.0) * (0.7 + glow.min(1.0) * 0.6) * attention.max(0.1)
@@ -6569,7 +6580,7 @@ impl World {
                 "heat" => cell.heat > ins.trigger_value,
                 "water" => cell.water > ins.trigger_value,
                 "touch" => self.agents().iter().any(|(aid, _)| {
-                    self.position(*aid).map(|pos| (pos[0].round() as i32, pos[2].round() as i32) == (cell.gx, cell.gz)).unwrap_or(false)
+                    self.position(*aid).map(|pos| self.pos_to_cell(pos[0], pos[2]) == (cell.gx, cell.gz)).unwrap_or(false)
                 }),
                 "time" => tick >= ins.next_tick,
                 _ => false,
@@ -6590,7 +6601,7 @@ impl World {
     /// downhill (conserved) and take hydrodynamic drag on pending impulses.
     pub fn tick_parcel_water(&mut self, dt: f64) {
         for (pid, pos, parcel) in self.parcels() {
-            let key = (pos[0].round() as i32, pos[2].round() as i32);
+            let key = self.pos_to_cell(pos[0], pos[2]);
             let Some(&cid) = self.cell_pos.get(&key) else { continue };
             let Some(cell) = self.cell(cid) else { continue };
             if cell.water <= 0.0 { continue; }
@@ -6754,7 +6765,7 @@ impl World {
                 let mut shock_actors: Vec<u64> = Vec::new();
                 for (aid, a) in self.agents() {
                     let pos = self.position(aid).unwrap_or([0.0, 0.0, 0.0]);
-                    if (pos[0].round() as i32, pos[2].round() as i32) == (cell_of[&cid].gx, cell_of[&cid].gz) {
+                    if self.pos_to_cell(pos[0], pos[2]) == (cell_of[&cid].gx, cell_of[&cid].gz) {
                         let _ = a;
                         shock_effects.push(Effect::Injure { target: aid, kind: "nerve".to_string(), amount: shock });
                         shock_effects.push(Effect::Injure { target: aid, kind: "burn".to_string(), amount: shock * 0.5 });
@@ -7148,7 +7159,7 @@ impl World {
         for (pid, ppos, _) in self.parcels() {
             let pname = self.name_overrides.get(&pid.0).map(|s| s.as_str()).unwrap_or("");
             if pname.starts_with("Fruit:") {
-                let (cgx, cgz) = (ppos[0].round() as i32, ppos[2].round() as i32);
+                let (cgx, cgz) = self.pos_to_cell(ppos[0], ppos[2]);
                 if let Some(&cid) = by_pos.get(&(cgx, cgz)) { fruit_by_cell.entry(cid).or_default().push(pid); }
             }
         }
@@ -7581,8 +7592,7 @@ impl World {
             let Some(pos) = self.position(eid) else { continue };
             let sp_id = self.name_overrides.get(&eid_raw).and_then(|n| n.strip_prefix("Eggs:")).and_then(|s| s.parse::<u8>().ok()).unwrap_or(255);
             if sp_id == 255 { continue; }
-            let gx = pos[0].round() as i32;
-            let gz = pos[2].round() as i32;
+            let (gx, gz) = self.pos_to_cell(pos[0], pos[2]);
             if let Some(&cid) = by_pos.get(&(gx, gz)) {
                 let def = defs.get(&sp_id).cloned().unwrap_or_else(SpeciesDef::plant);
                 let spawned = self.spawn_organism(EntityId(cid), sp_id, def.offspring_biomass.max(0.05), def.offspring_energy.max(0.03));
@@ -8163,7 +8173,7 @@ impl World {
     pub fn memory_fear_boost(&self, aid: EntityId, pos: [f64; 3]) -> f64 {
         let mut boost = 0.0f64;
         let Some(rel) = self.relations(aid) else { return 0.0 };
-        let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+        let (cgx, cgz) = self.pos_to_cell(pos[0], pos[2]);
         for dx in -3..=3i32 {
             for dz in -3..=3i32 {
                 if let Some(&cid) = self.cell_pos.get(&(cgx + dx, cgz + dz)) {
@@ -8202,7 +8212,7 @@ pub fn tick_agents(&mut self, dt: f64) {
         let mut parcels_now: Vec<(EntityId, [f64; 3], Parcel)> = self.parcels();
         for (_, ppos, pp) in parcels_now.iter() {
             if pp.fuel <= 0.0 { continue; }
-            let (rgx, rgz) = (ppos[0].round() as i32, ppos[2].round() as i32);
+            let (rgx, rgz) = self.pos_to_cell(ppos[0], ppos[2]);
             for dx in -1..=1 { for dz in -1..=1 {
                 let (cgx, cgz) = (rgx + dx, rgz + dz);
                 if (ppos[0] - cgx as f64).powi(2) + (ppos[2] - cgz as f64).powi(2) < 0.64 {
@@ -8219,7 +8229,7 @@ pub fn tick_agents(&mut self, dt: f64) {
         let mut agents_by_cell: BTreeMap<(i32, i32), Vec<(EntityId, [f64; 3])>> = BTreeMap::new();
         for (aid, _a) in &agents_at_start {
             let pos = self.position(*aid).unwrap_or([0.0, 0.0, 0.0]);
-            let g = (pos[0].round() as i32, pos[2].round() as i32);
+            let g = self.pos_to_cell(pos[0], pos[2]);
             agents_by_cell.entry(g).or_default().push((*aid, pos));
         }
         // Pre-filter predators/snakes with positions for fear detection
@@ -8282,7 +8292,7 @@ pub fn tick_agents(&mut self, dt: f64) {
             let pos = self.position(aid).unwrap_or([0.0, 0.0, 0.0]);
             // Sickening: standing on polluted ground can make a villager ill.
             {
-                let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+                let (cgx, cgz) = self.pos_to_cell(pos[0], pos[2]);
                 if let Some(&cid) = by_pos.get(&(cgx, cgz)) {
                     let sick_chance = if self.is_cautious(aid) { 0.01 } else { 0.05 };
                     if cells_by_id.get(&cid).map(|c| c.pollution > 0.5).unwrap_or(false)
@@ -8296,7 +8306,7 @@ pub fn tick_agents(&mut self, dt: f64) {
             }
             // Infectious disease spread from nearby infected agents (spatial: only check agents within 2 cells)
             let disorders_data = self.disorders_data.clone();
-            let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+            let (cgx, cgz) = self.pos_to_cell(pos[0], pos[2]);
             for dx in -2..=2 {
                 for dz in -2..=2 {
                     if let Some(nearby) = agents_by_cell.get(&(cgx + dx, cgz + dz)) {
@@ -8333,7 +8343,7 @@ pub fn tick_agents(&mut self, dt: f64) {
             }
             // Social need: builds when isolated, reduced by trusted allies nearby.
             let mut allies_nearby = 0;
-            let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+            let (cgx, cgz) = self.pos_to_cell(pos[0], pos[2]);
             for dx in -3..=3 {
                 for dz in -3..=3 {
                     if let Some(nearby) = agents_by_cell.get(&(cgx + dx, cgz + dz)) {
@@ -8371,7 +8381,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 && a.willpower_budget > 40.0
             {
                 // Gather nearby agents within 2 cells
-                let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+                let (cgx, cgz) = self.pos_to_cell(pos[0], pos[2]);
                 for dx in -3..=3 {
                     for dz in -3..=3 {
                         if let Some(nearby) = agents_by_cell.get(&(cgx + dx, cgz + dz)) {
@@ -8556,7 +8566,7 @@ pub fn tick_agents(&mut self, dt: f64) {
             // Water cell: thirsty villagers drink from standing water on terrain,
             // or walk toward the nearest water cell if severely thirsty (> 60).
             if a.thirst > 30.0 {
-                let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+                let (cgx, cgz) = self.pos_to_cell(pos[0], pos[2]);
                 let mut drank = false;
                 for dx in -1..=1 {
                     for dz in -1..=1 {
@@ -8612,7 +8622,7 @@ pub fn tick_agents(&mut self, dt: f64) {
             if a.social_need > 60.0 {
                 let mut best_ally: Option<EntityId> = None;
                 let mut best_trust = 0.0f32;
-                let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+                let (cgx, cgz) = self.pos_to_cell(pos[0], pos[2]);
                 for dx in -10..=10 {
                     for dz in -10..=10 {
                         if let Some(nearby) = agents_by_cell.get(&(cgx + dx, cgz + dz)) {
@@ -8629,8 +8639,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 }
                 if let Some(ally_id) = best_ally {
                     if let Some(_apos) = self.position(ally_id) {
-                        a.goal = 2; // GOAL_MOVE = move to ally
-                        a.home_cell = ally_id.0; // reuse home_cell as move target
+                        a.goal = 2; // GOAL_MOVE = move to ally (preserve home_cell!)
                         let _ = self.events.push(tick_now, vec![aid.0, ally_id.0], "seek_ally",
                             "villager seeking trusted ally", None);
                     }
@@ -8662,7 +8671,7 @@ pub fn tick_agents(&mut self, dt: f64) {
             }
             // Curiosity: high curiosity → explore random nearby cell.
             if a.curiosity > 60.0 && a.goal != 1 && a.goal != 2 {
-                let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+                let (cgx, cgz) = self.pos_to_cell(pos[0], pos[2]);
                 // Pick random adjacent cell
                 let dx = (self.rng.next_u64() % 3) as i32 - 1;
                 let dz = (self.rng.next_u64() % 3) as i32 - 1;
@@ -8673,8 +8682,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                     if mem_score < -0.3 {
                         continue; // Skip this cell - bad memory here
                     }
-                    a.goal = 1; // GOAL_WANDER = explore
-                    a.home_cell = cid; // reuse home_cell as move target
+                    a.goal = 1; // GOAL_WANDER = explore (preserve home_cell!)
                     let _ = self.events.push(tick_now, vec![aid.0], "explore",
                         "villager exploring new area", None);
                 }
@@ -8699,8 +8707,11 @@ pub fn tick_agents(&mut self, dt: f64) {
                     self.set_household_store(home_id, hs);
                 }
             }
-            // Market buying: coins + hunger buys food from market stock.
-            if a.hunger > 30.0 - glut * 15.0 && a.food < 2.0 && a.coins > 0.0 {
+            // Market buying: legacy 1m-grid agents buy directly; macro-village scheduled agents
+            // physically walk to the market stall in the unified routine below instead of teleport-buying.
+            let has_routine_pre = self.cell_size_m > 1.0 || self.agent_work_pos.contains_key(&aid.0);
+            let is_scripted_pre = self.agent_mode.get(&aid.0).map(|m| m == "scripted").unwrap_or(false);
+            if !(has_routine_pre && !is_scripted_pre) && a.hunger > 30.0 - glut * 15.0 && a.food < 2.0 && a.coins > 0.0 {
                 if let Some((mid, mut mkt)) = self.markets().into_iter().next() {
                     if mkt.food_stock > 0.0 {
                         let want = 0.5f64.min(mkt.food_stock);
@@ -8767,7 +8778,7 @@ pub fn tick_agents(&mut self, dt: f64) {
             // Sharing: a hungry villager with no food may receive some from
             // a nearby, non-hostile neighbour who has plenty.
             if a.hunger > 50.0 && a.food <= 0.0 {
-                let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+                let (cgx, cgz) = self.pos_to_cell(pos[0], pos[2]);
                 for dx in -2..=2 {
                     for dz in -2..=2 {
                         if let Some(nearby) = agents_by_cell.get(&(cgx + dx, cgz + dz)) {
@@ -8851,7 +8862,11 @@ pub fn tick_agents(&mut self, dt: f64) {
                 }
             };
 
-            if a.blood >= 0.3 && a.health >= 15.0 && a.hunger > 50.0 && a.food > 0.0 {
+            let has_routine = self.cell_size_m > 1.0 || self.agent_work_pos.contains_key(&aid.0);
+            let is_scripted = self.agent_mode.get(&aid.0).map(|m| m == "scripted").unwrap_or(false);
+            if has_routine && !is_scripted {
+                // Unified survival + daily schedule + utility AI runs below without legacy wood/dig tug-of-war.
+            } else if a.blood >= 0.3 && a.health >= 15.0 && a.hunger > 50.0 && a.food > 0.0 {
                 // eat carried food
                 a.goal = GOAL_IDLE;
                 let bite = a.food.min(1.0);
@@ -8933,7 +8948,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                     a.goal = GOAL_WORK;
                     let mut best: Option<(f64, TerrainCell)> = None;
                     // Search cells near agent first (spatial: expanding rings)
-                    let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+                    let (cgx, cgz) = self.pos_to_cell(pos[0], pos[2]);
                     for ring in 0..30i32 {
                         let mut found_ring = false;
                         for dx in -ring..=ring {
@@ -8971,8 +8986,9 @@ pub fn tick_agents(&mut self, dt: f64) {
                     for (oid, o) in orgs_now.iter() {
                         if o.species != SP_GRAZER { continue; }
                         let Some(gc) = cells_by_id.get(&o.cell) else { continue };
-                        let dx = gc.gx as f64 - pos[0];
-                        let dz = gc.gz as f64 - pos[2];
+                        let (wx, wz) = self.cell_center(gc.gx, gc.gz);
+                        let dx = wx - pos[0];
+                        let dz = wz - pos[2];
                         let d2 = dx * dx + dz * dz;
                         if best.map(|(bd, _, _)| d2 < bd).unwrap_or(true) { best = Some((d2, EntityId(*oid), *o)); }
                     }
@@ -9055,7 +9071,8 @@ pub fn tick_agents(&mut self, dt: f64) {
                     if let Some(h) = home {
                         let mut t = Parcel::box_([0.4, 0.4, 0.4], 1.0, 0.8);
                         t.fuel = 0.3;
-                        let built_pos = [h.gx as f64, h.ground_h + 0.2, h.gz as f64];
+                        let (hx, hz) = self.cell_center(h.gx, h.gz);
+                        let built_pos = [hx, h.ground_h + 0.2, hz];
                         let built_id = self.spawn_parcel(built_pos, t);
                         parcels_now.push((built_id, built_pos, t));
                         built_at_home_set.insert(a.home_cell);
@@ -9071,7 +9088,8 @@ pub fn tick_agents(&mut self, dt: f64) {
                     if let Some(h) = home {
                         let mut t = Parcel::box_([0.3, 0.3, 0.3], 0.8, 0.9);
                         t.fuel = 1.5;
-                        let charcoal_pos = [h.gx as f64, h.ground_h + 0.15, h.gz as f64];
+                        let (hx, hz) = self.cell_center(h.gx, h.gz);
+                        let charcoal_pos = [hx, h.ground_h + 0.15, hz];
                         let charcoal_id = self.spawn_parcel(charcoal_pos, t);
                         parcels_now.push((charcoal_id, charcoal_pos, t));
                         built_at_home_set.insert(a.home_cell);
@@ -9128,7 +9146,7 @@ pub fn tick_agents(&mut self, dt: f64) {
 
                     // Agreeable agents share surplus food with hungry neighbours
                     if agreeableness > 0.62 && a.food > 4.0 {
-                        let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+                        let (cgx, cgz) = self.pos_to_cell(pos[0], pos[2]);
                         'share_loop: for dx in -2..=2 {
                             for dz in -2..=2 {
                                 if let Some(nearby) = agents_by_cell.get(&(cgx + dx, cgz + dz)) {
@@ -9183,7 +9201,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                     } else if choice == 1 {
                         a.goal = GOAL_IDLE;
                         a.social_need = (a.social_need - 6.0 * dt).max(0.0);
-                        let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+                        let (cgx, cgz) = self.pos_to_cell(pos[0], pos[2]);
                         let mut target_pos: Option<[f64; 3]> = None;
                         for dx in -3..=3 {
                             for dz in -3..=3 {
@@ -9249,7 +9267,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                     // of digging forever — previously this fallback had
                     // no satiation and mined cells to bedrock.
                     a.goal = GOAL_DIG;
-                    let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+                    let (cgx, cgz) = self.pos_to_cell(pos[0], pos[2]);
                     if let Some(&cid) = by_pos.get(&(cgx, cgz)) {
                         let cell = cells_by_id[&cid];
                         let arrived = move_toward(self, pos, cell.gx, cell.gz, cell.ground_h, move_factor(&a) * dt);
@@ -9315,7 +9333,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                         } else { None }
                     };
                     let near_healer = if used_med.is_none() {
-                        let (cgx, cgz) = (pos[0].round() as i32, pos[2].round() as i32);
+                        let (cgx, cgz) = self.pos_to_cell(pos[0], pos[2]);
                         (-2..=2).any(|dx| (-2..=2).any(|dz| {
                             agents_by_cell.get(&(cgx + dx, cgz + dz)).map(|v| {
                                 v.iter().any(|(oid, _)| *oid != aid && agents_at_start.iter().any(|(id0, a0)| id0 == oid && (a0.job == JOB_HERBALIST || a0.knows & KNOW_HERBAL != 0)))
@@ -9358,50 +9376,110 @@ pub fn tick_agents(&mut self, dt: f64) {
                             "hauled refuse to village trash dump", None);
                     }
                 }
-                // Purposeful villager daily routine (macro village or explicit workplace, when not critically dying)
+                // Unified purposeful villager survival + daily routine + utility AI
                 let (_, _, tod) = self.calendar.date(tick_now);
                 let hour = (tod as f64 / self.calendar.ticks_per_day.max(1) as f64) * 24.0;
-                let has_routine = self.cell_size_m > 1.0 || self.agent_work_pos.contains_key(&aid.0);
-                let is_scripted = self.agent_mode.get(&aid.0).map(|m| m == "scripted").unwrap_or(false);
-                if has_routine && adetail >= 1.0 && !is_scripted && a.hunger < 82.0 && a.thirst < 82.0 && a.health > 25.0 {
+                let mut routine_label = "idle";
+                if has_routine && adetail >= 1.0 && !is_scripted {
                     let market_xz = _market_cache.as_ref().map(|(_, mp, _)| [mp[0], mp[2]]);
                     let work_xz = self.agent_work_pos.get(&aid.0).copied();
                     let home_xz = self.position(EntityId(a.home_cell)).map(|p| [p[0], p[2]]);
-                    let (target_xz, routine_label) = if (6.0..8.0).contains(&hour) {
-                        (home_xz, if a.job == JOB_COOK { "cooking" } else { "morning_meal" })
+                    let well_xz = well_cache.iter().min_by(|a0, b0| {
+                        let da = (a0.1[0] - pos[0]).powi(2) + (a0.1[2] - pos[2]).powi(2);
+                        let db = (b0.1[0] - pos[0]).powi(2) + (b0.1[2] - pos[2]).powi(2);
+                        da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                    }).map(|w| [w.1[0], w.1[2]]);
+
+                    let (target_xz, lbl) = if a.hunger > 45.0 && a.food > 0.0 {
+                        a.goal = GOAL_IDLE;
+                        let bite = (a.food).min(0.45 * dt + 0.12);
+                        a.food = (a.food - bite).max(0.0);
+                        a.hunger = (a.hunger - bite * 22.0).max(0.0);
+                        a.health = (a.health + 0.5 * dt).min(100.0);
+                        if tick_now % 35 == (aid.0 % 35) {
+                            let _ = self.events.push(tick_now, vec![aid.0], "ate", "villager ate a meal", None);
+                        }
+                        (None, "eating")
+                    } else if a.hunger > 45.0 && a.food <= 0.0 && a.coins >= 1.0 && market_xz.is_some() {
+                        a.goal = GOAL_TRADE;
+                        (market_xz, "buying")
+                    } else if a.thirst > 50.0 && well_xz.is_some() {
+                        a.goal = GOAL_IDLE;
+                        (well_xz, "drinking")
+                    } else if a.injury > 0.3 || a.ill > 0.3 || a.health < 45.0 {
+                        a.goal = GOAL_REST;
+                        a.health = (a.health + 1.5 * dt).min(100.0);
+                        (home_xz, "healing")
+                    } else if (6.0..8.0).contains(&hour) {
+                        a.goal = if a.job == JOB_COOK { GOAL_WORK } else { GOAL_IDLE };
+                        (home_xz, if a.job == JOB_COOK { "cooking" } else { "eating" })
                     } else if (8.0..13.5).contains(&hour) {
-                        let lbl = match a.job {
-                            JOB_LUMBERJACK => "cut_wood",
-                            JOB_COOK => "cooking",
-                            JOB_FARMER => "farming",
-                            JOB_HERDER => "herding",
-                            JOB_FISHER => "fishing",
-                            JOB_HERBALIST => "healing",
-                            JOB_TRADER => "selling_at_market",
-                            JOB_BUILDER => "building",
-                            _ => "working",
-                        };
-                        (work_xz.or(home_xz), lbl)
+                        if a.age < ADULT_AGE {
+                            a.goal = GOAL_IDLE;
+                            (work_xz.or(home_xz), "learning")
+                        } else if a.job != JOB_NONE {
+                            a.goal = if a.job == JOB_TRADER { GOAL_TRADE } else { GOAL_WORK };
+                            let jlbl = match a.job {
+                                JOB_LUMBERJACK => "cut_wood",
+                                JOB_COOK => "cooking",
+                                JOB_FARMER => "farming",
+                                JOB_HERDER => "herding",
+                                JOB_FISHER => "fishing",
+                                JOB_HERBALIST => "healing",
+                                JOB_TRADER => "selling_at_market",
+                                JOB_BUILDER => "building",
+                                _ => "working",
+                            };
+                            (work_xz.or(home_xz), jlbl)
+                        } else {
+                            // Free/unemployed adults & elders: purposeful market/social/work utility choice
+                            let (_o, _c, ext, _ag, _n) = agent_personality_traits(self.seed, aid.0);
+                            if a.food < 2.5 && a.coins >= 2.0 && market_xz.is_some() {
+                                a.goal = GOAL_TRADE;
+                                (market_xz, "buying")
+                            } else if ext > 0.45 && market_xz.is_some() {
+                                a.goal = GOAL_IDLE;
+                                (market_xz, "socializing")
+                            } else {
+                                a.goal = GOAL_WORK;
+                                (work_xz.or(market_xz).or(home_xz), "working")
+                            }
+                        }
                     } else if (13.5..17.5).contains(&hour) {
                         if a.goods >= 1.5 || a.food >= 4.0 || a.job == JOB_TRADER {
+                            a.goal = GOAL_TRADE;
                             (market_xz.or(work_xz), "selling_at_market")
+                        } else if a.food < 2.0 && a.coins >= 2.0 && market_xz.is_some() {
+                            a.goal = GOAL_TRADE;
+                            (market_xz, "buying")
                         } else if a.hunger > 55.0 || a.fear > 45.0 {
+                            a.goal = GOAL_IDLE;
                             (home_xz, "tensed")
                         } else {
+                            a.goal = GOAL_IDLE;
                             (market_xz.or(home_xz), "socializing")
                         }
                     } else if (17.5..20.5).contains(&hour) {
+                        a.goal = GOAL_IDLE;
                         (home_xz, "returning_home")
                     } else {
+                        a.goal = GOAL_IDLE;
                         (home_xz, "sleeping")
                     };
+                    routine_label = lbl;
+
                     if let Some([tx, tz]) = target_xz {
                         let mut p = self.position(aid).unwrap_or([0.0, 0.0, 0.0]);
                         let dx = tx - p[0];
                         let dz = tz - p[2];
                         let dist = (dx * dx + dz * dz).sqrt();
-                        if dist > 2.0 {
-                            let speed = if routine_label == "sleeping" { 1.1 } else { 1.85 };
+                        let stop_r = match routine_label {
+                            "buying" | "selling_at_market" => 5.5,
+                            "drinking" => 4.0,
+                            _ => 2.4,
+                        };
+                        if dist > stop_r {
+                            let speed = if routine_label == "sleeping" { 0.95 } else { 1.45 };
                             let step = (speed * move_factor(&a) * dt).min(dist);
                             p[0] += (dx / dist) * step;
                             p[2] += (dz / dist) * step;
@@ -9409,6 +9487,27 @@ pub fn tick_agents(&mut self, dt: f64) {
                             self.set_position(aid, p);
                         } else if tick_now % 45 == (aid.0 % 45) {
                             match routine_label {
+                                "buying" => {
+                                    if let Some((mid, mut mkt)) = self.markets().into_iter().next() {
+                                        let price = mkt.food_price.max(0.5);
+                                        if mkt.food_stock > 0.5 && a.coins >= price * 0.5 {
+                                            let buy_amt = 1.0f64.min(mkt.food_stock).min(a.coins / price);
+                                            if buy_amt > 0.05 {
+                                                a.coins -= buy_amt * price;
+                                                mkt.coins += buy_amt * price;
+                                                mkt.food_stock -= buy_amt;
+                                                a.food += buy_amt;
+                                                refresh_market_prices(&mut mkt);
+                                                self.set_market(mid, mkt);
+                                                let _ = self.events.push(tick_now, vec![aid.0], "market_buy", "villager bought food at market", None);
+                                            }
+                                        }
+                                    }
+                                }
+                                "drinking" => {
+                                    a.thirst = (a.thirst - 35.0).max(0.0);
+                                    let _ = self.events.push(tick_now, vec![aid.0], "drank", "villager drank from village well", None);
+                                }
                                 "cooking" => {
                                     a.food = (a.food + 0.6).min(12.0);
                                     let _ = self.events.push(tick_now, vec![aid.0], "cooked", "villager cooked a meal", None);
@@ -9417,8 +9516,12 @@ pub fn tick_agents(&mut self, dt: f64) {
                                     a.goods = (a.goods + 0.5).min(15.0);
                                     let _ = self.events.push(tick_now, vec![aid.0], "cut_wood", "lumberjack cut timber", None);
                                 }
+                                "farming" | "herding" | "fishing" => {
+                                    a.food = (a.food + 0.45).min(12.0);
+                                    let _ = self.events.push(tick_now, vec![aid.0], routine_label, "villager produced food", None);
+                                }
                                 "selling_at_market" => {
-                                    if a.goods >= 1.0 {
+                                    if a.goods >= 0.5 {
                                         a.goods -= 0.5;
                                         a.coins += self.economy.prices.get("iron_tool").copied().unwrap_or(6.0) * 0.25;
                                         let _ = self.events.push(tick_now, vec![aid.0], "trade", "villager sold goods at market", None);
@@ -9428,6 +9531,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                                     let _ = self.events.push(tick_now, vec![aid.0], "tensed", "villager appeared tense and stressed", None);
                                 }
                                 "socializing" => {
+                                    a.social_need = (a.social_need - 10.0).max(0.0);
                                     if a.age >= ADULT_AGE && (a.partner_id == 0 || a.partner_id == u64::MAX) {
                                         if let Some(rel) = self.relations(aid) {
                                             if let Some((&other_id, &tr)) = rel.trust.iter().find(|(_, &t)| t > 0.35) {
@@ -9447,6 +9551,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                             }
                         }
                     }
+                    self.ensure_person(aid);
                     if let Some(p) = self.persons.get_mut(&aid.0) {
                         p.last_act = routine_label.to_string();
                     }
@@ -9468,8 +9573,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 self.agent_class.insert(aid.0, cls.into());
 
                 // Learned Utility-AI decision brain for LOD >= 2 free/authored agents
-                let is_scripted = self.agent_mode.get(&aid.0).map(|m| m == "scripted").unwrap_or(false);
-                if adetail >= 1.5 && !is_scripted {
+                if adetail >= 1.5 && !is_scripted && (!has_routine || routine_label == "idle") {
                     let (best_act, _score) = self.choose_utility_action(aid, &a);
                     if let Some(p) = self.persons.get_mut(&aid.0) {
                         p.last_act = best_act.clone();
@@ -9530,7 +9634,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 let mask = 1u64 << bit;
                 if a.knows & mask == 0 { continue; }
                 // Spatial: only check agents within 1.5 cells
-                let (cgx, cgz) = (apos[0].round() as i32, apos[2].round() as i32);
+                let (cgx, cgz) = self.pos_to_cell(apos[0], apos[2]);
                 for dx in -2..=2 {
                     for dz in -2..=2 {
                         if let Some(nearby) = agents_by_cell.get(&(cgx + dx, cgz + dz)) {
@@ -9632,7 +9736,7 @@ pub fn tick_agents(&mut self, dt: f64) {
             let latest = if self.events.next > 0 { Some(self.events.next - 1) } else { None };
             for (aid, _a) in &agents_at_start {
                 let apos = self.position(*aid).unwrap_or([0.0, 0.0, 0.0]);
-                let (cgx, cgz) = (apos[0].round() as i32, apos[2].round() as i32);
+                let (cgx, cgz) = self.pos_to_cell(apos[0], apos[2]);
                 for dx in -2..=2 {
                     for dz in -2..=2 {
                         if let Some(nearby) = agents_by_cell.get(&(cgx + dx, cgz + dz)) {
@@ -9683,7 +9787,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                     &format!("harvest festival: elders retell: {}", last_text), None);
                 for (aid, _a) in &agents_at_start {
                     let apos = self.position(*aid).unwrap_or([0.0, 0.0, 0.0]);
-                    let (cgx, cgz) = (apos[0].round() as i32, apos[2].round() as i32);
+                    let (cgx, cgz) = self.pos_to_cell(apos[0], apos[2]);
                     let mut best: Option<(f64, u64)> = None;
                     for dx in -3..=3 {
                         for dz in -3..=3 {
@@ -9709,7 +9813,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 sh.ceremonies += 1;
                 self.set_shrine(shid, sh);
                 let spos = self.position(shid).unwrap_or([9e9, 0.0, 9e9]);
-                let (cgx, cgz) = (spos[0].round() as i32, spos[2].round() as i32);
+                let (cgx, cgz) = self.pos_to_cell(spos[0], spos[2]);
                 let mut near: Vec<EntityId> = Vec::new();
                 for dx in -3..=3 {
                     for dz in -3..=3 {
@@ -9933,7 +10037,7 @@ pub fn tick_agents(&mut self, dt: f64) {
             return self.cell(cid).map(|c| (cid, c));
         }
         let pos = self.position(id)?;
-        let key = (pos[0].round() as i32, pos[2].round() as i32);
+        let key = self.pos_to_cell(pos[0], pos[2]);
         let cid = *self.cell_pos.get(&key)?;
         self.cell(cid).map(|c| (cid, c))
     }
@@ -11174,7 +11278,7 @@ pub fn tick_agents(&mut self, dt: f64) {
         let heat_mj = self.apply_burn(&mut p, burn_kg);
         let temp = p.temp_k;
         self.set_parcel(id, p);
-        if let Some((cid, mut c)) = self.cell_at(pos[0].round() as i32, pos[2].round() as i32) {
+        if let Some((cid, mut c)) = { let (gx, gz) = self.pos_to_cell(pos[0], pos[2]); self.cell_at(gx, gz) } {
             c.heat += heat_mj;
             self.set_cell(cid, c);
         }
@@ -11308,13 +11412,13 @@ pub fn tick_agents(&mut self, dt: f64) {
         for (pid, pos, mut p) in self.parcels() {
             if p.fuel > 0.0 && p.temp_k > Self::IGNITION_TEMP_K {
                 let ts = {
-                    let k = (pos[0].round() as i32, pos[2].round() as i32);
+                    let k = self.pos_to_cell(pos[0], pos[2]);
                     by_pos.get(&k).and_then(|cid| cells.get(cid)).map(|c| c.time_scale).unwrap_or(1.0)
                 };
                 let burn = (0.1 * dt * ts).min(p.fuel);
                 let heat_mj = self.apply_burn(&mut p, burn);
                 self.set_parcel(pid, p);
-                let key = (pos[0].round() as i32, pos[2].round() as i32);
+                let key = self.pos_to_cell(pos[0], pos[2]);
                 if let Some(&cid) = by_pos.get(&key) {
                     if let Some(c) = cells.get_mut(&cid) { c.heat += heat_mj; }
                 }
@@ -11359,7 +11463,7 @@ pub fn tick_agents(&mut self, dt: f64) {
         let mut ignite_events: Vec<u64> = Vec::new();
         for (pid, pos, p) in self.parcels() {
             if p.fuel > 0.0 && p.temp_k <= Self::IGNITION_TEMP_K {
-                let (gx, gz) = (pos[0].round() as i32, pos[2].round() as i32);
+                let (gx, gz) = self.pos_to_cell(pos[0], pos[2]);
                 let mut hot = false;
                 for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
                     if let Some(&cid) = by_pos.get(&(gx + dx, gz + dz)) {
@@ -11396,7 +11500,7 @@ pub fn tick_agents(&mut self, dt: f64) {
         for (aid, mut a) in self.agents().into_iter() {
             if a.injury >= 1.0 { continue; }
             let pos = self.position(aid).unwrap_or([0.0, 0.0, 0.0]);
-            let key = (pos[0].round() as i32, pos[2].round() as i32);
+            let key = self.pos_to_cell(pos[0], pos[2]);
             if let Some(&cid) = by_pos.get(&key) {
                 if cells[&cid].heat > Self::SCORCH_HEAT_MJ {
                     let before = a.injury;
@@ -11427,7 +11531,7 @@ pub fn tick_agents(&mut self, dt: f64) {
     pub fn tick_weathering(&mut self, dt: f64) {
         for (pid, pos, p) in self.parcels() {
             if !p.fixed || p.fuel <= 0.0 { continue; }
-            let (gx, gz) = (pos[0].round() as i32, pos[2].round() as i32);
+            let (gx, gz) = self.pos_to_cell(pos[0], pos[2]);
             let wet = self.cell_at(gx, gz).map(|(_, c)| c.wet_history).unwrap_or(0.0);
             if wet <= 0.05 { continue; }
             let rot = (p.fuel * 0.002 * wet * dt).min(p.fuel);
@@ -11445,7 +11549,7 @@ pub fn tick_agents(&mut self, dt: f64) {
         let mut rusted_events: Vec<u64> = Vec::new();
         for (pid, pos, p) in self.parcels() {
             if p.iron <= 0.001 { continue; }
-            let (gx, gz) = (pos[0].round() as i32, pos[2].round() as i32);
+            let (gx, gz) = self.pos_to_cell(pos[0], pos[2]);
             let wet = self.cell_at(gx, gz).map(|(_, c)| c.water).unwrap_or(0.0);
             let warm = ((p.temp_k - 298.15) / 500.0).clamp(0.0, 1.0);
             let conv = (p.iron * 0.002 * dt * (0.2 + wet.min(1.0)) * (1.0 + warm)).min(p.iron);
@@ -13340,7 +13444,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                     };
                     let mut p = Parcel::box_([sx, sy, sz], mass, 0.85);
                     p.fuel = fuel;
-                    p.fixed = true;
+                    p.fixed = e.get("fixed").and_then(|x| x.as_bool()).unwrap_or(true);
                     let pid = w.spawn_parcel([wx, base_y + sy * 0.5, wz], p);
                     if kind == "school" { w.set_school(pid, School { lessons: 0 }); }
                     if kind == "shrine" { w.set_shrine(pid, Shrine { ceremonies: 0 }); }
@@ -13721,6 +13825,7 @@ pub fn tick_agents(&mut self, dt: f64) {
             if let Some(a) = self.agent(EntityId(raw)) {
                 s.org_urge_kind = 10 + a.goal;
                 s.org_urge = (a.hunger / 100.0).clamp(0.0, 1.0);
+                s.activity = self.persons.get(&raw).map(|p| p.last_act.clone()).unwrap_or_else(|| "idle".into());
             }
         }
         s
@@ -13762,6 +13867,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 health: 100.0,
                 age: 0.0,
                 job: String::new(),
+                activity: String::new(),
                 disabilities: Vec::new(),
             }));
         }
@@ -13809,6 +13915,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 health: 100.0,
                 age: o.age,
                 job: String::new(),
+                activity: String::new(),
                 disabilities: Vec::new(),
             }));
         }
@@ -13857,6 +13964,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 health: a.health,
                 age: a.age,
                 job: job_name(a.job).to_string(),
+                activity: self.persons.get(&id.0).map(|p| p.last_act.clone()).unwrap_or_else(|| "idle".into()),
                 disabilities: a.disabilities.clone(),
             }));
         }
@@ -13891,6 +13999,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 health: 100.0,
                 age: 0.0,
                 job: String::new(),
+                activity: String::new(),
                 disabilities: Vec::new(),
             }));
         }
@@ -13904,7 +14013,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 entity_type: "market".into(),
                 position: [live_pos[0] as f32, live_pos[1] as f32, live_pos[2] as f32],
                 rotation: [0.0, 0.0, 0.0],
-                scale: [3.0, 2.0, 3.0],
+                scale: [1.0, 1.0, 1.0],
                 parent_id: String::new(),
                 visible: true,
                 components: Vec::new(),
@@ -13926,6 +14035,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 health: 100.0,
                 age: 0.0,
                 job: String::new(),
+                activity: String::new(),
                 disabilities: Vec::new(),
             }));
         }
@@ -15439,7 +15549,7 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
         let hydration = kv_opt_num("hydration", 0.44)?;
         let salt = kv_opt_num("saltMolKg", 0.0)?;
         let pos = world.position(id).ok_or("editor: parcel has no position")?;
-        let cell_here = world.cell_at(pos[0].round() as i32, pos[2].round() as i32).map(|(cid, _)| cid);
+        let cell_here = { let (gx, gz) = world.pos_to_cell(pos[0], pos[2]); world.cell_at(gx, gz).map(|(cid, _)| cid) };
         if let Some(mat) = kv.get("material") {
             let mid: u64 = if let Ok(n) = mat.parse::<u64>() {
                 n
@@ -15668,7 +15778,7 @@ pub fn apply_editor_command(world: &mut World, line: &str) -> Result<String, Str
             }
             "ground_all_props" => {
                 for (id, pos, p) in parcels {
-                    let (gx, gz) = (pos[0].round() as i32, pos[2].round() as i32);
+                    let (gx, gz) = world.pos_to_cell(pos[0], pos[2]);
                     if let Some((_, c)) = world.cell_at(gx, gz) {
                         let ground = c.ground_h;
                         if world.move_parcel(id, [pos[0], ground + p.half_height() + 0.02, pos[2]]).is_ok() {
@@ -19326,6 +19436,67 @@ mod tests {
     }
 
     #[test]
+    fn macro_world_parcel_gravity_and_buoyancy_work_at_12m_cell_size() {
+        let mut w = World::new(2104);
+        w.cell_size_m = 12.0;
+        let _dry = w.spawn_cell(4, 4, 5.0, MAT_GRASS);
+        let _wet = w.spawn_cell(5, 4, -2.0, MAT_SAND);
+        if let Some((wid, mut wc)) = w.cell_at(5, 4) {
+            wc.water = 3.0;
+            w.set_cell(wid, wc);
+        }
+        // Cell (4,4) center is (54.0, 54.0), NOT (4.0, 4.0)
+        let p_dry = w.spawn_parcel([54.0, 12.0, 54.0], Parcel::box_([1.0, 1.0, 1.0], 5.0, 0.8));
+        for _ in 0..40 { w.tick_parcels(0.1); }
+        let y_dry = w.position(p_dry).unwrap()[1];
+        assert!(y_dry < 6.0 && y_dry >= 5.4, "12m/cell dry parcel should settle on ground_h=5.0 + 0.5 (got {y_dry})");
+
+        // Cell (5,4) center is (66.0, 54.0) with water surface at -2.0 + 3.0 = 1.0
+        let p_wet = w.spawn_parcel([66.0, 0.2, 54.0], Parcel::box_([1.0, 1.0, 1.0], 5.0, 0.8));
+        let y0 = w.position(p_wet).unwrap()[1];
+        for _ in 0..15 { w.tick_parcels(0.05); }
+        let y_wet = w.position(p_wet).unwrap()[1];
+        assert!(y_wet < y0 + 0.2 && y_wet > -1.6, "buoyancy + drag must keep parcel above bed without teleport (y={y_wet})");
+    }
+
+    #[test]
+    fn macro_village_villagers_keep_home_and_run_real_activities() {
+        let mut w = World::new(2105);
+        w.cell_size_m = 12.0;
+        w.calendar.ticks_per_day = 7200;
+        let home = w.spawn_cell(4, 4, 5.0, MAT_GRASS);
+        let far_home = w.spawn_cell(10, 10, 5.0, MAT_GRASS);
+        let mcell = w.spawn_cell(5, 4, 5.0, MAT_PATH);
+        let _m = w.spawn_market(mcell).unwrap();
+        let buyer = w.spawn_agent(home, 65.0, 95.0).unwrap();
+        let mut ba = w.agent(buyer).unwrap();
+        ba.food = 0.0;
+        ba.coins = 20.0;
+        ba.curiosity = 90.0;
+        ba.social_need = 90.0;
+        w.set_agent(buyer, ba);
+        let eater = w.spawn_agent(far_home, 60.0, 95.0).unwrap();
+        let mut ea = w.agent(eater).unwrap();
+        ea.food = 3.0;
+        w.set_agent(eater, ea);
+        w.clock.tick = 2550; // 08:30 AM
+        w.tick_agents(1.0);
+        assert_eq!(w.agent(buyer).unwrap().home_cell, home.0, "home_cell must never be overwritten by curiosity/ally logic");
+        assert_eq!(w.persons.get(&buyer.0).map(|p| p.last_act.as_str()), Some("buying"));
+        assert_eq!(w.persons.get(&eater.0).map(|p| p.last_act.as_str()), Some("eating"));
+    }
+
+    #[test]
+    fn market_snapshot_uses_unit_si_scale() {
+        let mut w = World::new(2106);
+        let c = w.spawn_cell(0, 0, 2.0, MAT_PATH);
+        let _m = w.spawn_market(c).unwrap();
+        let snap = w.get_all_entities_for_scene();
+        let m = snap.iter().find(|e| e.entity_type == "market").expect("market snapshot present");
+        assert_eq!(m.scale, [1.0, 1.0, 1.0], "market must use unit SI scale so market.glb is not doubled");
+    }
+
+    #[test]
     fn dropped_parcel_falls_and_settles_with_gravity() {
         let mut w = World::new(2102);
         let _c = w.spawn_cell(0, 0, 2.0, MAT_GRASS);
@@ -19767,7 +19938,7 @@ impl World {
     fn tick_contagion(&mut self, aid: EntityId, a: &mut Agent, dt: f64) {
         let tick_now = self.clock.tick;
         let disorders_data = self.disorders_data.clone();
-        let (cgx, cgz) = self.position(aid).map(|p| (p[0].round() as i32, p[2].round() as i32)).unwrap_or((0, 0));
+        let (cgx, cgz) = self.position(aid).map(|p| self.pos_to_cell(p[0], p[2])).unwrap_or((0, 0));
 
         // ---- Disease spread (spatial, all transmission types) ----
         // Check nearby agents within 2 cells for infectious disorders

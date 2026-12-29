@@ -62,82 +62,96 @@ function resolveBundledGlbSpec(entity: EntityNode): { file: string; heightM: num
   // Tiny/microscopic species keep fast procedural silhouettes; buoyant boats & mines use custom geometry
   if (/\b(bacteria|plankton|ant|butterfly|beetle|algae|lichen|moss|boat|vessel|barge|cave|mine|quarry)\b/.test(lower)) return null;
 
-  if (lower.includes('school')) return { file: 'school.glb', heightM: 12 };
-  if (lower.includes('clinic')) return { file: 'clinic.glb', heightM: 7.6 };
-  if (lower.includes('hall')) return { file: 'hall.glb', heightM: 9.5 };
-  if (lower.includes('inn') || lower.includes('bakery')) return { file: 'inn.glb', heightM: 9.2 };
-  if (lower.includes('smith')) return { file: 'smithy.glb', heightM: 7.0 };
+  if (lower.includes('school')) return { file: 'school.glb', heightM: 8.6 };
+  if (lower.includes('clinic')) return { file: 'clinic.glb', heightM: 6.6 };
+  if (lower.includes('hall')) return { file: 'hall.glb', heightM: 9.2 };
+  if (lower.includes('inn') || lower.includes('bakery')) return { file: 'inn.glb', heightM: 7.8 };
+  if (lower.includes('smith')) return { file: 'smithy.glb', heightM: 6.0 };
   if (lower.includes('windmill') || lower.includes('mill')) {
-    if (lower.includes('lumber') || lower.includes('saw')) return { file: 'lumbermill.glb', heightM: 7.5 };
-    return { file: 'mill.glb', heightM: 12.5 };
+    if (lower.includes('lumber') || lower.includes('saw')) return { file: 'lumbermill.glb', heightM: 6.8 };
+    return { file: 'mill.glb', heightM: 11.5 };
   }
-  if (lower.includes('barn') || lower.includes('stable')) return { file: 'barn.glb', heightM: 6.8 };
-  if (lower.includes('shrine') || lower.includes('temple')) return { file: 'shrine.glb', heightM: 6.2 };
-  if (lower.includes('stall')) return { file: h % 2 === 0 ? 'market_stall_1.glb' : 'market_stall_2.glb', heightM: 3.4 };
-  if (lower.includes('market')) return { file: 'market.glb', heightM: 6.8 };
-  if (lower.includes('farm') || lower.includes('crop')) return { file: 'farm_plot.glb', heightM: 4.5 };
-  if (lower.includes('dock')) return { file: 'dock.glb', heightM: 5.2 };
-  if (lower.includes('watchtower') || lower.includes('tower')) return { file: 'watchtower.glb', heightM: 9.8 };
-  if (lower.includes('well')) return { file: 'well.glb', heightM: 3.2 };
-  if (lower.includes('hut')) return { file: 'hut.glb', heightM: 5.0 };
-  if (lower.includes('cottage')) return { file: 'cottage.glb', heightM: 6.4 };
+  if (lower.includes('barn') || lower.includes('stable')) return { file: 'barn.glb', heightM: 6.6 };
+  if (lower.includes('shrine') || lower.includes('temple')) return { file: 'shrine.glb', heightM: 5.8 };
+  if (lower.includes('stall')) return { file: h % 2 === 0 ? 'market_stall_1.glb' : 'market_stall_2.glb', heightM: 2.75 };
+  if (lower.includes('market')) return { file: 'market.glb', heightM: 4.2 };
+  if (lower.includes('farm') || lower.includes('crop')) return { file: 'farm_plot.glb', heightM: 2.4 };
+  if (lower.includes('dock')) return { file: 'dock.glb', heightM: 3.6 };
+  if (lower.includes('watchtower') || lower.includes('tower')) return { file: 'watchtower.glb', heightM: 10.5 };
+  if (lower.includes('well')) return { file: 'well.glb', heightM: 2.5 };
+  if (lower.includes('hut')) return { file: 'hut.glb', heightM: 4.4 };
+  if (lower.includes('cottage')) return { file: 'cottage.glb', heightM: 5.8 };
   if (lower.includes('house') || entity.partKind === 'structure') {
-    return { file: HOUSE_MODELS[h % HOUSE_MODELS.length], heightM: 7.6 };
+    return { file: HOUSE_MODELS[h % HOUSE_MODELS.length], heightM: 6.8 };
   }
-  if (lower.includes('cow')) return { file: h % 4 === 0 ? 'bull.glb' : 'cow.glb', heightM: 1.55 };
-  if (lower.includes('horse') || lower.includes('donkey')) return { file: lower.includes('donkey') ? 'donkey.glb' : 'horse.glb', heightM: 1.8 };
-  if (lower.includes('sheep')) return { file: 'sheep.glb', heightM: 1.3 };
-  if (lower.includes('dog')) return { file: h % 2 === 0 ? 'dog.glb' : 'dog_shiba.glb', heightM: 0.78 };
-  if (lower.includes('fox')) return { file: 'fox.glb', heightM: 0.6 };
-  if (lower.includes('wolf') || lower.includes('predator')) return { file: 'wolf.glb', heightM: 0.95 };
-  if (lower.includes('deer') || lower.includes('grazer')) return { file: 'deer.glb', heightM: 1.75 };
-  if (lower.includes('fish')) return { file: h % 2 === 0 ? 'fish.glb' : 'fish_2.glb', heightM: 0.5 };
-  if (lower.includes('rat')) return { file: 'rat.glb', heightM: 0.35 };
-  if (lower.includes('snake')) return { file: 'snake.glb', heightM: 0.55 };
-  if (lower.includes('frog')) return { file: 'frog.glb', heightM: 0.3 };
-  if (lower.includes('pine')) return { file: 'tree_pine.glb', heightM: 13 };
-  if (lower.includes('palm')) return { file: 'tree_palm.glb', heightM: 9.5 };
-  if (lower.includes('willow')) return { file: 'tree_willow.glb', heightM: 11 };
-  if (lower.includes('birch')) return { file: 'tree_birch.glb', heightM: 10.5 };
-  if (lower.includes('oak') || lower.includes('tree')) return { file: TREE_MODELS[h % TREE_MODELS.length], heightM: 10 };
-  if (lower.includes('fungi') || lower.includes('mushroom')) return { file: 'mushroom.glb', heightM: 0.45 };
-  if (lower.includes('fern')) return { file: 'fern.glb', heightM: 0.85 };
+  if (lower.includes('cow')) return { file: h % 4 === 0 ? 'bull.glb' : 'cow.glb', heightM: 1.48 };
+  if (lower.includes('horse') || lower.includes('donkey')) return { file: lower.includes('donkey') ? 'donkey.glb' : 'horse.glb', heightM: 1.68 };
+  if (lower.includes('sheep')) return { file: 'sheep.glb', heightM: 0.92 };
+  if (lower.includes('dog')) return { file: h % 2 === 0 ? 'dog.glb' : 'dog_shiba.glb', heightM: 0.62 };
+  if (lower.includes('fox')) return { file: 'fox.glb', heightM: 0.48 };
+  if (lower.includes('wolf') || lower.includes('predator')) return { file: 'wolf.glb', heightM: 0.82 };
+  if (lower.includes('deer') || lower.includes('grazer')) return { file: 'deer.glb', heightM: 1.45 };
+  if (lower.includes('fish')) return { file: h % 2 === 0 ? 'fish.glb' : 'fish_2.glb', heightM: 0.24 };
+  if (lower.includes('rat')) return { file: 'rat.glb', heightM: 0.16 };
+  if (lower.includes('snake')) return { file: 'snake.glb', heightM: 0.22 };
+  if (lower.includes('frog')) return { file: 'frog.glb', heightM: 0.14 };
+  if (lower.includes('pine')) return { file: 'tree_pine.glb', heightM: 12.0 };
+  if (lower.includes('palm')) return { file: 'tree_palm.glb', heightM: 8.8 };
+  if (lower.includes('willow')) return { file: 'tree_willow.glb', heightM: 9.5 };
+  if (lower.includes('birch')) return { file: 'tree_birch.glb', heightM: 10.0 };
+  if (lower.includes('oak') || lower.includes('tree')) return { file: TREE_MODELS[h % TREE_MODELS.length], heightM: 10.0 };
+  if (lower.includes('fungi') || lower.includes('mushroom')) return { file: 'mushroom.glb', heightM: 0.24 };
+  if (lower.includes('fern')) return { file: 'fern.glb', heightM: 0.68 };
   if (lower.includes('flower')) return null;
-  if (lower.includes('wheat')) return { file: 'wheat.glb', heightM: 1.1 };
+  if (lower.includes('wheat')) return { file: 'wheat.glb', heightM: 1.05 };
   if (lower.includes('grass')) return null;
-  if (lower.includes('bush') || lower.includes('shrub')) return { file: h % 2 === 0 ? 'bush.glb' : 'bush_berries.glb', heightM: 1.6 };
+  if (lower.includes('bush') || lower.includes('shrub')) return { file: h % 2 === 0 ? 'bush.glb' : 'bush_berries.glb', heightM: 1.35 };
   if (lower.includes('moss') && lower.includes('rock')) return null;
-  if (lower.includes('barrel')) return { file: 'barrel.glb', heightM: 1.0 };
-  if (lower.includes('crate')) return { file: 'crate.glb', heightM: 0.9 };
-  if (lower.includes('cart')) return { file: 'cart.glb', heightM: 1.9 };
-  if (lower.includes('fence')) return { file: 'fence.glb', heightM: 1.4 };
-  if (lower.includes('hay')) return { file: 'hay.glb', heightM: 1.3 };
-  if (lower.includes('bench')) return { file: 'bench.glb', heightM: 0.9 };
-  if (lower.includes('bonfire') || lower.includes('fire')) return { file: 'bonfire.glb', heightM: 1.2 };
+  if (lower.includes('barrel')) return { file: 'barrel.glb', heightM: 0.88 };
+  if (lower.includes('crate')) return { file: 'crate.glb', heightM: 0.75 };
+  if (lower.includes('cart')) return { file: 'cart.glb', heightM: 1.75 };
+  if (lower.includes('fence')) return { file: 'fence.glb', heightM: 1.15 };
+  if (lower.includes('hay')) return { file: 'hay.glb', heightM: 1.15 };
+  if (lower.includes('bench')) return { file: 'bench.glb', heightM: 0.85 };
+  if (lower.includes('bonfire') || lower.includes('fire')) return { file: 'bonfire.glb', heightM: 0.95 };
+  if (lower.includes('lantern')) return { file: 'lantern.glb', heightM: 0.45 };
+  if (lower.includes('pot')) return { file: 'pot.glb', heightM: 0.42 };
+  if (lower.includes('chair')) return { file: 'chair.glb', heightM: 0.90 };
+  if (lower.includes('table')) return { file: 'table.glb', heightM: 0.78 };
+  if (lower.includes('bed')) return { file: 'bed.glb', heightM: 1.15 };
+  if (lower.includes('wardrobe')) return { file: 'wardrobe.glb', heightM: 2.00 };
+  if (lower.includes('stove')) return { file: 'stove.glb', heightM: 1.10 };
   if (lower.includes('log')) return null;
   if (lower.includes('rock') || lower.includes('boulder') || entity.partKind === 'rock') return null;
   return null;
 }
 
 const HEIGHT_BY_FILE: Record<string, number> = {
-  'house_1.glb': 7.5, 'house_2.glb': 7.8, 'house_3.glb': 8.2, 'house_4.glb': 7.2,
-  'hut.glb': 5, 'cottage.glb': 6.4, 'hall.glb': 9.5, 'school.glb': 12, 'clinic.glb': 7.6,
-  'inn.glb': 9.2, 'smithy.glb': 7, 'mill.glb': 12.5, 'lumbermill.glb': 7.5, 'barn.glb': 6.8,
-  'shrine.glb': 6.2, 'market.glb': 6.8, 'market_stall_1.glb': 3.4, 'market_stall_2.glb': 3.4,
-  'farm_plot.glb': 4.5, 'dock.glb': 5.2, 'watchtower.glb': 9.8, 'well.glb': 3.2,
-  'fence.glb': 1.4, 'cart.glb': 1.9, 'barrel.glb': 1, 'crate.glb': 0.9, 'hay.glb': 1.3,
-  'bench.glb': 0.9, 'bonfire.glb': 1.2, 'rock.glb': 2.2, 'wood_log.glb': 0.85,
-  'human_farmer.glb': 1.78, 'human_worker.glb': 1.8, 'human_casual.glb': 1.76,
-  'human_adventurer.glb': 1.8, 'human_woman_medieval.glb': 1.66, 'human_woman_worker.glb': 1.67,
-  'human_woman_casual.glb': 1.65, 'human_woman_formal.glb': 1.68,
-  'cow.glb': 1.55, 'bull.glb': 1.65, 'horse.glb': 1.85, 'donkey.glb': 1.35,
-  'dog.glb': 0.85, 'dog_shiba.glb': 0.65, 'fox.glb': 0.6, 'wolf.glb': 0.95,
-  'deer.glb': 1.75, 'sheep.glb': 1.3, 'fish.glb': 0.45, 'fish_2.glb': 0.55,
-  'rat.glb': 0.35, 'snake.glb': 0.55, 'frog.glb': 0.3,
-  'tree_oak.glb': 10.5, 'tree_oak_2.glb': 9.5, 'tree_pine.glb': 12.5, 'tree_palm.glb': 9.5,
-  'tree_willow.glb': 10.5, 'tree_birch.glb': 11.5, 'bush.glb': 1.6, 'bush_berries.glb': 1.7,
-  'fern.glb': 0.85, 'grass_tuft.glb': 0.55, 'rock_moss.glb': 1.6,
-  'wheat.glb': 1.1, 'flowers.glb': 0.45, 'mushroom.glb': 0.45,
+  // Architecture (true SI meters relative to 1.72m adult human)
+  'house_1.glb': 6.6, 'house_2.glb': 7.0, 'house_3.glb': 7.2, 'house_4.glb': 6.4,
+  'hut.glb': 4.4, 'cottage.glb': 5.8, 'hall.glb': 9.2, 'school.glb': 8.6, 'clinic.glb': 6.6,
+  'inn.glb': 7.8, 'smithy.glb': 6.0, 'mill.glb': 11.5, 'lumbermill.glb': 6.8, 'barn.glb': 6.6,
+  'shrine.glb': 5.8, 'market.glb': 4.2, 'market_stall_1.glb': 2.75, 'market_stall_2.glb': 2.75,
+  'farm_plot.glb': 2.4, 'dock.glb': 3.6, 'watchtower.glb': 10.5, 'well.glb': 2.5,
+  // Furniture & street props (all Poly Haven 1K props explicitly calibrated!)
+  'lantern.glb': 0.45, 'pot.glb': 0.42, 'chair.glb': 0.90, 'table.glb': 0.78,
+  'bed.glb': 1.15, 'wardrobe.glb': 2.00, 'stove.glb': 1.10,
+  'fence.glb': 1.15, 'cart.glb': 1.75, 'barrel.glb': 0.88, 'crate.glb': 0.75, 'hay.glb': 1.15,
+  'bench.glb': 0.85, 'bonfire.glb': 0.95, 'rock.glb': 2.2, 'wood_log.glb': 0.85,
+  // Humans (avg 1.72m)
+  'human_farmer.glb': 1.76, 'human_worker.glb': 1.78, 'human_casual.glb': 1.74,
+  'human_adventurer.glb': 1.78, 'human_woman_medieval.glb': 1.65, 'human_woman_worker.glb': 1.66,
+  'human_woman_casual.glb': 1.64, 'human_woman_formal.glb': 1.67,
+  // Animals (realistic SI shoulder/head height)
+  'cow.glb': 1.48, 'bull.glb': 1.58, 'horse.glb': 1.68, 'donkey.glb': 1.25,
+  'dog.glb': 0.62, 'dog_shiba.glb': 0.50, 'fox.glb': 0.48, 'wolf.glb': 0.82,
+  'deer.glb': 1.45, 'sheep.glb': 0.92, 'fish.glb': 0.24, 'fish_2.glb': 0.28,
+  'rat.glb': 0.16, 'snake.glb': 0.22, 'frog.glb': 0.14,
+  // Flora & trees
+  'tree_oak.glb': 10.0, 'tree_oak_2.glb': 9.0, 'tree_pine.glb': 12.0, 'tree_palm.glb': 8.8,
+  'tree_willow.glb': 9.5, 'tree_birch.glb': 10.0, 'bush.glb': 1.35, 'bush_berries.glb': 1.45,
+  'fern.glb': 0.68, 'grass_tuft.glb': 0.42, 'rock_moss.glb': 1.6,
+  'wheat.glb': 1.05, 'flowers.glb': 0.32, 'mushroom.glb': 0.24,
 };
 
 const FALLBACK_MATERIAL_COLORS: Record<string, string> = {
@@ -422,18 +436,35 @@ export function buildEntityMeshGroup(
           m.material = Array.isArray(m.material) ? next : next[0];
         }
       });
+    } else if (entity.partKind === 'plant') {
+      const h = stableHash(entity.id || entity.name || '0');
+      const rawMul = (entity.sizeMul ?? 1.0) * (0.88 + ((h % 25) / 100));
+      bundledClone.scale.multiplyScalar(Math.max(0.72, Math.min(1.28, rawMul)));
     }
     group.add(bundledClone);
     group.userData = { ...group.userData, isGlb: true, glbFile: glbSpec!.file };
   } else if (/\b(boat|vessel|barge)\b/i.test(`${entity.name} ${entity.assetId}`)) {
-    const hullMat = makeMat(0x5b3c25, 0.72, 0.06);
-    const deckMat = makeMat(0x7c5737, 0.84, 0.04);
-    const trimMat = makeMat(0x3f2a1b, 0.65, 0.08);
-    const mastMat = makeMat(0x6e4e31, 0.82, 0.03);
+    const woodPbr = getArchPbr('wood', 1.5);
+    const fabricPbr = getArchPbr('fabric', 1.8);
+    const hullMat = new THREE.MeshStandardMaterial({
+      color: 0xc29e7e, map: woodPbr.map, normalMap: woodPbr.normalMap,
+      roughnessMap: woodPbr.roughnessMap, roughness: 1.0, metalness: 0.04,
+    });
+    const deckMat = new THREE.MeshStandardMaterial({
+      color: 0xd9b894, map: woodPbr.map, normalMap: woodPbr.normalMap,
+      roughnessMap: woodPbr.roughnessMap, roughness: 1.0, metalness: 0.03,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0x8f6b4e, map: woodPbr.map, normalMap: woodPbr.normalMap,
+      roughnessMap: woodPbr.roughnessMap, roughness: 1.0, metalness: 0.05,
+    });
+    const mastMat = new THREE.MeshStandardMaterial({
+      color: 0xb6916e, map: woodPbr.map, normalMap: woodPbr.normalMap,
+      roughnessMap: woodPbr.roughnessMap, roughness: 1.0, metalness: 0.02,
+    });
     const sailMat = new THREE.MeshStandardMaterial({
-      color: 0xede2c9,
-      roughness: 0.88,
-      metalness: 0.0,
+      color: 0xf4ecd9, map: fabricPbr.map, normalMap: fabricPbr.normalMap,
+      roughnessMap: fabricPbr.roughnessMap, roughness: 1.0, metalness: 0.0,
       side: THREE.DoubleSide,
     });
     // Backlit subsurface scattering on billowing canvas sail
@@ -528,8 +559,16 @@ export function buildEntityMeshGroup(
     }
     group.userData = { ...group.userData, isBuoyantBoat: true };
   } else if (/\b(mine|quarry)\b/i.test(`${entity.name} ${entity.assetId}`)) {
-    const stoneM = makeMat(0x52565c, 0.94, 0.05);
-    const beamM = makeMat(0x5b3f28, 0.9, 0.04);
+    const stonePbr = getArchPbr('stonewall', 1.5);
+    const woodPbr = getArchPbr('wood', 1.5);
+    const stoneM = new THREE.MeshStandardMaterial({
+      color: 0xb8bdc4, map: stonePbr.map, normalMap: stonePbr.normalMap,
+      roughnessMap: stonePbr.roughnessMap, roughness: 1.0, metalness: 0.04,
+    });
+    const beamM = new THREE.MeshStandardMaterial({
+      color: 0xaa835f, map: woodPbr.map, normalMap: woodPbr.normalMap,
+      roughnessMap: woodPbr.roughnessMap, roughness: 1.0, metalness: 0.04,
+    });
     for (const [rx, ry, rz, s] of [[-2.6, 0.8, 0.4, 1.5], [2.4, 0.9, -0.3, 1.6], [0.2, 0.5, -1.8, 1.4], [-1.5, 0.4, 2.1, 0.9]]) {
       const boulder = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), stoneM);
       boulder.position.set(rx, ry, rz);
