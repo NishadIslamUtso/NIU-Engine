@@ -1236,6 +1236,8 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
   const playSnapshotRef = useRef(false);
   const isElectronBridge = bridgeRef.current.kind === 'electron';
   const pullBridgeSnapshotRef = useRef<() => Promise<void>>(async () => undefined);
+  const pullLiveEntitiesRef = useRef<() => Promise<void>>(async () => undefined);
+  const pullInFlightRef = useRef(false);
   // Autosave/recovery is a Rust-core/Electron-main responsibility (implementation phase).
   // There is no localStorage save format in the renderer.
   const [hasAutosaveRecovery, setHasAutosaveRecovery] = useState<boolean>(false);
@@ -2444,13 +2446,13 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     [appendLog, notify, isElectronBridge]
   );
 
-  // While playing, re-pull the authoritative scene from Rust (rendering only).
+  // While playing, poll lightweight entity-only deltas (zero 10k-cell terrain JSON, zero deep-clone!).
   useEffect(() => {
     if (simState !== 'running') return;
     let alive = true;
     const id = window.setInterval(() => {
-      if (alive) void pullBridgeSnapshotRef.current();
-    }, 350);
+      if (alive) void pullLiveEntitiesRef.current();
+    }, 250);
     return () => {
       alive = false;
       window.clearInterval(id);
@@ -3899,8 +3901,8 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
           heights[idx] = c.height;
           if (c.height < minHeight) minHeight = c.height;
           materials[idx] =
-            coreMaterialNamesRef.current.get(c.material) ??
             DEFAULT_CORE_MATS[c.material] ??
+            coreMaterialNamesRef.current.get(c.material) ??
             'Dirt';
           moisture[idx] = Math.min(1, Math.max(0, c.water));
           heat[idx] = c.heat;
@@ -3939,6 +3941,45 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     }
   }, [setActiveSnapshot, appendLog]);
   pullBridgeSnapshotRef.current = pullBridgeSnapshot;
+
+  // Fast playback poll: fetches only entities + metrics (skips 1.6 MB terrain grid & deep clone!).
+  const pullLiveEntities = useCallback(async () => {
+    if (bridgeRef.current.kind === 'mock' || pullInFlightRef.current) return;
+    pullInFlightRef.current = true;
+    try {
+      const [entRes, metricsRes] = await Promise.all([
+        bridgeRef.current.call({ type: 'entities' }),
+        bridgeRef.current.call({ type: 'metrics' }),
+      ]);
+      if (metricsRes.type === 'metrics') {
+        const tick = metricsRes.tick;
+        setSimTick(tick);
+        setSimTickMsSample(Number(metricsRes.tick_time_ms.toFixed(2)));
+        setWorldTime((prev) => {
+          const tpd = Math.max(1, prev.ticksPerDay);
+          return {
+            ...prev,
+            day: Math.floor(tick / tpd) + 1,
+            hourOfDay: ((tick % tpd) * 24) / tpd,
+          };
+        });
+      }
+      if (entRes.type !== 'entities') return;
+      const nodes = protocolEntitiesToNodes(entRes.entities);
+      const cur = worldRef.current;
+      const keep = cur.entities.filter((e) => e.partKind === 'root' || e.partKind === 'env');
+      const nextEntities = [...keep, ...nodes];
+      // Shallow world update preserves exact `terrain` reference so terrain/scatter effects never re-run!
+      const nextSnap: WorldSnapshot = { ...cur, entities: nextEntities };
+      worldRef.current = nextSnap;
+      setActiveSnapshot(nextSnap, false);
+    } catch {
+      /* ignore transient playback poll errors */
+    } finally {
+      pullInFlightRef.current = false;
+    }
+  }, [setActiveSnapshot]);
+  pullLiveEntitiesRef.current = pullLiveEntities;
 
   const deterministicHash = useMemo(
     () => computeDeterministicHash(world, simTick, settings.splitMixSeed),

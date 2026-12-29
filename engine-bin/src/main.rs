@@ -1154,7 +1154,7 @@ impl SolverState {
                         d.kinetic_energy().unwrap_or(0.0)
                     ));
                 }
-                _ => return Err(format!("unknown solver command: {}", cmd)),
+                _ => {}
             }
         }
         #[cfg(feature = "sph")]
@@ -1216,17 +1216,19 @@ impl SolverState {
                         None => "ok: sph off".to_string(),
                     });
                 }
-                _ => return Err(format!("unknown solver command: {}", cmd)),
+                _ => {}
             }
         }
         #[cfg(not(any(feature = "chrono", feature = "sph")))]
         {
             let _ = world;
-            Err(format!(
+            return Err(format!(
                 "{}: Chrono/DEM/SPH not compiled into this core build (needs release core: cargo build --release --target x86_64-pc-windows-msvc --features chrono,sph)",
                 cmd.split_whitespace().next().unwrap_or(cmd)
-            ))
+            ));
         }
+        #[cfg(any(feature = "chrono", feature = "sph"))]
+        Err(format!("unknown solver command: {}", cmd))
     }
 
     #[cfg(feature = "chrono")]

@@ -42,8 +42,9 @@ console.log(`staged core: ${src} -> ${join(destDir, name)}`);
 if (process.platform === 'win32') {
   const rt = join(engineRoot, 'build', 'chrono-runtime');
   if (existsSync(rt)) {
+    const skipDll = /^(cublas|cusparse|nvrtc|nvJitLink)/i;
     for (const f of readdirSync(rt)) {
-      if (f.endsWith('.dll')) copyFileSync(join(rt, f), join(destDir, f));
+      if (f.endsWith('.dll') && !skipDll.test(f)) copyFileSync(join(rt, f), join(destDir, f));
     }
     console.log('staged Chrono runtime DLLs from build/chrono-runtime');
   }

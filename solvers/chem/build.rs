@@ -23,7 +23,12 @@ fn main() {
     // compile and link the C++ FFI shim. Otherwise, build the built-in
     // pure-Rust thermodynamic & aqueous equilibrium backend cleanly.
     if cantera_lib.exists() && reaktoro_inc.exists() && reaktoro_lib.exists() {
-        let reaktoro_eigen = reaktoro_inc.join("eigen3");
+        let local_eigen34 = root.join("tools").join("eigen-3.4.0");
+        let reaktoro_eigen = if local_eigen34.exists() {
+            local_eigen34
+        } else {
+            reaktoro_inc.join("eigen3")
+        };
         let target = env::var("TARGET").unwrap_or_default();
         let is_msvc = target.contains("msvc");
 

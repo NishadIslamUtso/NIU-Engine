@@ -806,11 +806,11 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         isSoftwareGl = false;
       }
       if (renderer) {
-        renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.25));
+        renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.0));
         renderer.setSize(width, height);
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 0.96;
+        renderer.toneMappingExposure = 1.08;
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFShadowMap;
         renderer.shadowMap.autoUpdate = false;
@@ -1283,17 +1283,60 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     lodBuildingRoofsIM.count = 0;
     scene.add(lodBuildingRoofsIM);
 
-    const lodTreeGeo = new THREE.DodecahedronGeometry(2.8, 0);
-    lodTreeGeo.scale(1.0, 1.25, 1.0);
-    lodTreeGeo.translate(0, 6.0, 0);
+    // Albion-style merged 3-lobe smooth rounded canopy with warm sunlit crown gradient!
+    const buildAlbionCanopyGeo = () => {
+      const lobeA = new THREE.IcosahedronGeometry(2.55, 1); lobeA.translate(0, 6.7, 0);
+      const lobeB = new THREE.IcosahedronGeometry(1.95, 1); lobeB.translate(-1.65, 5.4, 0.85);
+      const lobeC = new THREE.IcosahedronGeometry(1.85, 1); lobeC.translate(1.55, 5.5, -0.75);
+      const lobes = [lobeA, lobeB, lobeC];
+      let totV = 0;
+      for (const l of lobes) totV += (l.index ? l.index.count : l.attributes.position.count);
+      const pos = new Float32Array(totV * 3);
+      const nrm = new Float32Array(totV * 3);
+      const uv = new Float32Array(totV * 2);
+      const col = new Float32Array(totV * 3);
+      const cBot = new THREE.Color('#2E5D40');
+      const cMid = new THREE.Color('#5FA33B');
+      const cTop = new THREE.Color('#A4DA5A');
+      const cTmp = new THREE.Color();
+      let off = 0;
+      for (const l of lobes) {
+        const g = l.index ? l.toNonIndexed() : l;
+        g.computeVertexNormals();
+        const pa = g.attributes.position as THREE.BufferAttribute;
+        const na = g.attributes.normal as THREE.BufferAttribute;
+        for (let i = 0; i < pa.count; i++) {
+          const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i);
+          pos[(off + i) * 3] = x; pos[(off + i) * 3 + 1] = y; pos[(off + i) * 3 + 2] = z;
+          nrm[(off + i) * 3] = na.getX(i); nrm[(off + i) * 3 + 1] = na.getY(i); nrm[(off + i) * 3 + 2] = na.getZ(i);
+          uv[(off + i) * 2] = x * 0.22 + z * 0.14;
+          uv[(off + i) * 2 + 1] = y * 0.22;
+          const hFrac = Math.max(0, Math.min(1, (y - 3.6) / 5.4));
+          if (hFrac < 0.5) cTmp.copy(cBot).lerp(cMid, hFrac * 2);
+          else cTmp.copy(cMid).lerp(cTop, (hFrac - 0.5) * 2);
+          col[(off + i) * 3] = cTmp.r; col[(off + i) * 3 + 1] = cTmp.g; col[(off + i) * 3 + 2] = cTmp.b;
+        }
+        off += pa.count;
+        if (g !== l) g.dispose();
+        l.dispose();
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      return geo;
+    };
+    const lodTreeGeo = buildAlbionCanopyGeo();
     ensureUv1ForAo(lodTreeGeo);
     const lodTreeMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
+      vertexColors: true,
       map: lodFoliagePbr.map,
       normalMap: lodFoliagePbr.normalMap,
       roughnessMap: lodFoliagePbr.roughnessMap,
       roughness: 1.0,
-      metalness: 0.02,
+      metalness: 0.0,
     });
     const lodTreesIM = new THREE.InstancedMesh(lodTreeGeo, lodTreeMat, 500);
     lodTreesIM.castShadow = false;
@@ -1828,9 +1871,9 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     const lodQuat = new THREE.Quaternion();
     const lodScale = new THREE.Vector3();
     const lodColor = new THREE.Color();
-    const lodBuildingTints = [0x6e5f4f, 0x625243, 0x5d564c, 0x6a5c4d];
-    const lodRoofTints = [0x4c362c, 0x3e3936, 0x5b3f30, 0x453b34];
-    const lodTreeTints = [0x3b582d, 0x324d27, 0x476434, 0x2c4424];
+    const lodBuildingTints = [0xc6b396, 0xb8a384, 0xd0be9f, 0xae9a7c];
+    const lodRoofTints = [0x9e5b3f, 0x7a6558, 0xb06844, 0x6f5c52];
+    const lodTreeTints = [0x9cd856, 0x8ad04d, 0x7ec446, 0xa8de64];
     const lodAgentTints = [
       0x4f6246, 0x6b5344, 0x3f5266, 0x7a5c3c,
       0x5d4d5b, 0x7b6f52, 0x4c5e61, 0x6e4742,
@@ -1845,6 +1888,9 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       visibleGroups: Array.from(entityMap.values()).filter((g) => g.visible).length,
       lodCounts: { ...lodCounts },
       occludedCount: threeRef.current?.lastOccludedCount ?? 0,
+      scatterCounts: Object.fromEntries(
+        (threeRef.current?.terrainScatterGroup.children ?? []).map((ch) => [ch.name || 'scatter', (ch as THREE.InstancedMesh).count || 0])
+      ),
     });
     (window as unknown as { __niuTriggerFracture?: () => unknown }).__niuTriggerFracture = () => {
       const ctxNow = threeRef.current;
@@ -2423,7 +2469,16 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               return;
             }
           } else if (pk === 'structure') {
-            if (dist < 105) {
+            if (grp.userData.skipBuildingLod) {
+              if (dist < 220) {
+                const inView = cullFrustum.intersectsSphere(cullSphere.set(grp.position, 22));
+                grp.visible = inView;
+                if (!inView) return;
+              } else {
+                grp.visible = false;
+                return;
+              }
+            } else if (dist < 88) {
               const inView = cullFrustum.intersectsSphere(cullSphere.set(grp.position, 18));
               grp.visible = inView;
               if (!inView) return;
@@ -2456,7 +2511,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               return;
             }
           } else if (pk === 'plant' && oh >= 3.0) {
-            if (dist < 78) {
+            if (dist < 68) {
               const inView = cullFrustum.intersectsSphere(cullSphere.set(grp.position, 14));
               grp.visible = inView;
               if (!inView) return;
@@ -2478,7 +2533,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               return;
             }
           } else if (pk === 'agent') {
-            if (dist < 40) {
+            if (dist < 34) {
               const inView = cullFrustum.intersectsSphere(cullSphere.set(grp.position, 4));
               if (!inView) { grp.visible = false; return; }
               if (isOccludedByBuilding(grp.position.x, grp.position.y, grp.position.z, dist)) {
@@ -2713,7 +2768,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       lodCounts = { buildings: lodB, trees: lodT, agents: lodA };
       ctx.lastOccludedCount = occludedCount;
 
-      if ((ctx.isDraggingGizmo && timeMs - lastShadowTick > 200) || (stLoop.simState === 'running' && timeMs - lastShadowTick > 1500)) {
+      if ((ctx.isDraggingGizmo && timeMs - lastShadowTick > 250) || (stLoop.simState === 'running' && timeMs - lastShadowTick > 2500)) {
         lastShadowTick = timeMs;
         ctx.renderer.shadowMap.needsUpdate = true;
       }
@@ -3093,6 +3148,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         const dummy = new THREE.Object3D();
         const col = new THREE.Color();
         const grassPts: Array<[number, number, number, number]> = [];
+        const flowerPts: Array<[number, number, number, number]> = [];
         const wheatPts: Array<[number, number, number, number]> = [];
         const rockPts: Array<[number, number, number, number]> = [];
         const reedPts: Array<[number, number, number, number]> = [];
@@ -3101,6 +3157,25 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
           return seed / 4294967296;
         };
+        // Precompute building centers so grass never clips through house/hall floors!
+        const bCenters: Array<[number, number, number]> = [];
+        for (const ent of world.entities) {
+          if (ent.partKind !== 'structure') continue;
+          const nm = ent.name.toLowerCase();
+          if (/fence|lantern|bench|barrel|crate|pot|chair|table|bed|wardrobe|stove|bonfire|boat|barge/.test(nm)) continue;
+          bCenters.push([ent.position[0], ent.position[2], /hall|inn|clinic|school|barn|market|courthouse|guild|treasury/.test(nm) ? 8.5 : 6.0]);
+        }
+        const nearBuilding = (px: number, pz: number) => {
+          for (let i = 0; i < bCenters.length; i++) {
+            const dx = px - bCenters[i][0], dz = pz - bCenters[i][1], r = bCenters[i][2];
+            if (dx * dx + dz * dz < r * r) return true;
+          }
+          return false;
+        };
+        const tcX = (t.originX + t.width * 0.445) * csM;
+        const tcZ = (t.originZ + t.depth * 0.505) * csM;
+        // Sort grass cells by distance from Town Center so ALL 18,000 tufts concentrate lushly in & around the village!
+        const grassCells: Array<{ bx: number; bz: number; d: number }> = [];
         for (let gz = 1; gz < t.depth - 1; gz++) {
           for (let gx = 1; gx < t.width - 1; gx++) {
             const idx = gz * t.width + gx;
@@ -3109,31 +3184,56 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             const ml = (t.materials[idx] || 'Grass').toLowerCase();
             const bx = (t.originX + gx + 0.5) * csM;
             const bz = (t.originZ + gz + 0.5) * csM;
-            if (ml.includes('grass') && grassPts.length < 3000) {
-              const n = rnd() < 0.35 ? 1 : 0;
-              for (let k = 0; k < n; k++) {
-                const px = bx + (rnd() - 0.5) * csM * 0.92;
-                const pz = bz + (rnd() - 0.5) * csM * 0.92;
-                grassPts.push([px, sampleTerrainHeight(t, px, pz), pz, 0.7 + rnd() * 0.75]);
-              }
-            } else if (ml.includes('farmland') && wheatPts.length < 1400) {
+            if (ml.includes('grass')) {
+              const d = Math.hypot(bx - tcX, bz - tcZ);
+              if (d < 460) grassCells.push({ bx, bz, d });
+            } else if (ml.includes('farmland') && wheatPts.length < 3200) {
+              // Crisp parallel agricultural wheat rows
               for (let r = 0; r < 4; r++) {
-                const px = bx + ((r / 3) - 0.5) * csM * 0.78;
-                const pz = bz + (rnd() - 0.5) * csM * 0.7;
-                wheatPts.push([px, sampleTerrainHeight(t, px, pz), pz, 0.85 + rnd() * 0.4]);
+                for (let c = 0; c < 3; c++) {
+                  if (wheatPts.length >= 3200) break;
+                  const px = bx + ((r / 3) - 0.5) * csM * 0.8 + (rnd() - 0.5) * 0.35;
+                  const pz = bz + ((c / 2) - 0.5) * csM * 0.72 + (rnd() - 0.5) * 0.6;
+                  wheatPts.push([px, sampleTerrainHeight(t, px, pz), pz, 0.82 + rnd() * 0.38]);
+                }
               }
-            } else if ((ml.includes('stone') || ml.includes('rock') || ml.includes('gravel')) && rockPts.length < 320 && rnd() < 0.18) {
+            } else if ((ml.includes('stone') || ml.includes('rock') || ml.includes('gravel')) && rockPts.length < 450 && rnd() < 0.24) {
               const px = bx + (rnd() - 0.5) * csM * 0.85;
               const pz = bz + (rnd() - 0.5) * csM * 0.85;
               rockPts.push([px, sampleTerrainHeight(t, px, pz), pz, 0.55 + rnd() * 1.4]);
-            } else if ((ml.includes('mud') || ml.includes('sand')) && h < t.waterLevel + 3.2 && reedPts.length < 220 && rnd() < 0.25) {
-              const px = bx + (rnd() - 0.5) * csM * 0.85;
-              const pz = bz + (rnd() - 0.5) * csM * 0.85;
-              reedPts.push([px, sampleTerrainHeight(t, px, pz), pz, 0.8 + rnd() * 0.9]);
+            } else if ((ml.includes('mud') || ml.includes('sand')) && h < t.waterLevel + 3.4 && reedPts.length < 700) {
+              for (let k = 0; k < 2; k++) {
+                if (reedPts.length >= 700) break;
+                const px = bx + (rnd() - 0.5) * csM * 0.85;
+                const pz = bz + (rnd() - 0.5) * csM * 0.85;
+                reedPts.push([px, sampleTerrainHeight(t, px, pz), pz, 0.78 + rnd() * 0.85]);
+              }
+            }
+          }
+        }
+        grassCells.sort((a, b) => a.d - b.d);
+        for (const gc of grassCells) {
+          if (grassPts.length >= 18000) break;
+          const nTufts = gc.d < 260 ? 14 : 3;
+          for (let k = 0; k < nTufts && grassPts.length < 18000; k++) {
+            const px = gc.bx + (rnd() - 0.5) * csM * 0.96;
+            const pz = gc.bz + (rnd() - 0.5) * csM * 0.96;
+            if (nearBuilding(px, pz)) continue;
+            grassPts.push([px, sampleTerrainHeight(t, px, pz), pz, 0.72 + rnd() * 0.68]);
+          }
+          if (gc.d < 240 && flowerPts.length < 1800 && rnd() < 0.42) {
+            const cx = gc.bx + (rnd() - 0.5) * csM * 0.7;
+            const cz = gc.bz + (rnd() - 0.5) * csM * 0.7;
+            for (let f = 0; f < 3 && flowerPts.length < 1800; f++) {
+              const fx = cx + (rnd() - 0.5) * 3.2;
+              const fz = cz + (rnd() - 0.5) * 3.2;
+              if (nearBuilding(fx, fz)) continue;
+              flowerPts.push([fx, sampleTerrainHeight(t, fx, fz), fz, 0.75 + rnd() * 0.5]);
             }
           }
         }
         const addLayer = (
+          name: string,
           pts: Array<[number, number, number, number]>,
           geoL: THREE.BufferGeometry,
           matL: THREE.Material,
@@ -3141,8 +3241,10 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         ) => {
           if (pts.length === 0) { geoL.dispose(); matL.dispose(); return; }
           const im = new THREE.InstancedMesh(geoL, matL, pts.length);
+          im.name = name;
           im.receiveShadow = true;
           im.castShadow = false;
+          im.frustumCulled = false;
           pts.forEach(([x, y, z, s], i) => {
             dummy.position.set(x, y, z);
             dummy.rotation.set(0, rnd() * Math.PI * 2, 0);
@@ -3156,72 +3258,92 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           if (im.instanceColor) im.instanceColor.needsUpdate = true;
           scGrp.add(im);
         };
-        const makeWindMat = (key: string, rough: number) => {
+        const makeWindMat = (key: string, rough: number, albionGrass = false) => {
           const m = new THREE.MeshStandardMaterial({ roughness: rough, metalness: 0, side: THREE.DoubleSide });
           m.onBeforeCompile = (shader) => {
             shader.uniforms.uWindTime = ctx.windUniforms.uWindTime;
             shader.uniforms.uWindStrength = ctx.windUniforms.uWindStrength;
             shader.vertexShader =
-              'uniform float uWindTime;\nuniform float uWindStrength;\n' +
+              'uniform float uWindTime;\nuniform float uWindStrength;\nvarying float vGrassH;\n' +
               shader.vertexShader.replace(
                 '#include <begin_vertex>',
                 [
                   '#include <begin_vertex>',
+                  'vGrassH = clamp(transformed.y / 0.62, 0.0, 1.0);',
                   '#ifdef USE_INSTANCING',
                   '  vec3 instPos = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);',
                   '  float swayAmt = max(0.0, transformed.y) * uWindStrength;',
                   '  float gust = sin(uWindTime * 2.1 + instPos.x * 0.09 + instPos.z * 0.07) + 0.45 * cos(uWindTime * 3.7 + instPos.x * 0.19);',
-                  '  transformed.x += gust * swayAmt * 0.42;',
-                  '  transformed.z += gust * swayAmt * 0.22;',
+                  '  transformed.x += gust * swayAmt * 0.45;',
+                  '  transformed.z += gust * swayAmt * 0.24;',
                   '#endif',
                 ].join('\n')
               );
+            if (albionGrass) {
+              shader.fragmentShader =
+                'varying float vGrassH;\n' +
+                shader.fragmentShader.replace(
+                  '#include <color_fragment>',
+                  [
+                    '#include <color_fragment>',
+                    'diffuseColor.rgb *= mix(vec3(0.46, 0.56, 0.38), vec3(1.14, 1.24, 0.92), smoothstep(0.0, 1.0, vGrassH));',
+                  ].join('\n')
+                );
+            }
           };
           m.customProgramCacheKey = () => key;
           return m;
         };
-        // Crossed multi-blade grass tuft geometry (replaces flat cone)
-        const b1 = new THREE.PlaneGeometry(0.68, 0.78, 1, 2);
-        b1.translate(0, 0.36, 0);
-        const pos1 = b1.attributes.position as THREE.BufferAttribute;
-        for (let k = 0; k < pos1.count; k++) {
-          if (pos1.getY(k) > 0.65) pos1.setX(k, pos1.getX(k) * 0.18);
-        }
-        const b2 = b1.clone(); b2.rotateY(Math.PI / 3);
-        const b3 = b1.clone(); b3.rotateY((Math.PI * 2) / 3);
-        const parts = [b1, b2, b3];
-        const totalV = parts.reduce((acc, g) => acc + g.attributes.position.count, 0);
-        const posArr = new Float32Array(totalV * 3);
-        const normArr = new Float32Array(totalV * 3);
-        const idxArr: number[] = [];
-        let vOff = 0;
-        for (const g of parts) {
-          g.computeVertexNormals();
-          posArr.set(g.attributes.position.array as Float32Array, vOff * 3);
-          normArr.set(g.attributes.normal.array as Float32Array, vOff * 3);
-          const ix = g.index;
-          if (ix) for (let k = 0; k < ix.count; k++) idxArr.push(ix.getX(k) + vOff);
-          vOff += g.attributes.position.count;
-          g.dispose();
-        }
-        const tuftGeo = new THREE.BufferGeometry();
-        tuftGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
-        tuftGeo.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
-        tuftGeo.setIndex(idxArr);
-        addLayer(grassPts, tuftGeo, makeWindMat('niu-wind-grass-v12', 0.9), ['#4B7C36', '#5D8C3E', '#3D692D', '#6D9945']);
+        // Helper to build lightweight 3-blade crossed tapered tuft (6 tris per instance!)
+        const makeCrossedTuftGeo = (w: number, h: number, tipScale: number) => {
+          const b1 = new THREE.PlaneGeometry(w, h, 1, 1);
+          b1.translate(0, h * 0.48, 0);
+          const pos1 = b1.attributes.position as THREE.BufferAttribute;
+          for (let k = 0; k < pos1.count; k++) {
+            if (pos1.getY(k) > h * 0.6) pos1.setX(k, pos1.getX(k) * tipScale);
+          }
+          const b2 = b1.clone(); b2.rotateY(Math.PI / 3);
+          const b3 = b1.clone(); b3.rotateY((Math.PI * 2) / 3);
+          const parts = [b1, b2, b3];
+          const totalV = parts.reduce((acc, g) => acc + g.attributes.position.count, 0);
+          const posArr = new Float32Array(totalV * 3);
+          const normArr = new Float32Array(totalV * 3);
+          const idxArr: number[] = [];
+          let vOff = 0;
+          for (const g of parts) {
+            g.computeVertexNormals();
+            posArr.set(g.attributes.position.array as Float32Array, vOff * 3);
+            normArr.set(g.attributes.normal.array as Float32Array, vOff * 3);
+            const ix = g.index;
+            if (ix) for (let k = 0; k < ix.count; k++) idxArr.push(ix.getX(k) + vOff);
+            vOff += g.attributes.position.count;
+            g.dispose();
+          }
+          const geoOut = new THREE.BufferGeometry();
+          geoOut.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+          geoOut.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+          geoOut.setIndex(idxArr);
+          return geoOut;
+        };
+        const tuftGeo = makeCrossedTuftGeo(0.42, 0.56, 0.12);
+        addLayer('grass', grassPts, tuftGeo, makeWindMat('niu-albion-grass-v23', 0.88, true), ['#3B7626', '#4B892F', '#2E621E', '#5D9B38']);
 
-        const wheatGeo = new THREE.CylinderGeometry(0.08, 0.15, 1.18, 5);
-        wheatGeo.translate(0, 0.56, 0);
-        addLayer(wheatPts, wheatGeo, makeWindMat('niu-wind-wheat-v12', 0.88), ['#C8AA52', '#B99842', '#D4B860']);
+        const flowerGeo = new THREE.DodecahedronGeometry(0.14, 0);
+        flowerGeo.scale(1.15, 0.55, 1.15);
+        flowerGeo.translate(0, 0.42, 0);
+        addLayer('wildflowers', flowerPts, flowerGeo, makeWindMat('niu-albion-flowers-v23', 0.72), ['#F2D24B', '#B48CE6', '#FFF6DC', '#E86852']);
+
+        const wheatGeo = makeCrossedTuftGeo(0.48, 0.92, 0.24);
+        addLayer('wheat', wheatPts, wheatGeo, makeWindMat('niu-wind-wheat-v23', 0.86, true), ['#C7942A', '#D6A636', '#B58420', '#E0B442']);
 
         const pebbleGeo = new THREE.DodecahedronGeometry(0.55, 0);
         pebbleGeo.scale(1.2, 0.72, 1.0);
         pebbleGeo.translate(0, 0.24, 0);
-        addLayer(rockPts, pebbleGeo, new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0.04 }), ['#696E77', '#595E67', '#7A7E85']);
+        addLayer('rocks', rockPts, pebbleGeo, new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0.04 }), ['#767C85', '#646A73', '#878B93']);
 
         const reedGeo = new THREE.CylinderGeometry(0.04, 0.08, 1.6, 4);
         reedGeo.translate(0, 0.74, 0);
-        addLayer(reedPts, reedGeo, makeWindMat('niu-wind-reed-v12', 0.86), ['#4F6A3B', '#677C44', '#5A6338']);
+        addLayer('reeds', reedPts, reedGeo, makeWindMat('niu-wind-reed-v22', 0.86), ['#587C3B', '#6E9144', '#4F7138']);
       }
     }
 
@@ -3439,9 +3561,10 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       for (let i = 0; i < ent.id.length; i++) phHash = (phHash * 31 + ent.id.charCodeAt(i)) | 0;
       const animPhase = (Math.abs(phHash) % 628) / 100;
       const isSmallProp = /(lantern|chair|bed|wardrobe|stove|pot|table|barrel|crate|bench|hay|fence|cart|bonfire|wood_log|rock|anvil|loom|waste_dump|compost_pit)/i.test(`${ent.name} ${ent.sourcePath ?? ''}`);
+      const skipBuildingLod = /(farm_plot|farmland|dock|bridge|boat|barge|pier|field|kiln|trash)/i.test(`${ent.name} ${ent.sourcePath ?? ''}`);
       const isLantern = /lantern/i.test(`${ent.name} ${ent.sourcePath ?? ''}`);
       let lodDims: [number, number, number] | undefined;
-      if (ent.partKind === 'structure' && !isSmallProp) {
+      if (ent.partKind === 'structure' && !isSmallProp && !skipBuildingLod) {
         const b = new THREE.Box3().setFromObject(group);
         const s = new THREE.Vector3();
         b.getSize(s);
@@ -3454,6 +3577,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         entVisible: ent.visible,
         partKind: ent.partKind,
         isSmallProp,
+        skipBuildingLod,
         isLantern,
         lodDims,
         entJob: ent.job ?? '',
@@ -3695,16 +3819,16 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         ? '#142033'
         : isTwilight
           ? '#C8A57E'
-          : '#7CA6C8';
+          : '#C2D9EB';
     ctx.scene.background = new THREE.Color(skyColor);
     ctx.scene.fog = displayFlags.fog && viewMode !== 'wireframe' && viewMode !== 'moisture' && viewMode !== 'heat' && viewMode !== 'pollution'
-      ? new THREE.FogExp2(fogColor, isLargeWorld ? (realistic ? 0.00088 : 0.00065) : (realistic ? 0.008 : 0.012))
+      ? new THREE.FogExp2(fogColor, isLargeWorld ? (realistic ? 0.00076 : 0.00060) : (realistic ? 0.007 : 0.011))
       : null;
-    ctx.dirLight.color.set(isNight ? '#8EAEDB' : isTwilight ? '#F0A868' : '#FFE0AD');
-    ctx.hemiLight.color.set(isNight ? '#3B567D' : isTwilight ? '#7B728E' : '#5B82A8');
-    ctx.hemiLight.groundColor.set(isNight ? '#191D24' : '#2A231E');
-    ctx.hemiLight.intensity = isNight ? 0.36 : realistic ? 0.68 : 0.58;
-    ctx.dirLight.intensity = isNight ? 0.55 : isTwilight ? 1.85 : realistic ? 2.25 : 1.95;
+    ctx.dirLight.color.set(isNight ? '#8EAEDB' : isTwilight ? '#F0A868' : '#FFF2D6');
+    ctx.hemiLight.color.set(isNight ? '#3B567D' : isTwilight ? '#7B728E' : '#AED8FF');
+    ctx.hemiLight.groundColor.set(isNight ? '#191D24' : '#5C7C46');
+    ctx.hemiLight.intensity = isNight ? 0.40 : realistic ? 1.15 : 0.85;
+    ctx.dirLight.intensity = isNight ? 0.55 : isTwilight ? 1.95 : realistic ? 2.55 : 2.15;
     ctx.vfxUniforms.uNightFactor.value = isNight ? 1.0 : isTwilight ? 0.58 : 0.0;
 
     ctx.transform.setTranslationSnap(settings.snapEnabled ? settings.snapStepM : null);

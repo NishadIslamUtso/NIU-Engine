@@ -13445,7 +13445,10 @@ pub fn tick_agents(&mut self, dt: f64) {
                     let mut p = Parcel::box_([sx, sy, sz], mass, 0.85);
                     p.fuel = fuel;
                     p.fixed = e.get("fixed").and_then(|x| x.as_bool()).unwrap_or(true);
-                    let pid = w.spawn_parcel([wx, base_y + sy * 0.5, wz], p);
+                    let rot_y_deg = e.get("rot_y").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                    let half_ry = rot_y_deg.to_radians() * 0.5;
+                    let rot_q: Quat = [half_ry.cos(), 0.0, half_ry.sin(), 0.0];
+                    let pid = w.spawn_parcel_pose([wx, base_y + sy * 0.5, wz], rot_q, p);
                     if kind == "school" { w.set_school(pid, School { lessons: 0 }); }
                     if kind == "shrine" { w.set_shrine(pid, Shrine { ceremonies: 0 }); }
                     if kind == "well" { w.set_well(pid, Well { level: 1.0 }); }

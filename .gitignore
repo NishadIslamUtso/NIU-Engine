@@ -72,3 +72,9 @@ tools/godot-src44/
 tools/miniforge/
 tools/miniconda/
 tools/llm/
+tools/micromamba/
+tools/ninja/
+tools/eigen-3.4.0/
+tools/cuda-root/
+shell/resources/core/*.dll
+shell/resources/core/*.exe

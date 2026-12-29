@@ -46,6 +46,9 @@ impl DemSession {
             Ok(s) => s,
             Err(_) => return false,
         };
+        if session.set_particles(&[[0.0, 0.5, 0.0]]).is_err() {
+            return false;
+        }
         if session.initialize().is_err() {
             return false;
         }

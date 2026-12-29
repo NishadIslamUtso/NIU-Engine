@@ -259,178 +259,213 @@ const TOWN_X = 44 * CELL_M + CELL_M * 0.5; // 534 m
 const TOWN_Z = 50 * CELL_M + CELL_M * 0.5; // 606 m
 
 const structures = [];
-const addStruct = (kind, x, z, name, model_path, fixed = true) => {
+const addStruct = (kind, x, z, name, model_path, fixed = true, rot_y = 0) => {
   const s = { kind, x: Number(x.toFixed(2)), z: Number(z.toFixed(2)), name, single_mesh: true };
   if (model_path) s.model_path = model_path;
   if (!fixed) s.fixed = false;
+  if (rot_y !== 0) s.rot_y = Number(rot_y.toFixed(1));
   structures.push(s);
 };
 
-// 1) Civic Core — Town Hall, Market Plaza (spawned once via markets[0]), Courthouse, Jail, Guild Hall, Treasury, 8 Stalls, 4 Schools, 3 Clinics, 3 Inns, 2 Shrines, 6 Wells
-addStruct('hall', TOWN_X, TOWN_Z - 26, 'Grand Town Hall', 'hall.glb');
-addStruct('courthouse', TOWN_X + 26, TOWN_Z - 28, 'Village Courthouse & Council', 'hall.glb');
-addStruct('jail', TOWN_X + 46, TOWN_Z - 32, 'Watchhouse & Jail', 'watchtower.glb');
-addStruct('guild_hall', TOWN_X - 28, TOWN_Z + 32, 'Guild & Team Arena', 'hall.glb');
-addStruct('treasury', TOWN_X - 24, TOWN_Z - 28, 'Village Mint & Treasury', 'smithy.glb');
-addStruct('well', TOWN_X - 15, TOWN_Z - 6, 'Plaza Well', 'well.glb');
-addStruct('well', TOWN_X + 15, TOWN_Z - 6, 'East Well', 'well.glb');
-addStruct('shrine', TOWN_X + 42, TOWN_Z - 26, 'North Hill Shrine', 'shrine.glb');
-addStruct('shrine', TOWN_X - 44, TOWN_Z + 32, 'Riverbank Shrine', 'shrine.glb');
-addStruct('school', TOWN_X - 34, TOWN_Z - 28, 'Primary Academy', 'school.glb');
-addStruct('school', TOWN_X + 52, TOWN_Z + 18, 'East Guild School', 'school.glb');
-addStruct('school', TOWN_X - 96, TOWN_Z + 72, 'West Hamlet School', 'school.glb');
-addStruct('school', TOWN_X + 102, TOWN_Z - 82, 'Highland School', 'school.glb');
-addStruct('clinic', TOWN_X - 32, TOWN_Z + 12, 'Central Apothecary & Clinic', 'clinic.glb');
-addStruct('clinic', TOWN_X + 86, TOWN_Z + 52, 'Harbor Ward Clinic', 'clinic.glb');
-addStruct('clinic', TOWN_X - 88, TOWN_Z - 62, 'West Valley Clinic', 'clinic.glb');
-addStruct('inn', TOWN_X + 32, TOWN_Z + 12, 'Crossroads Inn', 'inn.glb');
-addStruct('inn', TOWN_X - 66, TOWN_Z + 44, 'Millbrook Bakery & Inn', 'inn.glb');
-addStruct('inn', TOWN_X + 98, TOWN_Z + 96, 'Harbor Tavern', 'inn.glb');
+// 1) Albion-Ordered Central Market Square — symmetric civic landmarks facing the plaza!
+addStruct('hall', TOWN_X, TOWN_Z - 32, 'Grand Town Hall', 'hall.glb', true, 0);
+addStruct('courthouse', TOWN_X + 28, TOWN_Z - 26, 'Village Courthouse & Council', 'hall.glb', true, -30);
+addStruct('treasury', TOWN_X - 28, TOWN_Z - 26, 'Village Mint & Treasury', 'smithy.glb', true, 30);
+addStruct('jail', TOWN_X + 48, TOWN_Z - 34, 'Watchhouse & Jail', 'watchtower.glb', true, -90);
+addStruct('inn', TOWN_X + 34, TOWN_Z + 4, 'Crossroads Inn', 'inn.glb', true, -90);
+addStruct('clinic', TOWN_X - 34, TOWN_Z + 4, 'Central Apothecary & Clinic', 'clinic.glb', true, 90);
+addStruct('guild_hall', TOWN_X, TOWN_Z + 42, 'Guild & Team Arena', 'hall.glb', true, 180);
+addStruct('well', TOWN_X - 16, TOWN_Z - 18, 'Plaza Well W', 'well.glb', true, 0);
+addStruct('well', TOWN_X + 16, TOWN_Z - 18, 'Plaza Well E', 'well.glb', true, 0);
+addStruct('shrine', TOWN_X + 64, TOWN_Z - 54, 'North Hill Shrine', 'shrine.glb', true, 180);
+addStruct('shrine', TOWN_X - 64, TOWN_Z + 52, 'Riverbank Shrine', 'shrine.glb', true, 0);
+addStruct('school', TOWN_X - 54, TOWN_Z - 46, 'Primary Academy', 'school.glb', true, 0);
+addStruct('school', TOWN_X + 62, TOWN_Z + 28, 'East Guild School', 'school.glb', true, -90);
+addStruct('school', TOWN_X - 102, TOWN_Z + 72, 'West Hamlet School', 'school.glb', true, 90);
+addStruct('school', TOWN_X + 102, TOWN_Z - 82, 'Highland School', 'school.glb', true, 0);
+addStruct('clinic', TOWN_X + 92, TOWN_Z + 58, 'Harbor Ward Clinic', 'clinic.glb', true, -90);
+addStruct('clinic', TOWN_X - 94, TOWN_Z - 64, 'West Valley Clinic', 'clinic.glb', true, 90);
+addStruct('inn', TOWN_X - 72, TOWN_Z + 44, 'Millbrook Bakery & Inn', 'inn.glb', true, 0);
+addStruct('inn', TOWN_X + 98, TOWN_Z + 96, 'Harbor Tavern', 'inn.glb', true, 180);
 
-// 8 Market Stalls arranged in two clean flanking rows so the central plaza avenue stays open
+// 8 Market Stalls in two ruler-straight inward-facing avenues framing the central market pavilion
 for (let i = 0; i < 8; i++) {
   const side = i < 4 ? -1 : 1;
   const row = i % 4;
   addStruct(
     'market_stall',
-    TOWN_X + side * 22,
-    TOWN_Z - 6 + row * 10,
+    TOWN_X + side * 20,
+    TOWN_Z - 12 + row * 9,
     `Market Stall ${i + 1}`,
-    i % 2 === 0 ? 'market_stall_1.glb' : 'market_stall_2.glb'
+    i % 2 === 0 ? 'market_stall_1.glb' : 'market_stall_2.glb',
+    true,
+    side < 0 ? 90 : -90
   );
 }
 
-// 52 Houses & Cottages in walkable concentric village lanes
+// 52 Houses & Cottages laid out in 4 ORDERED Albion-style Residential Quarters facing straight avenues!
 const houseModels = ['house_1.glb', 'house_2.glb', 'house_3.glb', 'house_4.glb', 'cottage.glb'];
-for (let i = 0; i < 52; i++) {
-  const ring = 1 + Math.floor(i / 17);
-  const idxInRing = i % 17;
-  const radius = 50 + ring * 24 + range(-3.5, 4.0);
-  const angle = (idxInRing / 17) * Math.PI * 2 + ring * 0.21 + range(-0.06, 0.06);
-  const x = TOWN_X + Math.cos(angle) * radius;
-  const z = TOWN_Z + Math.sin(angle) * radius;
-  const kind = i % 5 === 4 ? 'cottage' : 'house';
-  addStruct(kind, x, z, `${kind === 'cottage' ? 'Cottage' : 'House'} ${i + 1}`, houseModels[i % houseModels.length]);
+{
+  let hIdx = 0;
+  const addLot = (x, z, rotY) => {
+    if (hIdx >= 52) return;
+    const kind = hIdx % 5 === 4 ? 'cottage' : 'house';
+    addStruct(kind, x, z, `${kind === 'cottage' ? 'Cottage' : 'House'} ${hIdx + 1}`, houseModels[hIdx % houseModels.length], true, rotY);
+    hIdx++;
+  };
+  // West & East rows along the main E-W avenue (z = TOWN_Z ± 22)
+  for (const x of [-56, -72, -88, -104, 56, 72, 88, 104]) {
+    addLot(TOWN_X + x, TOWN_Z - 22, 0);   // north side faces south (+Z) into road
+    addLot(TOWN_X + x, TOWN_Z + 22, 180); // south side faces north (-Z) into road
+  }
+  // North & South avenues (x = TOWN_X ± 22)
+  for (const z of [-60, -76, -92, -108, 60, 76, 92, 108]) {
+    addLot(TOWN_X - 22, TOWN_Z + z, 90);  // west side faces east (+X)
+    addLot(TOWN_X + 22, TOWN_Z + z, -90); // east side faces west (-X)
+  }
+  // Outer orderly cross-lanes (z = TOWN_Z ± 56)
+  for (const x of [-44, -62, -80, 44, 62, 80]) {
+    addLot(TOWN_X + x, TOWN_Z - 58, 0);
+    addLot(TOWN_X + x, TOWN_Z + 58, 180);
+  }
+  // Corner cottage lots
+  for (const [cx, cz, ry] of [
+    [-46, -86, 0], [46, -86, 0], [-46, 86, 180], [46, 86, 180],
+    [-122, -22, 0], [122, -22, 0], [-122, 22, 180], [122, 22, 180],
+  ]) {
+    addLot(TOWN_X + cx, TOWN_Z + cz, ry);
+  }
 }
 
-// 20 Rural & Regional Huts
+// 20 Rural & Regional Huts aligned along outer country lanes
 for (let i = 0; i < 20; i++) {
   const cluster = i % 4;
-  const cx = cluster === 0 ? TOWN_X - 155 : cluster === 1 ? TOWN_X + 145 : cluster === 2 ? TOWN_X - 110 : TOWN_X + 95;
-  const cz = cluster === 0 ? TOWN_Z + 95 : cluster === 1 ? TOWN_Z - 115 : cluster === 2 ? TOWN_Z - 165 : TOWN_Z + 185;
-  addStruct('hut', cx + range(-32, 32), cz + range(-28, 28), `Rural Hut ${i + 1}`, 'hut.glb');
+  const sub = Math.floor(i / 4);
+  const cx = cluster === 0 ? TOWN_X - 150 : cluster === 1 ? TOWN_X + 148 : cluster === 2 ? TOWN_X - 108 : TOWN_X + 92;
+  const cz = cluster === 0 ? TOWN_Z + 96 : cluster === 1 ? TOWN_Z - 112 : cluster === 2 ? TOWN_Z - 160 : TOWN_Z + 180;
+  const ox = (sub - 2) * 18;
+  const oz = (sub % 2 === 0 ? -12 : 12);
+  addStruct('hut', cx + ox, cz + oz, `Rural Hut ${i + 1}`, 'hut.glb', true, oz < 0 ? 0 : 180);
 }
 
-// Barns, Smithies, Windmills, Lumbermills, Granaries, Mines, Watchtowers, Wells, Docks, Bridges, Farm Plots
+// Ordered Craft Lane, Barns, Windmills, Lumbermills, Granaries, Mines, Watchtowers & Wells
 for (let i = 0; i < 6; i++) {
-  addStruct('barn', TOWN_X + range(-145, 145), TOWN_Z + (i < 3 ? 112 : -112) + range(-18, 18), `Barn & Stable ${i + 1}`, 'barn.glb');
+  const bx = TOWN_X - 110 + (i % 3) * 110;
+  const bz = TOWN_Z + (i < 3 ? 116 : -116);
+  addStruct('barn', bx, bz, `Barn & Stable ${i + 1}`, 'barn.glb', true, i < 3 ? 180 : 0);
 }
+// East Craft Lane Smithies facing west into street
 for (let i = 0; i < 4; i++) {
-  addStruct('smithy', TOWN_X + (i % 2 === 0 ? -44 : 44) + range(-10, 10), TOWN_Z + (i < 2 ? -54 : 54), `Smithy & Workshop ${i + 1}`, 'smithy.glb');
+  addStruct('smithy', TOWN_X + 52 + (i % 2) * 20, TOWN_Z + (i < 2 ? -42 : 42), `Smithy & Workshop ${i + 1}`, 'smithy.glb', true, i < 2 ? 0 : 180);
+}
+// 3 Windmills aligned neatly along the western breeze ridge
+for (let i = 0; i < 3; i++) {
+  addStruct('mill', TOWN_X - 148, TOWN_Z - 54 + i * 54, `Windmill ${i + 1}`, 'mill.glb', true, 90);
 }
 for (let i = 0; i < 3; i++) {
-  addStruct('mill', TOWN_X - 108 + i * 96, TOWN_Z + 96, `Windmill ${i + 1}`, 'mill.glb');
+  addStruct('lumbermill', TOWN_X - 178 + i * 24, TOWN_Z - 148, `Lumbermill ${i + 1}`, 'lumbermill.glb', true, 0);
 }
 for (let i = 0; i < 3; i++) {
-  addStruct('lumbermill', TOWN_X - 175 + i * 28, TOWN_Z - 145 + i * 22, `Lumbermill ${i + 1}`, 'lumbermill.glb');
+  addStruct('granary', TOWN_X + 70 + i * 20, TOWN_Z - 76, `Granary ${i + 1}`, 'barn.glb', true, 0);
 }
-for (let i = 0; i < 3; i++) {
-  addStruct('granary', TOWN_X + 68 + i * 22, TOWN_Z - 64, `Granary ${i + 1}`, 'barn.glb');
-}
-addStruct('mine', TOWN_X - 190, TOWN_Z - 260, 'Northern Iron Mine', 'rock_moss.glb');
-addStruct('mine', TOWN_X + 145, TOWN_Z - 270, 'Highland Quarry', 'rock.glb');
+addStruct('mine', TOWN_X - 190, TOWN_Z - 260, 'Northern Iron Mine', 'rock_moss.glb', true, 0);
+addStruct('mine', TOWN_X + 145, TOWN_Z - 270, 'Highland Quarry', 'rock.glb', true, 0);
 for (let i = 0; i < 4; i++) {
-  const dx = i % 2 === 0 ? -115 : 115;
-  const dz = i < 2 ? -115 : 115;
-  addStruct('watchtower', TOWN_X + dx, TOWN_Z + dz, `Watchtower ${i + 1}`, 'watchtower.glb');
+  const dx = i % 2 === 0 ? -118 : 118;
+  const dz = i < 2 ? -118 : 118;
+  addStruct('watchtower', TOWN_X + dx, TOWN_Z + dz, `Watchtower ${i + 1}`, 'watchtower.glb', true, dx < 0 ? 90 : -90);
 }
 for (let i = 0; i < 4; i++) {
-  addStruct('well', TOWN_X + (i - 1.5) * 95, TOWN_Z + (i % 2 === 0 ? 88 : -88), `District Well ${i + 3}`, 'well.glb');
+  addStruct('well', TOWN_X + (i % 2 === 0 ? -74 : 74), TOWN_Z + (i < 2 ? -40 : 40), `District Well ${i + 3}`, 'well.glb', true, 0);
 }
-// Fishing Docks along the southern harbor cove
+// Fishing Docks perpendicular along the southern harbor quay
 for (let i = 0; i < 4; i++) {
   const gx = 34 + i * 8;
-  addStruct('dock', gx * CELL_M + CELL_M * 0.5, 81 * CELL_M + CELL_M * 0.5, `Harbor Dock ${i + 1}`, 'dock.glb');
+  addStruct('dock', gx * CELL_M + CELL_M * 0.5, 81 * CELL_M + CELL_M * 0.5, `Harbor Dock ${i + 1}`, 'dock.glb', true, 0);
 }
-// 6 Buoyant Harbor & River Boats (pitch/roll/heave live on Gerstner waves)
+// 6 Buoyant Harbor & River Boats moored cleanly beside piers
 for (let i = 0; i < 4; i++) {
   const gx = 34 + i * 8;
   const gz = 86.4 + (i % 2) * 1.1;
-  addStruct('boat', gx * CELL_M + CELL_M * 0.5 + 3.0, gz * CELL_M + CELL_M * 0.5, `Harbor Boat ${i + 1}`, '');
+  addStruct('boat', gx * CELL_M + CELL_M * 0.5 + 3.0, gz * CELL_M + CELL_M * 0.5, `Harbor Boat ${i + 1}`, '', true, 0);
 }
 for (const [idx, gz] of [[1, 46], [2, 66]]) {
-  addStruct('boat', riverCenterX(gz) * CELL_M + 6.0, gz * CELL_M + CELL_M * 0.5, `River Barge ${idx}`, '');
+  addStruct('boat', riverCenterX(gz) * CELL_M + 6.0, gz * CELL_M + CELL_M * 0.5, `River Barge ${idx}`, '', true, 0);
 }
-// North Gatehouse & palisade approaches + West/South approach palisade with lanterns
-addStruct('watchtower', TOWN_X - 9, TOWN_Z - 118, 'North Gate Tower W', 'watchtower.glb');
-addStruct('watchtower', TOWN_X + 9, TOWN_Z - 118, 'North Gate Tower E', 'watchtower.glb');
-addStruct('lantern', TOWN_X - 6.5, TOWN_Z - 112, 'North Gate Lantern W', 'lantern.glb');
-addStruct('lantern', TOWN_X + 6.5, TOWN_Z - 112, 'North Gate Lantern E', 'lantern.glb');
+// North Gatehouse & straight aligned palisade walls (rot_y: 0 E-W, rot_y: 90 N-S!)
+addStruct('watchtower', TOWN_X - 9, TOWN_Z - 122, 'North Gate Tower W', 'watchtower.glb', true, 0);
+addStruct('watchtower', TOWN_X + 9, TOWN_Z - 122, 'North Gate Tower E', 'watchtower.glb', true, 0);
+addStruct('lantern', TOWN_X - 6.5, TOWN_Z - 115, 'North Gate Lantern W', 'lantern.glb');
+addStruct('lantern', TOWN_X + 6.5, TOWN_Z - 115, 'North Gate Lantern E', 'lantern.glb');
+for (let i = 0; i < 6; i++) {
+  addStruct('fence', TOWN_X - 18 - i * 6.5, TOWN_Z - 122, `North Palisade W${i + 1}`, 'fence.glb', true, 0);
+  addStruct('fence', TOWN_X + 18 + i * 6.5, TOWN_Z - 122, `North Palisade E${i + 1}`, 'fence.glb', true, 0);
+}
+for (let i = 0; i < 6; i++) {
+  addStruct('fence', TOWN_X - 124, TOWN_Z - 18 - i * 6.5, `West Palisade N${i + 1}`, 'fence.glb', true, 90);
+  addStruct('fence', TOWN_X - 124, TOWN_Z + 18 + i * 6.5, `West Palisade S${i + 1}`, 'fence.glb', true, 90);
+}
+addStruct('lantern', TOWN_X - 116, TOWN_Z - 6.5, 'West Approach Lantern N', 'lantern.glb');
+addStruct('lantern', TOWN_X - 116, TOWN_Z + 6.5, 'West Approach Lantern S', 'lantern.glb');
+addStruct('lantern', TOWN_X - 8, TOWN_Z + 148, 'South Approach Lantern W', 'lantern.glb');
+addStruct('lantern', TOWN_X + 8, TOWN_Z + 148, 'South Approach Lantern E', 'lantern.glb');
 for (let i = 0; i < 4; i++) {
-  addStruct('fence', TOWN_X - 18 - i * 7, TOWN_Z - 118, `North Palisade W${i + 1}`, 'fence.glb');
-  addStruct('fence', TOWN_X + 18 + i * 7, TOWN_Z - 118, `North Palisade E${i + 1}`, 'fence.glb');
+  addStruct('fence', TOWN_X - 16 - i * 6.5, TOWN_Z + 148, `South Approach Palisade W${i + 1}`, 'fence.glb', true, 0);
+  addStruct('fence', TOWN_X + 16 + i * 6.5, TOWN_Z + 148, `South Approach Palisade E${i + 1}`, 'fence.glb', true, 0);
 }
-for (let i = 0; i < 4; i++) {
-  addStruct('fence', TOWN_X - 118, TOWN_Z - 18 - i * 7, `West Palisade N${i + 1}`, 'fence.glb');
-  addStruct('fence', TOWN_X - 118, TOWN_Z + 18 + i * 7, `West Palisade S${i + 1}`, 'fence.glb');
-}
-addStruct('lantern', TOWN_X - 112, TOWN_Z - 6, 'West Approach Lantern N', 'lantern.glb');
-addStruct('lantern', TOWN_X - 112, TOWN_Z + 6, 'West Approach Lantern S', 'lantern.glb');
-addStruct('lantern', TOWN_X - 8, TOWN_Z + 146, 'South Approach Lantern W', 'lantern.glb');
-addStruct('lantern', TOWN_X + 8, TOWN_Z + 146, 'South Approach Lantern E', 'lantern.glb');
-addStruct('fence', TOWN_X - 18, TOWN_Z + 148, 'South Approach Palisade W', 'fence.glb');
-addStruct('fence', TOWN_X + 18, TOWN_Z + 148, 'South Approach Palisade E', 'fence.glb');
 // Potter's Kiln & Clay Workshop beside the clay pit (gx = 57, gz = 56)
 {
   const px = 57 * CELL_M + CELL_M * 0.5;
   const pz = 56 * CELL_M + CELL_M * 0.5;
-  addStruct('stove', px, pz, "Potter's Kiln", 'stove.glb');
-  addStruct('table', px + 4.0, pz + 1.5, 'Clay Shaping Table', 'table.glb');
+  addStruct('stove', px, pz, "Potter's Kiln", 'stove.glb', true, 0);
+  addStruct('table', px + 4.0, pz + 1.5, 'Clay Shaping Table', 'table.glb', true, 90);
   addStruct('pot', px - 2.4, pz + 2.2, 'Kiln Pot 1', 'pot.glb');
   addStruct('pot', px - 1.2, pz + 2.8, 'Kiln Pot 2', 'pot.glb');
   addStruct('pot', px + 2.4, pz - 1.8, 'Kiln Pot 3', 'pot.glb');
   addStruct('pot', px + 3.4, pz - 1.2, 'Kiln Pot 4', 'pot.glb');
 }
-// Bridges across the winding river
+// Bridges aligned perpendicular across the winding river
 for (let i = 0; i < 2; i++) {
   const gz = i === 0 ? 50 : 62;
   const rx = riverCenterX(gz);
-  addStruct('bridge', rx * CELL_M + CELL_M * 0.5, gz * CELL_M + CELL_M * 0.5, `River Bridge ${i + 1}`, 'dock.glb');
+  addStruct('bridge', rx * CELL_M + CELL_M * 0.5, gz * CELL_M + CELL_M * 0.5, `River Bridge ${i + 1}`, 'dock.glb', true, 90);
 }
-// 12 Farm Plots right inside farmland zones
+// 12 Farm Plots aligned neatly inside farmland zones
 for (let i = 0; i < 12; i++) {
   const side = i < 6 ? -1 : 1;
   const row = i % 6;
-  addStruct('farm_plot', TOWN_X + side * (118 + (row % 2) * 28), TOWN_Z + (row - 2.5) * 32, `Farmland Plot ${i + 1}`, 'farm_plot.glb');
+  addStruct('farm_plot', TOWN_X + side * (162 + (row % 2) * 28), TOWN_Z - 76 + row * 30, `Farmland Plot ${i + 1}`, 'farm_plot.glb', true, 0);
 }
 
-// 2) Street, Market & Farmyard Props (every prop GLB represented)
-addStruct('bonfire', TOWN_X, TOWN_Z - 7, 'Town Square Bonfire', 'bonfire.glb');
-addStruct('bonfire', TOWN_X - 66, TOWN_Z + 38, 'Inn Hearth', 'bonfire.glb');
+// 2) Street, Market & Farmyard Props (symmetric & aligned!)
+addStruct('bonfire', TOWN_X, TOWN_Z - 12, 'Town Square Bonfire', 'bonfire.glb');
+addStruct('bonfire', TOWN_X - 72, TOWN_Z + 38, 'Inn Hearth', 'bonfire.glb');
 addStruct('bonfire', TOWN_X + 102, TOWN_Z + 90, 'Harbor Fire', 'bonfire.glb');
 
-// Livestock Ranch & Breeding Pens (west-south pasture around TOWN_X - 135, TOWN_Z + 115)
+// Ordered Livestock Ranch & Breeding Pens (west-south pasture around TOWN_X - 135, TOWN_Z + 115)
 const RANCH_X = TOWN_X - 135;
 const RANCH_Z = TOWN_Z + 115;
-addStruct('barn', RANCH_X, RANCH_Z - 22, 'Central Livestock Barn', 'barn.glb');
-addStruct('barn', RANCH_X - 38, RANCH_Z - 12, 'Sheepfold Shed', 'barn.glb');
-addStruct('barn', RANCH_X + 36, RANCH_Z - 10, 'Horse Stable', 'barn.glb');
-addStruct('hut', RANCH_X + 26, RANCH_Z + 22, 'Chicken Coop', 'hut.glb');
+addStruct('barn', RANCH_X, RANCH_Z - 22, 'Central Livestock Barn', 'barn.glb', true, 0);
+addStruct('barn', RANCH_X - 38, RANCH_Z - 12, 'Sheepfold Shed', 'barn.glb', true, 0);
+addStruct('barn', RANCH_X + 36, RANCH_Z - 10, 'Horse Stable', 'barn.glb', true, 0);
+addStruct('hut', RANCH_X + 26, RANCH_Z + 22, 'Chicken Coop', 'hut.glb', true, 180);
 addStruct('well', RANCH_X, RANCH_Z + 4, 'Pasture Water Trough', 'well.glb');
 addStruct('well', RANCH_X - 30, RANCH_Z + 14, 'Sheepfold Trough', 'well.glb');
 addStruct('hay', RANCH_X - 14, RANCH_Z - 6, 'Cattle Hay Stack', 'hay.glb');
 addStruct('hay', RANCH_X - 34, RANCH_Z + 4, 'Sheep Hay Stack', 'hay.glb');
 addStruct('hay', RANCH_X + 28, RANCH_Z + 4, 'Horse Hay Stack', 'hay.glb');
-// Perimeter & inner paddock fences enclosing cattle, sheep, horse & poultry pens
-for (let i = 0; i < 6; i++) {
-  addStruct('fence', RANCH_X - 48 + i * 19, RANCH_Z - 32, `Ranch North Fence ${i + 1}`, 'fence.glb');
-  addStruct('fence', RANCH_X - 48 + i * 19, RANCH_Z + 36, `Ranch South Fence ${i + 1}`, 'fence.glb');
+// Continuous straight aligned perimeter & inner paddock fences (rot_y: 0 E-W, rot_y: 90 N-S!)
+for (let i = 0; i < 16; i++) {
+  addStruct('fence', RANCH_X - 51 + i * 6.8, RANCH_Z - 32, `Ranch North Fence ${i + 1}`, 'fence.glb', true, 0);
+  addStruct('fence', RANCH_X - 51 + i * 6.8, RANCH_Z + 36, `Ranch South Fence ${i + 1}`, 'fence.glb', true, 0);
 }
-for (let i = 0; i < 4; i++) {
-  addStruct('fence', RANCH_X - 54, RANCH_Z - 24 + i * 18, `Ranch West Fence ${i + 1}`, 'fence.glb');
-  addStruct('fence', RANCH_X + 54, RANCH_Z - 24 + i * 18, `Ranch East Fence ${i + 1}`, 'fence.glb');
-  addStruct('fence', RANCH_X - 18, RANCH_Z - 18 + i * 16, `Cattle Pen Divider ${i + 1}`, 'fence.glb');
-  addStruct('fence', RANCH_X + 16, RANCH_Z - 18 + i * 16, `Horse Pen Divider ${i + 1}`, 'fence.glb');
+for (let i = 0; i < 10; i++) {
+  addStruct('fence', RANCH_X - 54, RANCH_Z - 28 + i * 6.8, `Ranch West Fence ${i + 1}`, 'fence.glb', true, 90);
+  addStruct('fence', RANCH_X + 54, RANCH_Z - 28 + i * 6.8, `Ranch East Fence ${i + 1}`, 'fence.glb', true, 90);
+}
+for (let i = 0; i < 8; i++) {
+  addStruct('fence', RANCH_X - 18, RANCH_Z - 18 + i * 6.8, `Cattle Pen Divider ${i + 1}`, 'fence.glb', true, 90);
+  addStruct('fence', RANCH_X + 16, RANCH_Z - 18 + i * 6.8, `Horse Pen Divider ${i + 1}`, 'fence.glb', true, 90);
 }
 
 // Village Trash Dump & Compost Yard — dry land east of the river bend (gx = 70..73, gz = 67..70)
@@ -439,20 +474,19 @@ const DUMP_Z = 68.5 * CELL_M;
 addStruct('waste_dump', DUMP_X, DUMP_Z, 'Village Trash Dump', 'crate.glb');
 addStruct('compost_pit', DUMP_X + 14, DUMP_Z + 8, 'Compost Pit', 'barrel.glb');
 for (let i = 0; i < 6; i++) {
-  addStruct('crate', DUMP_X + range(-14, 14), DUMP_Z + range(-12, 12), `Refuse Crate ${i + 1}`, 'crate.glb');
-  addStruct('barrel', DUMP_X + range(-16, 16), DUMP_Z + range(-14, 14), `Refuse Barrel ${i + 1}`, 'barrel.glb');
+  addStruct('crate', DUMP_X - 10 + i * 4, DUMP_Z - 8, `Refuse Crate ${i + 1}`, 'crate.glb');
+  addStruct('barrel', DUMP_X - 10 + i * 4, DUMP_Z + 8, `Refuse Barrel ${i + 1}`, 'barrel.glb');
 }
 
 // Home Appliances & Workshop Fixtures adjacent to houses, inns, clinics & smithies (real Poly Haven 1K PBR models)
-const houseCoords = structures.filter((s) => s.kind === 'house' || s.kind === 'cottage').slice(0, 14);
+const houseCoords = structures.filter((s) => s.kind === 'house' || s.kind === 'cottage').slice(0, 12);
 houseCoords.forEach((hc, idx) => {
-  addStruct('stove', hc.x + 5.5, hc.z + 2.5, `Home Hearth ${idx + 1}`, 'stove.glb');
-  addStruct('wardrobe', hc.x - 5.0, hc.z + 3.0, `Home Wardrobe ${idx + 1}`, 'wardrobe.glb');
-  addStruct('table', hc.x + 3.0, hc.z - 5.5, `Dining Table ${idx + 1}`, 'table.glb');
-  addStruct('chair', hc.x + 4.3, hc.z - 5.5, `Dining Chair ${idx + 1}`, 'chair.glb');
+  addStruct('stove', hc.x + 5.2, hc.z + 2.5, `Home Hearth ${idx + 1}`, 'stove.glb');
+  addStruct('wardrobe', hc.x - 4.8, hc.z + 2.8, `Home Wardrobe ${idx + 1}`, 'wardrobe.glb');
+  addStruct('table', hc.x + 3.0, hc.z - 5.2, `Dining Table ${idx + 1}`, 'table.glb');
+  addStruct('chair', hc.x + 4.3, hc.z - 5.2, `Dining Chair ${idx + 1}`, 'chair.glb');
   addStruct('bed', hc.x - 4.0, hc.z - 4.5, `Timber Bed ${idx + 1}`, 'bed.glb');
   if (idx % 2 === 0) addStruct('pot', hc.x + 2.2, hc.z + 3.8, `Ceramic Pot ${idx + 1}`, 'pot.glb');
-  if (idx % 3 === 0) addStruct('loom', hc.x + 6.5, hc.z - 2.0, `Weaving Loom ${idx + 1}`, 'crate.glb');
 });
 structures.filter((s) => s.kind === 'smithy').forEach((sm, idx) => {
   addStruct('anvil', sm.x + 5.0, sm.z + 3.0, `Blacksmith Anvil ${idx + 1}`, 'rock.glb');
@@ -461,8 +495,8 @@ structures.filter((s) => s.kind === 'smithy').forEach((sm, idx) => {
 structures.filter((s) => s.kind === 'inn').forEach((inn, idx) => {
   addStruct('stove', inn.x + 5.0, inn.z + 4.0, `Inn Kitchen Stove ${idx + 1}`, 'stove.glb');
   addStruct('table', inn.x - 5.0, inn.z + 5.0, `Inn Feast Table ${idx + 1}`, 'table.glb');
-  addStruct('chair', inn.x - 3.6, inn.z + 5.0, `Inn Chair ${idx + 1}A`, 'chair.glb');
-  addStruct('chair', inn.x - 6.4, inn.z + 5.0, `Inn Chair ${idx + 1}B`, 'chair.glb');
+  addStruct('chair', inn.x - 3.6, inn.z + 5.0, `Inn Chair ${idx + 1}A`, 'chair.glb', true, -90);
+  addStruct('chair', inn.x - 6.4, inn.z + 5.0, `Inn Chair ${idx + 1}B`, 'chair.glb', true, 90);
   addStruct('lantern', inn.x + 2.8, inn.z + 6.0, `Inn Lantern ${idx + 1}`, 'lantern.glb');
 });
 structures.filter((s) => s.kind === 'clinic').forEach((cl, idx) => {
@@ -471,14 +505,16 @@ structures.filter((s) => s.kind === 'clinic').forEach((cl, idx) => {
   addStruct('pot', cl.x - 3.2, cl.z + 3.4, `Herb Vessel ${idx + 1}`, 'pot.glb');
 });
 
-// Street & Plaza Lanterns framing main roads, Market Plaza, Courthouse, Guild Hall, River Bridges & Harbor Docks
-for (let i = 0; i < 8; i++) {
-  const ang = (i / 8) * Math.PI * 2 + 0.12;
-  addStruct('lantern', TOWN_X + Math.cos(ang) * 26, TOWN_Z + 4 + Math.sin(ang) * 22, `Plaza Lantern ${i + 1}`, 'lantern.glb');
+// Paired street & plaza lanterns flanking main avenues every 24m
+for (let zOff = -96; zOff <= 120; zOff += 24) {
+  if (Math.abs(zOff) < 18) continue;
+  addStruct('lantern', TOWN_X - 8.5, TOWN_Z + zOff, `Avenue Lantern W ${zOff}`, 'lantern.glb');
+  addStruct('lantern', TOWN_X + 8.5, TOWN_Z + zOff, `Avenue Lantern E ${zOff}`, 'lantern.glb');
 }
-for (let zOff = -90; zOff <= 150; zOff += 60) {
-  addStruct('lantern', TOWN_X - 9, TOWN_Z + zOff, `North-South Road Lantern W`, 'lantern.glb');
-  addStruct('lantern', TOWN_X + 9, TOWN_Z + zOff, `North-South Road Lantern E`, 'lantern.glb');
+for (let xOff = -96; xOff <= 96; xOff += 24) {
+  if (Math.abs(xOff) < 24) continue;
+  addStruct('lantern', TOWN_X + xOff, TOWN_Z - 8.5, `Crossroad Lantern N ${xOff}`, 'lantern.glb');
+  addStruct('lantern', TOWN_X + xOff, TOWN_Z + 8.5, `Crossroad Lantern S ${xOff}`, 'lantern.glb');
 }
 structures.filter((s) => s.kind === 'bridge' || s.kind === 'dock').forEach((bd, idx) => {
   addStruct('lantern', bd.x + 5.0, bd.z + 2.5, `Waterfront Lantern ${idx + 1}`, 'lantern.glb');
@@ -487,42 +523,45 @@ structures.filter((s) => s.kind === 'bridge' || s.kind === 'dock').forEach((bd, 
 // Courthouse & Guild Hall Courtyard Furnishings
 const chStruct = structures.find((s) => s.kind === 'courthouse');
 if (chStruct) {
-  addStruct('table', chStruct.x, chStruct.z + 8.5, 'Courthouse Council Table', 'table.glb');
-  addStruct('chair', chStruct.x - 1.6, chStruct.z + 8.5, 'Council Chair W', 'chair.glb');
-  addStruct('chair', chStruct.x + 1.6, chStruct.z + 8.5, 'Council Chair E', 'chair.glb');
-  addStruct('lantern', chStruct.x - 5.5, chStruct.z + 7.5, 'Courthouse Lantern W', 'lantern.glb');
-  addStruct('lantern', chStruct.x + 5.5, chStruct.z + 7.5, 'Courthouse Lantern E', 'lantern.glb');
-  addStruct('pot', chStruct.x - 4.0, chStruct.z + 6.5, 'Courthouse Urn W', 'pot.glb');
-  addStruct('pot', chStruct.x + 4.0, chStruct.z + 6.5, 'Courthouse Urn E', 'pot.glb');
+  addStruct('table', chStruct.x - 4.2, chStruct.z + 7.5, 'Courthouse Council Table', 'table.glb', true, -30);
+  addStruct('chair', chStruct.x - 5.6, chStruct.z + 7.2, 'Council Chair W', 'chair.glb', true, 60);
+  addStruct('chair', chStruct.x - 2.8, chStruct.z + 7.8, 'Council Chair E', 'chair.glb', true, -120);
+  addStruct('lantern', chStruct.x - 6.0, chStruct.z + 6.5, 'Courthouse Lantern W', 'lantern.glb');
+  addStruct('lantern', chStruct.x + 3.0, chStruct.z + 8.5, 'Courthouse Lantern E', 'lantern.glb');
 }
 const ghStruct = structures.find((s) => s.kind === 'guild_hall');
 if (ghStruct) {
-  addStruct('table', ghStruct.x, ghStruct.z - 8.0, 'Guild Briefing Table', 'table.glb');
-  addStruct('chair', ghStruct.x - 1.5, ghStruct.z - 8.0, 'Guild Chair W', 'chair.glb');
-  addStruct('chair', ghStruct.x + 1.5, ghStruct.z - 8.0, 'Guild Chair E', 'chair.glb');
-  addStruct('lantern', ghStruct.x + 6.0, ghStruct.z - 6.0, 'Guild Hall Lantern', 'lantern.glb');
+  addStruct('table', ghStruct.x, ghStruct.z - 9.0, 'Guild Briefing Table', 'table.glb', true, 0);
+  addStruct('chair', ghStruct.x - 1.6, ghStruct.z - 9.0, 'Guild Chair W', 'chair.glb', true, 90);
+  addStruct('chair', ghStruct.x + 1.6, ghStruct.z - 9.0, 'Guild Chair E', 'chair.glb', true, -90);
+  addStruct('lantern', ghStruct.x + 6.5, ghStruct.z - 7.0, 'Guild Hall Lantern', 'lantern.glb');
 }
 
-// Hillside Memorial Grove (north-west of North Hill Shrine with carved stone markers & lanterns)
+// Hillside Memorial Grove
 const shrineStruct = structures.find((s) => s.kind === 'shrine');
 if (shrineStruct) {
   for (let i = 0; i < 6; i++) {
-    const mx = shrineStruct.x - 18 + (i % 3) * 6.5;
-    const mz = shrineStruct.z - 14 - Math.floor(i / 3) * 7.5;
+    const mx = shrineStruct.x - 14 + (i % 3) * 6.5;
+    const mz = shrineStruct.z - 12 - Math.floor(i / 3) * 7.5;
     addStruct('rock', mx, mz, `Memorial Marker ${i + 1}`, 'rock_moss.glb');
   }
-  addStruct('lantern', shrineStruct.x - 11.5, shrineStruct.z - 10, 'Memorial Lantern E', 'lantern.glb');
-  addStruct('lantern', shrineStruct.x - 21.5, shrineStruct.z - 10, 'Memorial Lantern W', 'lantern.glb');
+  addStruct('lantern', shrineStruct.x - 10, shrineStruct.z - 8, 'Memorial Lantern E', 'lantern.glb');
+  addStruct('lantern', shrineStruct.x - 18, shrineStruct.z - 8, 'Memorial Lantern W', 'lantern.glb');
 }
-for (let i = 0; i < 8; i++) {
-  const ang = (i / 8) * Math.PI * 2 + 0.3;
-  addStruct('bench', TOWN_X + Math.cos(ang) * 11, TOWN_Z - 7 + Math.sin(ang) * 9, `Plaza Bench ${i + 1}`, 'bench.glb');
+// Symmetric inward-facing plaza benches
+for (const [bx, bz, ry] of [
+  [-11, -12, 0], [11, -12, 0],
+  [-11, 2, 90], [11, 2, -90],
+  [-11, 14, 90], [11, 14, -90],
+  [-11, 26, 180], [11, 26, 180],
+]) {
+  addStruct('bench', TOWN_X + bx, TOWN_Z + bz, `Plaza Bench (${bx},${bz})`, 'bench.glb', true, ry);
 }
 for (let i = 0; i < 12; i++) {
   const side = i < 6 ? -1 : 1;
   const row = i % 6;
   const looseBarrel = i < 3;
-  addStruct('barrel', TOWN_X + side * 27.5, TOWN_Z - 8 + row * 7.2, `Barrel ${i + 1}`, 'barrel.glb', !looseBarrel);
+  addStruct('barrel', TOWN_X + side * 26, TOWN_Z - 14 + row * 6.2, `Barrel ${i + 1}`, 'barrel.glb', !looseBarrel);
 }
 for (let i = 0; i < 12; i++) {
   const side = i < 6 ? -1 : 1;

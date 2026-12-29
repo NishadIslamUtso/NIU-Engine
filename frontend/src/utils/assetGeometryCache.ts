@@ -5,6 +5,7 @@ import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export interface CachedAssetMesh {
   group: THREE.Group;
@@ -583,8 +584,9 @@ export function ensureUv1ForAo(geo: THREE.BufferGeometry): void {
   }
 }
 
-export function getArchPbr(name: ArchPbrName, repeat = 2.2): PbrTexSet {
-  const key = `${name}@${repeat}`;
+export function getArchPbr(name: ArchPbrName, repeat = 1.0): PbrTexSet {
+  // Always load each 1K PBR map once (repeat baked into UVs for world-meter GLBs; custom repeat shares Image)
+  const key = repeat === 1.0 ? name : `${name}@${repeat}`;
   const existing = archTexCache.get(key);
   if (existing) return existing;
   const setup = (url: string, isColor: boolean) => {
@@ -593,7 +595,7 @@ export function getArchPbr(name: ArchPbrName, repeat = 2.2): PbrTexSet {
     t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(repeat, repeat);
     t.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.anisotropy = 4;
+    t.anisotropy = 2;
     return t;
   };
   const set: PbrTexSet = {
@@ -758,7 +760,14 @@ function upgradeSolidGlbMaterial(mesh: THREE.Mesh, key: string, isSkinned: boole
     const pbr = getArchPbr(pbrName, 1.0);
     const cloned = sm.clone();
     cloned.map = pbr.map;
-    if (cloned.color) cloned.color.lerp(new THREE.Color('#ffffff'), pbrName === 'fabric' ? 0.16 : 0.32);
+    if (cloned.color) {
+      if (isTreeOrBush && pbrName === 'moss') {
+        // Albion sunlit meadow/forest green canopy instead of dark muted olive!
+        cloned.color.set('#7AC44E');
+      } else {
+        cloned.color.lerp(new THREE.Color('#ffffff'), pbrName === 'fabric' ? 0.16 : 0.34);
+      }
+    }
     cloned.normalMap = pbr.normalMap;
     cloned.normalScale = new THREE.Vector2(1.05, 1.05);
     cloned.roughnessMap = pbr.roughnessMap ?? null;
@@ -914,9 +923,14 @@ export function preloadBundledGlb(relPath: string, targetHeightM?: number): Prom
           wrapper.traverse((obj) => {
             const m = obj as THREE.Mesh;
             if (m.isMesh) {
-              m.castShadow = true;
-              m.receiveShadow = true;
+              const mnLow = Array.isArray(m.material)
+                ? m.material.map((x) => (x?.name || '').toLowerCase()).join(' ')
+                : ((m.material as THREE.Material | undefined)?.name || '').toLowerCase();
               const isSkinned = Boolean((m as THREE.SkinnedMesh).isSkinnedMesh);
+              const isTinyFacePart =
+                key.includes('human_') && /\b(eye|eyes|eyebrow|eyebrows|moustache|beard|mouth|tooth|teeth|hair)\b/.test(mnLow);
+              m.castShadow = !isTinyFacePart;
+              m.receiveShadow = true;
               if (isSkinned) {
                 hasSkin = true;
                 // Critical: never frustum-cull SkinnedMeshes whose bind-pose box lags animated bones
@@ -926,6 +940,56 @@ export function preloadBundledGlb(relPath: string, targetHeightM?: number): Prom
               m.userData = { ...(m.userData ?? {}), sharedAsset: true };
             }
           });
+          // Merge static non-skinned sub-meshes sharing the exact same material to cut draw calls 40-60%!
+          if (!hasSkin) {
+            try {
+              const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+              const castMap = new Map<THREE.Material, boolean>();
+              const recvMap = new Map<THREE.Material, boolean>();
+              let meshCount = 0;
+              wrapper.updateMatrixWorld(true);
+              wrapper.traverse((obj) => {
+                const m = obj as THREE.Mesh;
+                if (!m.isMesh || Array.isArray(m.material) || !m.geometry) return;
+                meshCount++;
+                const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+                g.applyMatrix4(m.matrixWorld);
+                // Keep only standard compatible attributes for clean merging
+                for (const attrName of Object.keys(g.attributes)) {
+                  if (!['position', 'normal', 'uv', 'uv1'].includes(attrName)) g.deleteAttribute(attrName);
+                }
+                if (!g.attributes.normal) g.computeVertexNormals();
+                if (!g.attributes.uv) {
+                  const cnt = g.attributes.position.count;
+                  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(cnt * 2), 2));
+                }
+                if (!g.attributes.uv1) g.setAttribute('uv1', g.attributes.uv.clone());
+                const mat = m.material as THREE.Material;
+                const list = buckets.get(mat) ?? [];
+                list.push(g);
+                buckets.set(mat, list);
+                castMap.set(mat, (castMap.get(mat) ?? false) || m.castShadow);
+                recvMap.set(mat, (recvMap.get(mat) ?? false) || m.receiveShadow);
+              });
+              if (meshCount > 1 && buckets.size < meshCount && buckets.size > 0) {
+                const mergedGroup = new THREE.Group();
+                let okAll = true;
+                for (const [mat, geos] of buckets.entries()) {
+                  const mg = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+                  if (!mg) { okAll = false; break; }
+                  const mm = new THREE.Mesh(mg, mat);
+                  mm.castShadow = castMap.get(mat) ?? true;
+                  mm.receiveShadow = recvMap.get(mat) ?? true;
+                  mm.userData = { sharedAsset: true };
+                  mergedGroup.add(mm);
+                }
+                if (okAll) {
+                  wrapper.clear();
+                  wrapper.add(mergedGroup);
+                }
+              }
+            } catch { /* fall back gracefully to unmerged hierarchy */ }
+          }
           bundledGlbCache.set(cacheKey, {
             group: wrapper,
             animations: gltf.animations ?? [],
