@@ -49,23 +49,25 @@ sophisticated level. It is production-ready for simulation-style games
 - `niu-godot\` — fresh **Rust GDExtension** (`godot = "0.5.6"`, `api-4-4`, `--features chem,chrono,dem,sph`) running `waken-core` + native C++/CUDA solvers (**Cantera 3.2.0**, **Reaktoro 2.13.0**, **Project Chrono NSC**, **Explicit-`cudaMalloc` CUDA `sm_86` Hertz-Mindlin GPU DEM** on Windows WDDM RTX 3050 / Chrono::DEM on TCC / Chrono NSC fallback, **Chrono::FSI::SPH CUDA `sm_86`**) on a dedicated background Rust simulation thread (`niu-sim-worker`) with immutable double-buffered `Arc<WorldSnapshot>` snapshots, plus a local **AI Agent HTTP/JSON RPC bridge** at `http://127.0.0.1:19420`.
 - `godot-editor\` — clean-slate **Godot 4.4.1 Vulkan Forward+** frontend (`project.godot`, `scenes/Main.tscn`, 3 Vulkan shaders incl. weight-guarded slope-rock strata & PBR roughness splatting, 8 GDScript modules w/ cached dielectric triplanar PBR mapping, textured MultiMesh LODs, rig-agnostic Z-up/Y-up `CharacterAnimator`, `addons/niu_editor_plugin/`). Shares zero-copy NTFS junctions `godot-editor/assets/{3d,textures,pbr}` → `frontend/public/assets/{3d,textures,pbr}` (incl. Poly Haven CC0 photogrammetry `barrel`, `crate`, `bench`, `rat`, `bush`, `rock`, `fern`, `lantern`, `stove`, `pot`, furniture & 13 1K PBR texture sets; drop any custom rigged `.glb` into `godot-editor/assets/3d/` for instant auto-scaling and auto-rigging). Replaces the deleted legacy `godot-viewer\`. Electron (`shell\` + `frontend\`) remains preserved as a secondary/legacy path.
 
-## Run NIU Engine Studio (Single Unified App — v27)
+## Run NIU Engine (Original Godot 4.4.1 Editor — Single App, v28)
 
-One standalone app (`NIU-Engine.bat`, one Desktop shortcut: **`NIU Engine.lnk`**) built on Godot 4.4.1 Vulkan Forward+ + the `niu-godot` Rust GDExtension with **all 8 integrated authoring workspaces** inside one window:
-`World` | `Entities` | `Skeletons` | `NPCs` | `Physics` | `Env` | `Audio` | `Settings`
+One standalone app (`NIU-Engine.bat`, one Desktop shortcut: **`NIU Engine.lnk`**) launching the **original Godot 4.4.1 Editor** directly on `scenes/Main.tscn` with `@tool` live 3D village preview, native Godot Scene Tree / Inspector / Project & Editor Settings, direct 3D viewport brush editing (`_forward_3d_gui_input`), and the **11-tab native `NIU Studio` bottom panel** (`NiuBottomDock.gd`) covering all 19 previous Electron frontend workspaces:
+`World & Terrain` | `Physics & CUDA` | `Skeletons & Animate` | `NPC Mind & Emotions` | `Bodily & Medical` | `Species & Ecology` | `Materials & Chem Lab` | `Assets & Prefabs` | `Env, Shaders & Audio` | `Scripts & Plugins` | `AI Bridge & Console`
 
-Verified on RTX 3050 Laptop (4 GB VRAM, Windows 11): **`87 FPS` Overview** (`303` calls), **`46 FPS` dense Plaza Live Running** (`1,670` calls — use `Performance` quality preset in `Env` for `60+ FPS` laptops), **`214–219 MB` RAM**, **`600 MB` VRAM**, **`163/163` native Rust tests passing**, **`12/12` GDScripts OK**, **`370` rigged animators** (`200` humans × `14` baked-in clips + `170` animals/fish × `12–13` baked-in glTF clips), and **crash-free live solvers** (`Cantera + Reaktoro`, `Chrono NSC`, centered `CUDA sm_86 GPU DEM`, safe `0.72 m` `Chrono::FSI::SPH CUDA` pocket).
+Press **`F5`** inside Godot to launch standalone Play mode (with the compact runtime `WorldHud`).
 
-*Honest asset boundary:* photorealistic AAA-scanned rigged humans / bespoke medieval towns are not available as free zero-auth CC0 GLB packs; base characters/buildings use cohesive CC0 Quaternius models paired with Poly Haven CC0 photogrammetry props, real extracted cottage/oak LODs, wooden boat GLBs, anti-tiling PBR terrain, and depth-aware reflective water. Drop any custom rigged `.glb` (Mixamo/MetaHuman/Blender) into `godot-editor/assets/3d/` to swap them in directly.
+Verified on RTX 3050 Laptop (4 GB VRAM, Windows 11): **`71 FPS` Overview** (`174` calls, `238.8 MB` RAM), **`65 FPS` Plaza Idle**, **`54 FPS` dense Plaza Live Running** (`1,293` calls, `236.9 MB` RAM, `599.4 MB` VRAM — up from `31 FPS` after microscopic/tiny organism culling & `55 ms` sim worker breather), **`55 FPS` River Harbor**, **`163/163` native Rust tests passing**, **`14/14` GDScripts OK**, **`200` rigged human + `6` active close-range animal animators** (`14` hanging-frame parent-local hinge human clips w/ `0.605 m` hand / `1.274 m` foot swing arcs + bundled `46`-clip CC0 `ual_godot_standard.glb` pack), **seamless 1-tick constant-velocity linear snapshot buffering**, **zero floating buildings**, and **crash-free live solvers** (`Cantera + Reaktoro`, `Chrono NSC`, centered `CUDA sm_86 GPU DEM`, safe `0.72 m` `Chrono::FSI::SPH CUDA` pocket at `26.95 ms`).
+
+*Honest asset/visual boundaries:* photorealistic AAA-scanned rigged humans / bespoke medieval towns are not available as free zero-auth CC0 GLB packs; base characters/buildings use cohesive CC0 Quaternius models paired with Poly Haven CC0 photogrammetry props, real extracted cottage/oak LODs, wooden boat GLBs, anti-tiling PBR terrain, and depth-aware reflective water. `ual_godot_standard.glb` (46 CC0 clips) is bundled in `frontend/public/assets/3d/` and not yet retargeted onto Quaternius bone names. Drop any custom rigged `.glb` (Mixamo/MetaHuman/Blender) into `godot-editor/assets/3d/` to swap them in directly.
 
 Desktop shortcut (`C:\Users\Nishad Islam Utso\Desktop`):
-- **NIU Engine.lnk** — launches the single unified **NIU Engine Studio** (`NIU-Engine.bat`).
+- **NIU Engine.lnk** — launches the **original Godot 4.4.1 Editor** (`NIU-Engine.bat` → `-e --path godot-editor scenes/Main.tscn --maximized`).
 
 ```powershell
 # 1. Build niu_godot.dll and stage lean runtime DLLs into godot-editor\bin\
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_godot_ext.ps1
 
-# 2. Launch NIU Engine Studio
+# 2. Launch NIU Engine (original Godot 4.4.1 Editor + 11-tab NIU Studio)
 .\NIU-Engine.bat
 
 # 3. Run exhaustive automated Vulkan + AI RPC + solver stress test

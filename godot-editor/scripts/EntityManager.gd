@@ -12,9 +12,12 @@ var _curr_rot: Dictionary = {}
 var _curr_scale: Dictionary = {}
 var _curr_act: Dictionary = {}
 var _curr_speed: Dictionary = {}
+var _smooth_speed: Dictionary = {}
+var _last_yaw: Dictionary = {}
 var _last_sync_tick: int = -1
 var _last_tick_wall_sec: float = 0.0
 var _tick_period: float = 0.25
+var _interp_elapsed: float = 0.0
 var _lod_buildings_mm: MultiMeshInstance3D
 var _lod_roofs_mm: MultiMeshInstance3D
 var _lod_trees_mm: MultiMeshInstance3D
@@ -218,6 +221,8 @@ func clear_all() -> void:
 	_curr_scale.clear()
 	_curr_act.clear()
 	_curr_speed.clear()
+	_smooth_speed.clear()
+	_last_yaw.clear()
 	_building_centers.clear()
 	activity_counts.clear()
 	total_entities = 0
@@ -507,12 +512,13 @@ func sync_from_packed(data: Dictionary, terrain: TerrainRenderer, full_rebuild: 
 
 	var now_sec := float(Time.get_ticks_msec()) * 0.001
 	var is_new_tick := (tick != _last_sync_tick)
-	if is_new_tick and _last_tick_wall_sec > 0.0:
-		var dt_wall := now_sec - _last_tick_wall_sec
-		if dt_wall > 0.05 and dt_wall < 2.0:
-			_tick_period = lerpf(_tick_period, clampf(dt_wall, 0.15, 0.60), 0.35)
 	if is_new_tick:
+		if _last_tick_wall_sec > 0.0:
+			var dt_wall := now_sec - _last_tick_wall_sec
+			if dt_wall > 0.06 and dt_wall < 2.0:
+				_tick_period = lerpf(_tick_period, clampf(dt_wall, 0.14, 0.55), 0.35)
 		_last_tick_wall_sec = now_sec
+		_interp_elapsed = 0.0
 	_last_sync_tick = tick
 
 	activity_counts.clear()
@@ -541,7 +547,9 @@ func sync_from_packed(data: Dictionary, terrain: TerrainRenderer, full_rebuild: 
 		var is_small_prop := key_str.contains("fruit:") or key_str.contains("eggs:") or key_str.contains("lantern") or key_str.contains("chair") or key_str.contains("bed") or key_str.contains("wardrobe") or key_str.contains("stove") or key_str.contains("pot") or key_str.contains("table") or key_str.contains("barrel") or key_str.contains("crate") or key_str.contains("bench") or key_str.contains("hay") or key_str.contains("fence") or key_str.contains("cart") or key_str.contains("bonfire") or key_str.contains("log") or key_str.contains("rock") or key_str.contains("anvil") or key_str.contains("loom")
 		var skip_building_lod := key_str.contains("farm_plot") or key_str.contains("farmland") or key_str.contains("dock") or key_str.contains("bridge") or key_str.contains("boat") or key_str.contains("barge") or key_str.contains("pier") or key_str.contains("field") or key_str.contains("kiln") or key_str.contains("trash")
 		var is_tree := tp == "organism" and heights[i] >= 2.8
-		var is_animal := tp == "organism" and not is_tree
+		var is_micro_org := tp == "organism" and (key_str.contains("bacteria") or key_str.contains("virus") or key_str.contains("plankton"))
+		var is_tiny_org := tp == "organism" and not is_tree and not is_micro_org and (key_str.contains("grass") or key_str.contains("plant") or key_str.contains("shrub") or key_str.contains("fungi") or key_str.contains("mushroom") or key_str.contains("fern") or key_str.contains("insect") or key_str.contains("ant") or key_str.contains("beetle") or key_str.contains("butterfly") or key_str.contains("frog") or key_str.contains("rat") or key_str.contains("bird") or key_str.contains("chicken"))
+		var is_animal := tp == "organism" and not is_tree and not is_micro_org
 		var is_boat := key_str.contains("boat") or key_str.contains("barge") or key_str.contains("sailboat")
 
 		if full_rebuild and is_struct and not is_small_prop and not skip_building_lod:
@@ -549,12 +557,14 @@ func sync_from_packed(data: Dictionary, terrain: TerrainRenderer, full_rebuild: 
 
 		if not _entity_nodes.has(id):
 			var node := _build_visual(id, nm, tp, mp, heights[i])
-			if is_small_prop:
+			if is_small_prop or is_tiny_org:
 				_disable_shadows_recursive(node)
 			node.name = "Ent_" + id
 			var gy := terrain.sample_height(pos.x, pos.z)
 			if tp == "agent" or tp == "organism":
 				pos.y = gy
+			elif (is_struct or skip_building_lod) and not is_boat:
+				pos.y = gy - 0.06
 			elif (tp == "structure" or tp == "parcel") and not is_boat and absf(pos.y - gy) < 6.0:
 				pos.y = gy - 0.06
 			node.position = pos
@@ -569,11 +579,14 @@ func sync_from_packed(data: Dictionary, terrain: TerrainRenderer, full_rebuild: 
 			_curr_scale[id] = scl
 			_curr_act[id] = act
 			_curr_speed[id] = 0.0
+			_smooth_speed[id] = 0.0
+			_last_yaw[id] = deg_to_rad(rot.y)
 			_entity_meta[id] = {
 				"id": id, "name": nm, "type": tp, "model": mp, "job": jobs[i],
 				"mass": masses[i], "health": healths[i], "org_height": heights[i],
 				"visible": vis, "is_struct": is_struct, "is_small_prop": is_small_prop,
 				"skip_building_lod": skip_building_lod, "is_tree": is_tree,
+				"is_micro_org": is_micro_org, "is_tiny_org": is_tiny_org,
 				"is_animal": is_animal, "is_boat": is_boat,
 			}
 			if tp == "agent" or is_animal:
@@ -584,12 +597,15 @@ func sync_from_packed(data: Dictionary, terrain: TerrainRenderer, full_rebuild: 
 					_animators[id] = anim
 		else:
 			if is_new_tick:
-				var prev: Vector3 = _curr_pos[id]
-				var dist_xz := Vector2(pos.x - prev.x, pos.z - prev.z).length()
-				_prev_pos[id] = prev
-				_curr_speed[id] = dist_xz / maxf(_tick_period, 0.15)
+				# Start next constant-velocity segment from CURRENT visual position (zero snap seam!)
+				var vis_p: Vector3 = _smooth_pos.get(id, _curr_pos[id])
+				var dist_xz := Vector2(pos.x - vis_p.x, pos.z - vis_p.z).length()
+				_prev_pos[id] = vis_p
+				_curr_speed[id] = dist_xz / maxf(_tick_period, 0.14)
 			if tp == "agent" or tp == "organism":
 				pos.y = terrain.sample_height(pos.x, pos.z)
+			elif (is_struct or skip_building_lod) and not is_boat:
+				pos.y = terrain.sample_height(pos.x, pos.z) - 0.06
 			elif (tp == "structure" or tp == "parcel") and not is_boat:
 				var gy2 := terrain.sample_height(pos.x, pos.z)
 				if absf(pos.y - gy2) < 6.0:
@@ -618,10 +634,15 @@ func sync_from_packed(data: Dictionary, terrain: TerrainRenderer, full_rebuild: 
 			_curr_scale.erase(id)
 			_curr_act.erase(id)
 			_curr_speed.erase(id)
+			_smooth_speed.erase(id)
+			_last_yaw.erase(id)
 
 func update_frame(delta: float, cam_pos: Vector3, sim_running: bool, terrain: TerrainRenderer, time_sec: float) -> void:
-	var smooth_k := 1.0 - exp(-7.5 * delta)
-	var rot_k := clampf(delta * 7.5, 0.0, 1.0)
+	# TRUE constant-velocity 1-tick linear snapshot buffering (zero fast-leap-then-brake pulsing!)
+	_interp_elapsed += delta
+	var alpha := clampf(_interp_elapsed / maxf(_tick_period, 0.14), 0.0, 1.0)
+	var spd_k := 1.0 - exp(-5.0 * delta)
+	var rot_k := 1.0 - exp(-8.5 * delta)
 	var b_idx := 0
 	var t_idx := 0
 	var a_idx := 0
@@ -641,33 +662,33 @@ func update_frame(delta: float, cam_pos: Vector3, sim_running: bool, terrain: Te
 				(_animators[id] as CharacterAnimator).set_culled(true)
 			continue
 
+		var p0: Vector3 = _prev_pos[id]
 		var target_p: Vector3 = _curr_pos[id]
-		var sp: Vector3 = _smooth_pos[id]
-		if sim_running:
-			sp = sp.lerp(target_p, smooth_k)
-			if String(meta["type"]) == "agent" or bool(meta["is_animal"]):
-				sp.y = terrain.sample_height(sp.x, sp.z)
-		else:
-			sp = target_p
+		var sp: Vector3 = p0.lerp(target_p, alpha) if sim_running else target_p
+		var dist := sp.distance_to(cam_pos)
+		if sim_running and dist < 90.0 and (String(meta["type"]) == "agent" or bool(meta["is_animal"])) and (absf(target_p.x - p0.x) + absf(target_p.z - p0.z) > 0.005):
+			sp.y = terrain.sample_height(sp.x, sp.z)
 		_smooth_pos[id] = sp
+		var sm_spd := lerpf(float(_smooth_speed.get(id, 0.0)), float(_curr_speed.get(id, 0.0)), spd_k)
+		_smooth_speed[id] = sm_spd
 
 		if bool(meta["is_boat"]):
 			var bob := sin(time_sec * 1.5 + sp.x * 0.25) * 0.14 + cos(time_sec * 1.1 + sp.z * 0.19) * 0.08
 			sp.y = terrain.water_level + bob - 0.10
 			node.rotation.x = sin(time_sec * 1.2 + sp.z * 0.1) * 0.035
 			node.rotation.z = cos(time_sec * 1.4 + sp.x * 0.1) * 0.025
-		elif sim_running and (String(meta["type"]) == "agent" or bool(meta["is_animal"])):
-			var p0: Vector3 = _prev_pos[id]
+		elif String(meta["type"]) == "agent" or bool(meta["is_animal"]):
 			var dx := target_p.x - p0.x
 			var dz := target_p.z - p0.z
-			if dx * dx + dz * dz > 0.01:
-				var target_yaw := atan2(dx, dz)
-				node.rotation.y = lerp_angle(node.rotation.y, target_yaw, rot_k)
+			var yaw_cur: float = float(_last_yaw.get(id, node.rotation.y))
+			if sim_running and (dx * dx + dz * dz > 0.02):
+				yaw_cur = lerp_angle(yaw_cur, atan2(dx, dz), rot_k)
+				_last_yaw[id] = yaw_cur
+			node.rotation.y = yaw_cur
 		else:
 			node.rotation_degrees = _curr_rot[id]
 
 		node.position = sp
-		var dist := sp.distance_to(cam_pos)
 		var is_sel: bool = (str(id) == _selected_id)
 
 		if is_sel:
@@ -676,7 +697,19 @@ func update_frame(delta: float, cam_pos: Vector3, sim_running: bool, terrain: Te
 			if _animators.has(id):
 				var sel_anim := _animators[id] as CharacterAnimator
 				sel_anim.set_culled(false)
-				sel_anim.update_pose(delta, sim_running, float(_curr_speed[id]), String(_curr_act[id]))
+				sel_anim.update_pose(delta, sim_running, sm_spd, String(_curr_act[id]))
+		elif bool(meta.get("is_micro_org", false)):
+			node.visible = false
+			if _animators.has(id):
+				(_animators[id] as CharacterAnimator).set_culled(true)
+		elif bool(meta.get("is_tiny_org", false)):
+			node.visible = dist < 20.0
+			if _animators.has(id):
+				var tiny_anim := _animators[id] as CharacterAnimator
+				tiny_anim.set_culled(not node.visible)
+				if node.visible:
+					tiny_anim.update_pose(delta, sim_running, sm_spd, String(_curr_act[id]))
+			if node.visible: vis_t0 += 1
 		elif bool(meta["is_small_prop"]):
 			node.visible = dist < 24.0
 			if node.visible: vis_t0 += 1
@@ -684,7 +717,7 @@ func update_frame(delta: float, cam_pos: Vector3, sim_running: bool, terrain: Te
 			node.visible = dist < 290.0
 			if node.visible: vis_t0 += 1
 		elif bool(meta["is_struct"]):
-			if dist < 60.0:
+			if dist < 50.0:
 				node.visible = true
 				vis_t0 += 1
 			elif dist < 1000.0 and b_idx < 400:
@@ -699,7 +732,7 @@ func update_frame(delta: float, cam_pos: Vector3, sim_running: bool, terrain: Te
 			else:
 				node.visible = false
 		elif bool(meta["is_tree"]):
-			if dist < 58.0:
+			if dist < 48.0:
 				node.visible = true
 				vis_t0 += 1
 			elif dist < 950.0 and t_idx < 600:
@@ -714,13 +747,13 @@ func update_frame(delta: float, cam_pos: Vector3, sim_running: bool, terrain: Te
 			else:
 				node.visible = false
 		elif String(meta["type"]) == "agent":
-			if dist < 44.0:
+			if dist < 36.0:
 				node.visible = true
 				vis_t0 += 1
 				if _animators.has(id):
 					var ag_anim := _animators[id] as CharacterAnimator
 					ag_anim.set_culled(false)
-					ag_anim.update_pose(delta, sim_running, float(_curr_speed[id]), String(_curr_act[id]))
+					ag_anim.update_pose(delta, sim_running, sm_spd, String(_curr_act[id]))
 			elif dist < 380.0 and a_idx < 400:
 				node.visible = false
 				if _animators.has(id):
@@ -734,12 +767,12 @@ func update_frame(delta: float, cam_pos: Vector3, sim_running: bool, terrain: Te
 				if _animators.has(id):
 					(_animators[id] as CharacterAnimator).set_culled(true)
 		else:
-			node.visible = dist < 150.0
+			node.visible = dist < 72.0
 			if _animators.has(id):
 				var oth_anim := _animators[id] as CharacterAnimator
 				oth_anim.set_culled(not node.visible)
 				if node.visible:
-					oth_anim.update_pose(delta, sim_running, float(_curr_speed[id]), String(_curr_act[id]))
+					oth_anim.update_pose(delta, sim_running, sm_spd, String(_curr_act[id]))
 			if node.visible:
 				vis_t0 += 1
 
@@ -829,13 +862,19 @@ func get_first_agent_pos() -> Dictionary:
 func inspect_anim() -> Dictionary:
 	var max_hand := 0.0
 	var max_foot := 0.0
+	var best_stride_score := -1.0
+	var best_fallback_ha := -1.0
+	var best_pos := [534.0, 5.2, 606.0]
+	var best_yaw := 0.0
+	var fallback_pos := [534.0, 5.2, 606.0]
+	var fallback_yaw := 0.0
 	var human_anims := 0
 	var animal_anims := 0
 	var human_clips := 0
 	var samples := []
-	var best_pos := [534.0, 5.2, 606.0]
 	for id in _animators.keys():
 		var anim: CharacterAnimator = _animators[id]
+		var n: Node3D = _entity_nodes[id]
 		if anim.is_animal:
 			animal_anims += 1
 		else:
@@ -845,19 +884,34 @@ func inspect_anim() -> Dictionary:
 		var fa := anim.max_foot_arc()
 		if ha > max_hand:
 			max_hand = ha
-			var n: Node3D = _entity_nodes[id]
-			best_pos = [n.global_position.x, n.global_position.y, n.global_position.z]
 		max_foot = maxf(max_foot, fa)
-		if samples.size() < 12 and not anim.is_animal and (ha > 0.01 or float(_curr_speed.get(id, 0.0)) > 0.05):
+		if anim.is_animal or not is_instance_valid(n) or not n.visible:
+			continue
+		var sm_spd := float(_smooth_speed.get(id, 0.0))
+		var is_striding := (anim.current_clip == "Walk" or anim.current_clip == "Run" or anim.current_clip == "Carry") and sm_spd > 0.55
+		if is_striding:
+			var sc := ha + fa
+			if sc > best_stride_score:
+				best_stride_score = sc
+				best_pos = [n.global_position.x, n.global_position.y, n.global_position.z]
+				best_yaw = n.rotation.y
+		if ha > best_fallback_ha:
+			best_fallback_ha = ha
+			fallback_pos = [n.global_position.x, n.global_position.y, n.global_position.z]
+			fallback_yaw = n.rotation.y
+		if samples.size() < 12 and (ha > 0.01 or sm_spd > 0.05):
 			samples.append({
 				"id": id,
 				"name": String(_entity_meta[id]["name"]),
 				"activity": String(_curr_act.get(id, "")),
 				"clip": anim.current_clip,
-				"speed_mps": snappedf(float(_curr_speed.get(id, 0.0)), 0.01),
+				"speed_mps": snappedf(sm_spd, 0.01),
 				"hand_arc_m": snappedf(ha, 0.001),
 				"foot_arc_m": snappedf(fa, 0.001),
 			})
+	if best_stride_score < 0.0:
+		best_pos = fallback_pos
+		best_yaw = fallback_yaw
 	return {
 		"ok": true,
 		"animator_count": _animators.size(),
@@ -867,6 +921,7 @@ func inspect_anim() -> Dictionary:
 		"max_hand_swing_arc_m": snappedf(max_hand, 0.001),
 		"max_foot_swing_arc_m": snappedf(max_foot, 0.001),
 		"best_mover_pos": best_pos,
+		"best_mover_yaw": snappedf(best_yaw, 0.001),
 		"activity_counts": activity_counts,
 		"samples": samples,
 	}

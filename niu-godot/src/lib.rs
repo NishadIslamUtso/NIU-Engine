@@ -1110,7 +1110,12 @@ fn spawn_sim_worker(
                         state.last_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
                         let rebuild_terrain = (state.world.clock.tick % 8) == 0;
                         state.publish_snapshot(&snapshot, rebuild_terrain);
-                        next_tick_at = Instant::now() + interval;
+                        next_tick_at += interval;
+                        let after = Instant::now();
+                        let min_next = after + Duration::from_millis(55);
+                        if next_tick_at < min_next {
+                            next_tick_at = min_next;
+                        }
                     } else {
                         let wait = next_tick_at.saturating_duration_since(now).min(Duration::from_millis(25));
                         match cmd_rx.recv_timeout(wait) {

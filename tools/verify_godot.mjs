@@ -207,14 +207,21 @@ try {
   if ((statusRunning.entity_count || 0) > 2600) report.errors.push(`entity_count runaway: ${statusRunning.entity_count}`);
   if ((statusRunning.fps || 0) < 40) report.errors.push(`running FPS too low: ${statusRunning.fps}`);
 
-  // Villager stride close-up
-  if (Array.isArray(animReport.best_mover_pos)) {
-    const [hx, hy, hz] = animReport.best_mover_pos;
-    await postJson('/control', { action: 'camera', pos: [hx + 2.8, hy + 1.8, hz + 3.2], target: [hx, hy + 1.0, hz] });
-    await sleep(900);
-  }
+  // Villager stride close-up (clear 3/4 side-profile of an actively moving villager!)
   await postJson('/control', { action: 'workspace', name: 'skeletons' });
-  await sleep(600);
+  await sleep(300);
+  const strideAnim = (await postJson('/control', { action: 'inspect_anim' })).data;
+  if (Array.isArray(strideAnim.best_mover_pos)) {
+    const [hx, hy, hz] = strideAnim.best_mover_pos;
+    const yaw = Number(strideAnim.best_mover_yaw || 0);
+    const sideAngle = yaw + 1.15;
+    await postJson('/control', {
+      action: 'camera',
+      pos: [hx + Math.sin(sideAngle) * 3.1, hy + 1.35, hz + Math.cos(sideAngle) * 3.1],
+      target: [hx, hy + 0.95, hz],
+    });
+    await sleep(250);
+  }
   await screenshot('godot_villager_stride.png');
   await postJson('/control', { action: 'workspace', name: 'physics' });
 

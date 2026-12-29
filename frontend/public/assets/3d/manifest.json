@@ -7,11 +7,11 @@
     "https://github.com/trebeljahr/quaternius-showcase (CC0 1.0)"
   ],
   "downloaded_at": "2026-12-29T08:37:16.255Z",
-  "count": 78,
+  "count": 79,
   "texture_sets": 13,
-  "total_model_bytes": 65165572,
+  "total_model_bytes": 68397792,
   "total_texture_bytes": 27326813,
-  "total_bytes": 92492385,
+  "total_bytes": 95724605,
   "textures": [
     {
       "name": "grass",
@@ -845,6 +845,15 @@
       "targetHeightM": 4.5,
       "label": "Sailing Boat",
       "bytes": 58132,
+      "provider": "Quaternius (CC0 1.0)"
+    },
+    {
+      "file": "ual_godot_standard.glb",
+      "source": "github:J-Ponzo/gltf-universal-animation-library (Quaternius CC0)",
+      "category": "animation",
+      "targetHeightM": 1.75,
+      "label": "Universal Animation Library (46 clips)",
+      "bytes": 3232220,
       "provider": "Quaternius (CC0 1.0)"
     }
   ]

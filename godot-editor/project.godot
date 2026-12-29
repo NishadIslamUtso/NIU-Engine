@@ -1,5 +1,10 @@
 ; Engine configuration file.
-; Clean-slate NIU Engine — Godot 4.4.1 Vulkan Forward+ Frontend + Authoritative Rust Core
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
 
 config_version=5
 
@@ -23,9 +28,8 @@ enabled=PackedStringArray("res://addons/niu_editor_plugin/plugin.cfg")
 [rendering]
 
 renderer/rendering_method="forward_plus"
-anti_aliasing/quality/msaa_3d=2
-anti_aliasing/quality/screen_space_aa=0
 lights_and_shadows/directional_shadow/size=4096
-lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
-environment/defaults/default_clear_color=Color(0.42, 0.56, 0.72, 1)
 textures/canvas_textures/default_texture_filter=2
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
+anti_aliasing/quality/msaa_3d=2
+environment/defaults/default_clear_color=Color(0.42, 0.56, 0.72, 1)

@@ -1,3 +1,4 @@
+@tool
 extends Node3D
 
 const AudioManager := preload("res://scripts/AudioManager.gd")
@@ -17,6 +18,8 @@ var cam_ctrl: CameraController
 var audio_mgr: AudioManager
 var hud: WorldHud
 
+var _is_editor: bool = false
+var _boot_ok: bool = false
 var _time_sec: float = 0.0
 var _hud_timer: float = 0.0
 var _audit_timer: float = 0.0
@@ -31,42 +34,34 @@ var _brush_strength: float = 0.8
 var _hover_timer: float = 0.0
 var _selected_id: String = ""
 var _rig_preview_id: String = ""
+var _last_cam_pos := Vector3(534.0, 50.0, 720.0)
 
 const SETTINGS_FILE := "res://user_settings.json"
 const SAVE_FILE := "res://quicksave_world.json"
 
 func _ready() -> void:
-	terrain = TerrainRenderer.new()
-	terrain.name = "TerrainRenderer"
-	add_child(terrain)
+	_is_editor = Engine.is_editor_hint()
+	if _is_editor and DisplayServer.get_name() == "headless":
+		return
 
-	foliage = FoliageScatter.new()
-	foliage.name = "FoliageScatter"
-	add_child(foliage)
+	# Clean any previously created @tool runtime children on scene reload
+	for old_name in ["TerrainRenderer", "FoliageScatter", "EntityManager", "LightingAtmosphere", "CameraController", "AudioManager", "WorldHud", "NiuSimulation"]:
+		var old := get_node_or_null(old_name)
+		if old != null:
+			remove_child(old)
+			old.queue_free()
 
-	entities = EntityManager.new()
-	entities.name = "EntityManager"
-	add_child(entities)
+	terrain = TerrainRenderer.new(); terrain.name = "TerrainRenderer"; add_child(terrain)
+	foliage = FoliageScatter.new(); foliage.name = "FoliageScatter"; add_child(foliage)
+	entities = EntityManager.new(); entities.name = "EntityManager"; add_child(entities)
+	lighting = LightingAtmosphere.new(); lighting.name = "LightingAtmosphere"; add_child(lighting)
+	audio_mgr = AudioManager.new(); audio_mgr.name = "AudioManager"; add_child(audio_mgr)
 
-	lighting = LightingAtmosphere.new()
-	lighting.name = "LightingAtmosphere"
-	add_child(lighting)
-
-	cam_ctrl = CameraController.new()
-	cam_ctrl.name = "CameraController"
-	cam_ctrl.terrain_ref = terrain
-	add_child(cam_ctrl)
-
-	audio_mgr = AudioManager.new()
-	audio_mgr.name = "AudioManager"
-	add_child(audio_mgr)
-
-	hud = WorldHud.new()
-	hud.name = "WorldHud"
-	add_child(hud)
-
-	_connect_signals()
-	_load_prefs()
+	if not _is_editor:
+		cam_ctrl = CameraController.new(); cam_ctrl.name = "CameraController"; cam_ctrl.terrain_ref = terrain; add_child(cam_ctrl)
+		hud = WorldHud.new(); hud.name = "WorldHud"; add_child(hud)
+		_connect_signals()
+		_load_prefs()
 
 	if not ClassDB.class_exists("NiuSimulation"):
 		push_error("[niu] NiuSimulation GDExtension class missing! Run tools/build_godot_ext.ps1")
@@ -79,12 +74,18 @@ func _ready() -> void:
 	var load_res: Dictionary = sim.load_scenario("data/grand_village_150km2.json")
 	if load_res.get("ok", false):
 		_rebuild_full_world()
+		_boot_ok = true
 	else:
 		push_error("[niu] Failed to load grand village: %s" % str(load_res.get("error", "")))
 
-	hud.populate_registries(str(sim.get_registries_json()))
-	sim.start_ai_bridge(19420)
-	_apply_preset("overview")
+	if not _is_editor:
+		hud.populate_registries(str(sim.get_registries_json()))
+		sim.start_ai_bridge(19420)
+		_apply_preset("overview")
+
+func _exit_tree() -> void:
+	if _is_editor and sim != null:
+		sim.set_running(false)
 
 func _connect_signals() -> void:
 	hud.play_toggled.connect(func(r: bool): sim.set_running(r))
@@ -121,25 +122,32 @@ func _connect_signals() -> void:
 	cam_ctrl.viewport_hovered.connect(_on_viewport_hover)
 
 func _rebuild_full_world() -> void:
+	if sim == null or terrain == null or entities == null:
+		return
 	var grid: Dictionary = sim.get_terrain_grid()
 	_last_terrain_gen = int(grid.get("terrain_gen", 0))
 	terrain.build_from_grid(grid)
 	var ents: Dictionary = sim.get_entities_packed()
 	entities.sync_from_packed(ents, terrain, true)
 	foliage.rebuild(terrain, entities.get_building_centers())
-	hud.populate_hierarchy(entities.get_hierarchy_items(360))
-	_refresh_rig_list()
-	_refresh_audit()
+	if hud != null:
+		hud.populate_hierarchy(entities.get_hierarchy_items(360))
+		_refresh_rig_list()
+		_refresh_audit()
 
 func _refresh_entities() -> void:
-	entities.sync_from_packed(sim.get_entities_packed(), terrain, false)
+	if sim != null and entities != null and terrain != null:
+		entities.sync_from_packed(sim.get_entities_packed(), terrain, false)
 
 func _refresh_audit() -> void:
+	if hud == null or sim == null:
+		return
 	hud.show_audit(sim.get_physics_audit(), foliage.counts, entities.lod_counts)
 	hud.show_events(sim.get_events_recent(35))
 
 func _refresh_rig_list() -> void:
-	hud.populate_rig_list(entities.get_rigged_entity_ids())
+	if hud != null and entities != null:
+		hud.populate_rig_list(entities.get_rigged_entity_ids())
 
 func _on_workspace_changed(ws_id: String) -> void:
 	if ws_id == "skeletons":
@@ -156,19 +164,22 @@ func _on_rig_selected(id: String) -> void:
 	_rig_preview_id = id
 	_selected_id = id
 	entities.set_selected(id)
-	hud.show_rig_detail(entities.get_rig_info(id))
-	cam_ctrl.focus_on(entities.get_entity_pos(id) + Vector3(0.0, 1.0, 0.0), 4.8)
+	if hud != null:
+		hud.show_rig_detail(entities.get_rig_info(id))
+	if cam_ctrl != null:
+		cam_ctrl.focus_on(entities.get_entity_pos(id) + Vector3(0.0, 1.0, 0.0), 4.8)
 
 func _on_rig_preview(clip: String, spd: float, paused: bool) -> void:
-	if _rig_preview_id.is_empty() or clip.is_empty():
-		return
-	entities.preview_anim(_rig_preview_id, clip, spd, paused)
+	if not _rig_preview_id.is_empty() and not clip.is_empty():
+		entities.preview_anim(_rig_preview_id, clip, spd, paused)
 
 func _on_solver_toggle(key: String) -> void:
 	var is_on: bool = hud.get_solver_active(key)
 	_on_cmd("%s_%s" % [key, "off" if is_on else "on"])
 
 func _on_env_changed(key: String, val: float) -> void:
+	if lighting == null:
+		return
 	match key:
 		"sun": lighting.set_sun_energy(val)
 		"exposure": lighting.set_exposure(val)
@@ -178,25 +189,26 @@ func _on_env_changed(key: String, val: float) -> void:
 		"glow": lighting.set_glow(val > 0.5)
 
 func _on_cam_pref(key: String, val: float) -> void:
+	if cam_ctrl == null:
+		return
 	match key:
 		"sens": cam_ctrl.set_sensitivity(val)
 		"speed": cam_ctrl.speed_mult = clampf(val, 0.25, 3.0)
 		"invert_y": cam_ctrl.invert_y = (val > 0.5)
 
 func _save_prefs() -> void:
-	var d := {
-		"sens": cam_ctrl.mouse_sensitivity,
-		"speed": cam_ctrl.speed_mult,
-		"invert_y": cam_ctrl.invert_y,
-	}
+	if cam_ctrl == null:
+		return
+	var d := {"sens": cam_ctrl.mouse_sensitivity, "speed": cam_ctrl.speed_mult, "invert_y": cam_ctrl.invert_y}
 	var f := FileAccess.open(SETTINGS_FILE, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(d, "  "))
 		f.close()
-		hud.append_cmd_output("save_prefs", {"ok": true, "output": "Saved " + SETTINGS_FILE})
+		if hud != null:
+			hud.append_cmd_output("save_prefs", {"ok": true, "output": "Saved " + SETTINGS_FILE})
 
 func _load_prefs() -> void:
-	if not FileAccess.file_exists(SETTINGS_FILE):
+	if cam_ctrl == null or not FileAccess.file_exists(SETTINGS_FILE):
 		return
 	var f := FileAccess.open(SETTINGS_FILE, FileAccess.READ)
 	if not f:
@@ -210,75 +222,70 @@ func _load_prefs() -> void:
 		cam_ctrl.set_sensitivity(sens)
 		cam_ctrl.speed_mult = spd
 		cam_ctrl.invert_y = inv
-		hud.apply_saved_prefs(sens, spd, inv)
+		if hud != null:
+			hud.apply_saved_prefs(sens, spd, inv)
 
 func _on_save_world() -> void:
-	var abs_p := ProjectSettings.globalize_path(SAVE_FILE)
-	var res: Dictionary = sim.save_world(abs_p)
-	hud.append_cmd_output("save_world", {"ok": res.get("ok", false), "output": "Saved " + str(res.get("path", "")), "error": str(res.get("error", ""))})
+	var res := editor_save_world()
+	if hud != null:
+		hud.append_cmd_output("save_world", {"ok": res.get("ok", false), "output": "Saved " + str(res.get("path", "")), "error": str(res.get("error", ""))})
 
 func _on_load_world() -> void:
-	var abs_p := ProjectSettings.globalize_path(SAVE_FILE)
-	var res: Dictionary = sim.load_saved_world(abs_p)
-	if res.get("ok", false):
-		_rebuild_full_world()
-	hud.append_cmd_output("load_world", {"ok": res.get("ok", false), "output": "Loaded tick " + str(res.get("tick", 0)), "error": str(res.get("error", ""))})
+	var res := editor_load_world()
+	if hud != null:
+		hud.append_cmd_output("load_world", {"ok": res.get("ok", false), "output": "Loaded tick " + str(res.get("tick", 0)), "error": str(res.get("error", ""))})
 
 func _on_step() -> void:
-	sim.step_ticks(1, 1.0)
-	_refresh_entities()
+	editor_step(1)
 	_refresh_audit()
 
 func _on_reset() -> void:
-	sim.reset_world()
-	hud.set_play_state(false)
-	_rebuild_full_world()
+	editor_reset_world()
+	if hud != null:
+		hud.set_play_state(false)
 
 func _set_view_mode(idx: int) -> void:
 	_view_mode = idx
-	terrain.set_view_mode(idx)
+	if terrain != null:
+		terrain.set_view_mode(idx)
 
 func _set_wireframe(on: bool) -> void:
 	_wireframe_on = on
 	get_viewport().debug_draw = Viewport.DEBUG_DRAW_WIREFRAME if on else Viewport.DEBUG_DRAW_DISABLED
-	hud.set_wireframe_state(on)
+	if hud != null:
+		hud.set_wireframe_state(on)
 
 func _apply_preset(preset: String) -> void:
+	if cam_ctrl == null:
+		return
 	match preset:
-		"overview":
-			cam_ctrl.look_at_pos(Vector3(534.0, 78.0, 742.0), Vector3(534.0, 5.2, 606.0))
-		"plaza":
-			cam_ctrl.look_at_pos(Vector3(534.0, 13.5, 634.0), Vector3(534.0, 5.6, 602.0))
-		"meadow":
-			cam_ctrl.look_at_pos(Vector3(355.0, 22.0, 772.0), Vector3(415.0, 5.2, 710.0))
-		"river":
-			cam_ctrl.look_at_pos(Vector3(655.0, 32.0, 725.0), Vector3(726.0, 4.0, 650.0))
+		"overview": cam_ctrl.look_at_pos(Vector3(534.0, 78.0, 742.0), Vector3(534.0, 5.2, 606.0))
+		"plaza": cam_ctrl.look_at_pos(Vector3(534.0, 13.5, 634.0), Vector3(534.0, 5.6, 602.0))
+		"meadow": cam_ctrl.look_at_pos(Vector3(355.0, 22.0, 772.0), Vector3(415.0, 5.2, 710.0))
+		"river": cam_ctrl.look_at_pos(Vector3(655.0, 32.0, 725.0), Vector3(726.0, 4.0, 650.0))
 
 func _on_cmd(cmd: String) -> void:
-	var res: Dictionary = sim.run_command(cmd)
-	hud.append_cmd_output(cmd, res)
-	if res.get("terrain_dirty", false):
-		var tg: Dictionary = sim.get_terrain_grid()
-		_last_terrain_gen = int(tg.get("terrain_gen", _last_terrain_gen))
-		terrain.build_from_grid(tg)
-		foliage.rebuild(terrain, entities.get_building_centers())
-	_refresh_entities()
-	_refresh_audit()
+	var res := editor_run_cmd(cmd)
+	if hud != null:
+		hud.append_cmd_output(cmd, res)
+		_refresh_audit()
 
 func _on_select(id: String) -> void:
 	_selected_id = id
 	entities.set_selected(id)
-	hud.show_entity_detail(sim.get_entity_detail(id))
-	if hud.get_active_workspace() == "skeletons":
-		_rig_preview_id = id
-		hud.show_rig_detail(entities.get_rig_info(id))
+	if hud != null:
+		hud.show_entity_detail(sim.get_entity_detail(id))
+		if hud.get_active_workspace() == "skeletons":
+			_rig_preview_id = id
+			hud.show_rig_detail(entities.get_rig_info(id))
 
 func _on_entity_action(mode: String) -> void:
 	if _selected_id.is_empty():
 		return
 	match mode:
 		"focus":
-			cam_ctrl.focus_on(entities.get_entity_pos(_selected_id) + Vector3(0.0, 1.0, 0.0), 12.0)
+			if cam_ctrl != null:
+				cam_ctrl.focus_on(entities.get_entity_pos(_selected_id) + Vector3(0.0, 1.0, 0.0), 12.0)
 		"del":
 			_on_cmd("despawn %s" % _selected_id)
 			_selected_id = ""
@@ -291,16 +298,15 @@ func _on_npc_action(act: String) -> void:
 		return
 	match act:
 		"focus":
-			cam_ctrl.focus_on(entities.get_entity_pos(_selected_id) + Vector3(0.0, 1.0, 0.0), 5.0)
-		"heal":
-			_on_cmd("heal %s 25" % _selected_id)
-		"feed":
-			_on_cmd("feed %s 40" % _selected_id)
+			if cam_ctrl != null:
+				cam_ctrl.focus_on(entities.get_entity_pos(_selected_id) + Vector3(0.0, 1.0, 0.0), 5.0)
+		"heal": _on_cmd("heal %s 25" % _selected_id)
+		"feed": _on_cmd("feed %s 40" % _selected_id)
 	_on_select(_selected_id)
 
 func _on_quick_preset(code: String) -> void:
 	if code.begins_with("time:"):
-		sim.set_day_time_frac(float(code.substr(5)))
+		editor_set_tod(float(code.substr(5)))
 	elif code.begins_with("cmd:"):
 		_on_cmd(code.substr(4))
 	elif code == "clear":
@@ -312,84 +318,60 @@ func _on_tool_changed(tool_id: String, param: String, radius: int, strength: flo
 	_tool_param = param
 	_brush_radius = maxi(1, radius)
 	_brush_strength = maxf(0.1, strength)
-	if _active_tool == "select":
+	if _active_tool == "select" and terrain != null:
 		terrain.set_brush_cursor(false, Vector3.ZERO, 1.0)
 
 func _on_viewport_hover(screen_pos: Vector2) -> void:
-	if _hover_timer < 0.06 or sim == null:
+	if _hover_timer < 0.06 or sim == null or cam_ctrl == null:
 		return
 	_hover_timer = 0.0
 	var ray: Array = cam_ctrl.get_ray(screen_pos)
 	var hit: Dictionary = terrain.raycast_terrain(ray[0], ray[1])
 	if hit.get("hit", false):
 		var pos: Vector3 = hit["pos"]
-		hud.update_hover_coords(true, pos, hit["cell"])
+		if hud != null: hud.update_hover_coords(true, pos, hit["cell"])
 		if _active_tool != "select":
 			var r_m := float(_brush_radius) * terrain.cell_size_m * 0.55 if _active_tool != "spawn" else 2.2
 			terrain.set_brush_cursor(true, pos, r_m)
 		else:
 			terrain.set_brush_cursor(false, Vector3.ZERO, 1.0)
 	else:
-		hud.update_hover_coords(false, Vector3.ZERO, Vector2i.ZERO)
+		if hud != null: hud.update_hover_coords(false, Vector3.ZERO, Vector2i.ZERO)
 		terrain.set_brush_cursor(false, Vector3.ZERO, 1.0)
 
 func _apply_brush(cell: Vector2i, pos: Vector3) -> void:
-	var r := _brush_radius - 1
-	var s := _brush_strength
-	if _active_tool == "spawn":
-		_on_cmd("spawn_entity kind=%s x=%.1f z=%.1f" % [_tool_param, pos.x, pos.z])
-		return
-	var last_cmd := ""
-	for dz in range(-r, r + 1):
-		for dx in range(-r, r + 1):
-			if dx * dx + dz * dz > r * r + 1:
-				continue
-			var cx := cell.x + dx
-			var cz := cell.y + dz
-			match _active_tool:
-				"paint": last_cmd = "paint %d %d %s" % [cx, cz, _tool_param]
-				"dig": last_cmd = "dig %d %d %.2f" % [cx, cz, s]
-				"raise": last_cmd = "raise %d %d %.2f" % [cx, cz, s]
-				"smooth": last_cmd = "smooth %d %d" % [cx, cz]
-				"flatten": last_cmd = "flatten %d %d %.2f" % [cx, cz, pos.y]
-				"water": last_cmd = "pour %d %d %.2f" % [cx, cz, s]
-				"terrace": last_cmd = "terrace %d %d %.2f" % [cx, cz, s]
-			if not last_cmd.is_empty():
-				sim.run_command(last_cmd)
-	var tg: Dictionary = sim.get_terrain_grid()
-	_last_terrain_gen = int(tg.get("terrain_gen", _last_terrain_gen))
-	terrain.build_from_grid(tg)
-	foliage.rebuild(terrain, entities.get_building_centers())
-	hud.append_cmd_output(_active_tool + " brush", {"ok": true, "output": "Applied rad=%d strength=%.2f" % [_brush_radius, s]})
-	_refresh_audit()
+	editor_apply_brush(_active_tool, _tool_param, _brush_radius, _brush_strength, cell, pos)
+	if hud != null:
+		hud.append_cmd_output(_active_tool + " brush", {"ok": true, "output": "Applied rad=%d strength=%.2f" % [_brush_radius, _brush_strength]})
+		_refresh_audit()
 
 func _on_viewport_click(screen_pos: Vector2) -> void:
-	if sim == null:
+	if sim == null or cam_ctrl == null:
 		return
 	var ray: Array = cam_ctrl.get_ray(screen_pos)
-	var orig: Vector3 = ray[0]
-	var dir: Vector3 = ray[1]
 	if _active_tool == "select":
-		var picked := entities.pick_nearest(orig, dir)
+		var picked := entities.pick_nearest(ray[0], ray[1])
 		if not picked.is_empty():
 			_on_select(picked)
-			hud.focus_inspector_tab()
+			if hud != null: hud.focus_inspector_tab()
 		return
-	var hit: Dictionary = terrain.raycast_terrain(orig, dir)
+	var hit: Dictionary = terrain.raycast_terrain(ray[0], ray[1])
 	if hit.get("hit", false):
 		_apply_brush(hit["cell"], hit["pos"])
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _is_editor:
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var fo := get_viewport().gui_get_focus_owner()
 		var in_text := (fo is LineEdit) or (fo is TextEdit) or (fo is CodeEdit)
-		if event.keycode == KEY_TAB and not in_text:
+		if event.keycode == KEY_TAB and not in_text and hud != null:
 			hud.toggle_docks()
-		elif event.keycode == KEY_F and not in_text and not _selected_id.is_empty():
+		elif event.keycode == KEY_F and not in_text and not _selected_id.is_empty() and cam_ctrl != null:
 			cam_ctrl.focus_on(entities.get_entity_pos(_selected_id) + Vector3(0.0, 1.0, 0.0), 10.0)
 
 func _process(delta: float) -> void:
-	if sim == null:
+	if not _boot_ok or sim == null:
 		return
 	_time_sec += delta
 	_hover_timer += delta
@@ -402,12 +384,22 @@ func _process(delta: float) -> void:
 
 	var day_d: Dictionary = sim.get_day_time()
 	lighting.update_day_time(float(day_d.get("day_frac", 0.35)))
-	entities.update_frame(delta, cam_ctrl.camera.global_position, bool(sim.is_running()), terrain, _time_sec)
+	var cam_pos := _last_cam_pos
+	if cam_ctrl != null and cam_ctrl.camera != null:
+		cam_pos = cam_ctrl.camera.global_position
+	elif _is_editor and DisplayServer.get_name() != "headless":
+		var vp_cam := get_viewport().get_camera_3d()
+		if vp_cam != null:
+			cam_pos = vp_cam.global_position
+	_last_cam_pos = cam_pos
+	entities.update_frame(delta, cam_pos, bool(sim.is_running()), terrain, _time_sec)
 
-	# Modulate ambient river audio gently by proximity to water level
-	if terrain.has_water:
-		var cam_alt := maxf(0.0, cam_ctrl.camera.global_position.y - terrain.water_level)
+	if terrain.has_water and audio_mgr != null:
+		var cam_alt := maxf(0.0, cam_pos.y - terrain.water_level)
 		audio_mgr.set_water_proximity(clampf(1.0 - cam_alt / 85.0, 0.08, 1.0))
+
+	if _is_editor:
+		return
 
 	_hud_timer += delta
 	if _hud_timer >= 0.25:
@@ -428,11 +420,151 @@ func _process(delta: float) -> void:
 
 	_poll_ai_requests()
 
+# --- Public API used by Godot 4.4.1 EditorPlugin (`addons/niu_editor_plugin/`) ---
+func editor_is_ready() -> bool:
+	return _boot_ok and sim != null
+
+func editor_set_cam_pos(pos: Vector3) -> void:
+	_last_cam_pos = pos
+
+func editor_set_running(r: bool) -> void:
+	if sim != null: sim.set_running(r)
+
+func editor_is_running() -> bool:
+	return bool(sim.is_running()) if sim != null else false
+
+func editor_step(n: int = 1) -> void:
+	if sim == null: return
+	sim.step_ticks(maxi(1, n), 1.0)
+	_refresh_entities()
+
+func editor_set_speed(scale: float) -> void:
+	if sim != null: sim.set_time_scale(scale)
+
+func editor_run_cmd(cmd: String) -> Dictionary:
+	if sim == null:
+		return {"ok": false, "error": "simulation not ready"}
+	var res: Dictionary = sim.run_command(cmd)
+	if res.get("terrain_dirty", false):
+		var tg: Dictionary = sim.get_terrain_grid()
+		_last_terrain_gen = int(tg.get("terrain_gen", _last_terrain_gen))
+		terrain.build_from_grid(tg)
+		foliage.rebuild(terrain, entities.get_building_centers())
+	_refresh_entities()
+	return res
+
+func editor_apply_brush(tool_id: String, param: String, radius: int, strength: float, cell: Vector2i, pos: Vector3) -> void:
+	if sim == null: return
+	var r := maxi(0, radius - 1)
+	if tool_id == "spawn":
+		editor_run_cmd("spawn_entity kind=%s x=%.1f z=%.1f" % [param, pos.x, pos.z])
+		return
+	for dz in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			if dx * dx + dz * dz > r * r + 1: continue
+			var cx := cell.x + dx; var cz := cell.y + dz
+			var c := ""
+			match tool_id:
+				"paint": c = "paint %d %d %s" % [cx, cz, param]
+				"dig": c = "dig %d %d %.2f" % [cx, cz, strength]
+				"raise": c = "raise %d %d %.2f" % [cx, cz, strength]
+				"smooth": c = "smooth %d %d" % [cx, cz]
+				"flatten": c = "flatten %d %d %.2f" % [cx, cz, pos.y]
+				"water": c = "pour %d %d %.2f" % [cx, cz, strength]
+				"terrace": c = "terrace %d %d %.2f" % [cx, cz, strength]
+			if not c.is_empty():
+				sim.run_command(c)
+	var tg: Dictionary = sim.get_terrain_grid()
+	_last_terrain_gen = int(tg.get("terrain_gen", _last_terrain_gen))
+	terrain.build_from_grid(tg)
+	foliage.rebuild(terrain, entities.get_building_centers())
+
+func editor_raycast(orig: Vector3, dir: Vector3) -> Dictionary:
+	return terrain.raycast_terrain(orig, dir) if terrain != null else {"hit": false}
+
+func editor_pick_entity(orig: Vector3, dir: Vector3) -> String:
+	return entities.pick_nearest(orig, dir) if entities != null else ""
+
+func editor_get_entity_detail(id: String) -> Dictionary:
+	return sim.get_entity_detail(id) if sim != null else {"ok": false}
+
+func editor_get_entity_pos(id: String) -> Vector3:
+	return entities.get_entity_pos(id) if entities != null else Vector3.ZERO
+
+func editor_get_skeleton_node(id: String) -> Skeleton3D:
+	if entities == null or not entities._animators.has(id):
+		return null
+	return (entities._animators[id] as CharacterAnimator).skeleton
+
+func editor_get_hierarchy(limit: int = 360) -> Array[Dictionary]:
+	return entities.get_hierarchy_items(limit) if entities != null else []
+
+func editor_get_audit() -> Dictionary:
+	if sim == null: return {}
+	var a: Dictionary = sim.get_physics_audit()
+	a["scatter_counts"] = foliage.counts
+	a["lod_counts"] = entities.lod_counts
+	a["day_time"] = sim.get_day_time()
+	return a
+
+func editor_get_events(limit: int = 40) -> Array:
+	return sim.get_events_recent(limit) if sim != null else []
+
+func editor_get_registries() -> String:
+	return str(sim.get_registries_json()) if sim != null else "{}"
+
+func editor_get_rigged_list() -> Array[Dictionary]:
+	return entities.get_rigged_entity_ids() if entities != null else []
+
+func editor_get_rig_info(id: String) -> Dictionary:
+	return entities.get_rig_info(id) if entities != null else {"ok": false}
+
+func editor_preview_anim(id: String, clip: String, speed: float, paused: bool) -> void:
+	if entities != null: entities.preview_anim(id, clip, speed, paused)
+
+func editor_seek_anim(id: String, t_norm: float) -> void:
+	if entities != null: entities.seek_anim(id, t_norm)
+
+func editor_clear_preview(id: String) -> void:
+	if entities != null: entities.clear_anim_preview(id)
+
+func editor_set_env(key: String, val: float) -> void:
+	_on_env_changed(key, val)
+
+func editor_set_tod(frac: float) -> void:
+	if sim != null: sim.set_day_time_frac(frac)
+
+func editor_set_quality(q: String) -> void:
+	if lighting != null: lighting.apply_quality_preset(q)
+
+func editor_set_audio(m: float, w: float, r: float, mu: bool) -> void:
+	if audio_mgr != null: audio_mgr.set_volumes(m, w, r, mu)
+
+func editor_set_view_mode(idx: int) -> void:
+	_set_view_mode(idx)
+
+func editor_set_brush_cursor(vis: bool, pos: Vector3, radius_m: float) -> void:
+	if terrain != null: terrain.set_brush_cursor(vis, pos, radius_m)
+
+func editor_save_world() -> Dictionary:
+	if sim == null: return {"ok": false, "error": "not ready"}
+	return sim.save_world(ProjectSettings.globalize_path(SAVE_FILE))
+
+func editor_load_world() -> Dictionary:
+	if sim == null: return {"ok": false, "error": "not ready"}
+	var res: Dictionary = sim.load_saved_world(ProjectSettings.globalize_path(SAVE_FILE))
+	if res.get("ok", false): _rebuild_full_world()
+	return res
+
+func editor_reset_world() -> void:
+	if sim == null: return
+	sim.reset_world()
+	_rebuild_full_world()
+
 func _poll_ai_requests() -> void:
 	for _i in range(4):
 		var req: Dictionary = sim.poll_ai_request()
-		if not req.get("has_request", false):
-			break
+		if not req.get("has_request", false): break
 		_handle_ai_request(int(req["id"]), String(req["method"]), String(req["path"]), String(req["query"]), String(req["body"]))
 
 func _handle_ai_request(req_id: int, _method: String, path: String, query: String, body: String) -> void:
@@ -454,7 +586,7 @@ func _handle_ai_request(req_id: int, _method: String, path: String, query: Strin
 			"ok": true,
 			"tick": int(sim.get_tick()),
 			"running": bool(sim.is_running()),
-			"workspace": hud.get_active_workspace(),
+			"workspace": hud.get_active_workspace() if hud != null else "editor",
 			"day_time": _dict_plain(sim.get_day_time()),
 			"fps": int(Engine.get_frames_per_second()),
 			"draw_calls": int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)),
@@ -466,7 +598,7 @@ func _handle_ai_request(req_id: int, _method: String, path: String, query: Strin
 			"view_mode": _view_mode,
 			"scatter_counts": foliage.counts,
 			"lod_counts": entities.lod_counts,
-			"camera": cam_ctrl.get_state(),
+			"camera": cam_ctrl.get_state() if cam_ctrl != null else {},
 			"last_tick_ms": snappedf(float(audit["last_tick_ms"]), 0.01),
 		}))
 		return
@@ -486,16 +618,10 @@ func _handle_ai_request(req_id: int, _method: String, path: String, query: Strin
 		if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("cmd"):
 			sim.reply_ai_request(req_id, 400, JSON.stringify({"ok": false, "error": "expected {\"cmd\":\"...\"}"}))
 			return
-		var cmd := String(parsed["cmd"])
-		var res: Dictionary = sim.run_command(cmd)
-		hud.append_cmd_output(cmd, res)
-		if res.get("terrain_dirty", false):
-			var tg2: Dictionary = sim.get_terrain_grid()
-			_last_terrain_gen = int(tg2.get("terrain_gen", _last_terrain_gen))
-			terrain.build_from_grid(tg2)
-			foliage.rebuild(terrain, entities.get_building_centers())
-		_refresh_entities()
-		_refresh_audit()
+		var res := editor_run_cmd(String(parsed["cmd"]))
+		if hud != null:
+			hud.append_cmd_output(String(parsed["cmd"]), res)
+			_refresh_audit()
 		sim.reply_ai_request(req_id, 200, JSON.stringify(_dict_plain(res)))
 		return
 	if path == "/control":
@@ -506,30 +632,29 @@ func _handle_ai_request(req_id: int, _method: String, path: String, query: Strin
 		var act := String(parsed.get("action", ""))
 		match act:
 			"play":
-				sim.set_running(true); hud.set_play_state(true)
+				sim.set_running(true); if hud != null: hud.set_play_state(true)
 				sim.reply_ai_request(req_id, 200, JSON.stringify({"ok": true, "running": true}))
 			"pause":
-				sim.set_running(false); hud.set_play_state(false)
+				sim.set_running(false); if hud != null: hud.set_play_state(false)
 				sim.reply_ai_request(req_id, 200, JSON.stringify({"ok": true, "running": false}))
 			"step":
-				var n := int(parsed.get("ticks", 1))
-				sim.step_ticks(n, 1.0); _refresh_entities(); _refresh_audit()
+				editor_step(int(parsed.get("ticks", 1))); _refresh_audit()
 				sim.reply_ai_request(req_id, 200, JSON.stringify({"ok": true, "tick": int(sim.get_tick())}))
 			"reset":
 				_on_reset()
 				sim.reply_ai_request(req_id, 200, JSON.stringify({"ok": true, "tick": int(sim.get_tick())}))
 			"workspace":
-				var ws := String(parsed.get("name", "physics"))
-				hud.switch_workspace(ws)
-				sim.reply_ai_request(req_id, 200, JSON.stringify({"ok": true, "workspace": hud.get_active_workspace()}))
+				if hud != null: hud.switch_workspace(String(parsed.get("name", "physics")))
+				sim.reply_ai_request(req_id, 200, JSON.stringify({"ok": true, "workspace": hud.get_active_workspace() if hud != null else "editor"}))
 			"preset":
 				_apply_preset(String(parsed.get("name", "overview")))
-				sim.reply_ai_request(req_id, 200, JSON.stringify({"ok": true, "camera": cam_ctrl.get_state()}))
+				sim.reply_ai_request(req_id, 200, JSON.stringify({"ok": true, "camera": cam_ctrl.get_state() if cam_ctrl != null else {}}))
 			"camera":
 				var p: Array = parsed.get("pos", [534, 78, 742])
 				var t: Array = parsed.get("target", [534, 5.2, 606])
-				cam_ctrl.look_at_pos(Vector3(float(p[0]), float(p[1]), float(p[2])), Vector3(float(t[0]), float(t[1]), float(t[2])))
-				sim.reply_ai_request(req_id, 200, JSON.stringify({"ok": true, "camera": cam_ctrl.get_state()}))
+				if cam_ctrl != null:
+					cam_ctrl.look_at_pos(Vector3(float(p[0]), float(p[1]), float(p[2])), Vector3(float(t[0]), float(t[1]), float(t[2])))
+				sim.reply_ai_request(req_id, 200, JSON.stringify({"ok": true, "camera": cam_ctrl.get_state() if cam_ctrl != null else {}}))
 			"view_mode":
 				_set_view_mode(int(parsed.get("mode", 0)))
 				sim.reply_ai_request(req_id, 200, JSON.stringify({"ok": true, "view_mode": _view_mode}))
@@ -537,11 +662,11 @@ func _handle_ai_request(req_id: int, _method: String, path: String, query: Strin
 				_set_wireframe(bool(parsed.get("enabled", false)))
 				sim.reply_ai_request(req_id, 200, JSON.stringify({"ok": true, "wireframe": _wireframe_on}))
 			"sensitivity":
-				cam_ctrl.set_sensitivity(float(parsed.get("value", 0.0028)))
-				sim.reply_ai_request(req_id, 200, JSON.stringify({"ok": true, "sensitivity": cam_ctrl.get_sensitivity()}))
+				if cam_ctrl != null: cam_ctrl.set_sensitivity(float(parsed.get("value", 0.0028)))
+				sim.reply_ai_request(req_id, 200, JSON.stringify({"ok": true, "sensitivity": cam_ctrl.get_sensitivity() if cam_ctrl != null else 0.0028}))
 			"hud_visible":
 				_hud_visible = bool(parsed.get("visible", true))
-				hud.visible = _hud_visible
+				if hud != null: hud.visible = _hud_visible
 				sim.reply_ai_request(req_id, 200, JSON.stringify({"ok": true, "hud_visible": _hud_visible}))
 			"focus_agent":
 				sim.reply_ai_request(req_id, 200, JSON.stringify(entities.get_first_agent_pos()))
