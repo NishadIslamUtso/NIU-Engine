@@ -15,6 +15,9 @@ var _wireframe_on: bool = false
 var _view_mode: int = 0
 var _hud_visible: bool = true
 var _last_terrain_gen: int = -1
+var _active_tool: String = "select"
+var _tool_param: String = "grass"
+var _hover_timer: float = 0.0
 
 func _ready() -> void:
 	terrain = TerrainRenderer.new()
@@ -50,6 +53,9 @@ func _ready() -> void:
 	hud.preset_requested.connect(_apply_preset)
 	hud.command_submitted.connect(_on_cmd)
 	hud.entity_selected.connect(_on_select)
+	hud.tool_changed.connect(_on_tool_changed)
+	cam_ctrl.viewport_clicked.connect(_on_viewport_click)
+	cam_ctrl.viewport_hovered.connect(_on_viewport_hover)
 
 	if not ClassDB.class_exists("NiuSimulation"):
 		push_error("[niu] NiuSimulation GDExtension class missing! Build niu-godot.dll via tools/build_godot_ext.ps1")
@@ -132,10 +138,60 @@ func _on_select(id: String) -> void:
 	entities.set_selected(id)
 	hud.show_entity_detail(sim.get_entity_detail(id))
 
+func _on_tool_changed(tool_id: String, param: String) -> void:
+	_active_tool = tool_id
+	_tool_param = param
+
+func _on_viewport_hover(screen_pos: Vector2) -> void:
+	if _hover_timer < 0.08 or sim == null:
+		return
+	_hover_timer = 0.0
+	var ray: Array = cam_ctrl.get_ray(screen_pos)
+	var hit: Dictionary = terrain.raycast_terrain(ray[0], ray[1])
+	if hit.get("hit", false):
+		hud.update_hover_coords(true, hit["pos"], hit["cell"])
+	else:
+		hud.update_hover_coords(false, Vector3.ZERO, Vector2i.ZERO)
+
+func _on_viewport_click(screen_pos: Vector2) -> void:
+	if sim == null:
+		return
+	var ray: Array = cam_ctrl.get_ray(screen_pos)
+	var orig: Vector3 = ray[0]
+	var dir: Vector3 = ray[1]
+	if _active_tool == "select":
+		var picked := entities.pick_nearest(orig, dir)
+		if not picked.is_empty():
+			_on_select(picked)
+			hud.focus_inspector_tab()
+		return
+	var hit: Dictionary = terrain.raycast_terrain(orig, dir)
+	if not hit.get("hit", false):
+		return
+	var pos: Vector3 = hit["pos"]
+	var cell: Vector2i = hit["cell"]
+	match _active_tool:
+		"paint":
+			_on_cmd("paint %d %d %s" % [cell.x, cell.y, _tool_param])
+		"dig":
+			_on_cmd("dig %d %d 0.8" % [cell.x, cell.y])
+		"raise":
+			_on_cmd("raise %d %d 0.8" % [cell.x, cell.y])
+		"water":
+			_on_cmd("pour %d %d 0.5" % [cell.x, cell.y])
+		"spawn":
+			_on_cmd("spawn_entity kind=%s x=%.1f z=%.1f" % [_tool_param, pos.x, pos.z])
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_TAB:
+			hud.toggle_docks()
+
 func _process(delta: float) -> void:
 	if sim == null:
 		return
 	_time_sec += delta
+	_hover_timer += delta
 	var stepped: bool = sim.advance_frame(delta)
 	if stepped:
 		var tgen := int(sim.get_terrain_gen())

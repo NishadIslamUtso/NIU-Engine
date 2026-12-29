@@ -640,6 +640,30 @@ func update_frame(delta: float, cam_pos: Vector3, sim_running: bool, terrain: Te
 func set_selected(id: String) -> void:
 	_selected_id = id
 
+func get_entity_pos(id: String) -> Vector3:
+	return _curr_pos.get(id, Vector3.ZERO)
+
+func pick_nearest(ray_origin: Vector3, ray_dir: Vector3, max_dist: float = 160.0) -> String:
+	var dir := ray_dir.normalized()
+	var best_id := ""
+	var best_t := max_dist
+	for id in _entity_nodes.keys():
+		var node: Node3D = _entity_nodes[id]
+		if not is_instance_valid(node) or not node.visible:
+			continue
+		var center := node.global_position + Vector3(0.0, 1.0, 0.0)
+		var to_c := center - ray_origin
+		var t := to_c.dot(dir)
+		if t < 0.5 or t > best_t:
+			continue
+		var closest := ray_origin + dir * t
+		var d_sq := closest.distance_squared_to(center)
+		var radius := maxf(1.2, t * 0.035)
+		if d_sq <= radius * radius:
+			best_t = t
+			best_id = str(id)
+	return best_id
+
 func get_first_agent_pos() -> Dictionary:
 	for id in _entity_meta.keys():
 		if String(_entity_meta[id]["type"]) == "agent":

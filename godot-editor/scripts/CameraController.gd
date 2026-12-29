@@ -1,7 +1,8 @@
 extends Node3D
 class_name CameraController
 
-signal entity_clicked(entity_id: String)
+signal viewport_clicked(screen_pos: Vector2)
+signal viewport_hovered(screen_pos: Vector2)
 
 var camera: Camera3D
 var yaw: float = 0.0
@@ -60,7 +61,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			camera.global_position += camera.global_transform.basis.z * step
 			_orbit_dist = minf(1200.0, _orbit_dist + step)
 		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-			_try_pick(mb.position)
+			viewport_clicked.emit(mb.position)
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
 		if _rmb_down:
@@ -73,10 +74,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			var dir := Vector3(sin(yaw) * cos(pitch), -sin(pitch), cos(yaw) * cos(pitch))
 			camera.global_position = _orbit_pivot + dir * _orbit_dist
 			_apply_rot()
+		else:
+			viewport_hovered.emit(mm.position)
 
-func _try_pick(_screen_pos: Vector2) -> void:
-	# Picking is handled by ray-distance in Main via EntityManager.pick_nearest
-	pass
+func get_ray(screen_pos: Vector2) -> Array:
+	return [camera.project_ray_origin(screen_pos), camera.project_ray_normal(screen_pos)]
 
 func _process(delta: float) -> void:
 	var dir := Vector3.ZERO

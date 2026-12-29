@@ -49,7 +49,11 @@ sophisticated level. It is production-ready for simulation-style games
 - `niu-godot\` — fresh **Rust GDExtension** (`godot = "0.5.6"`, `api-4-4`, `--features chem,chrono,dem,sph`) running `waken-core` + native C++/CUDA solvers (**Cantera 3.2.0**, **Reaktoro 2.13.0**, **Project Chrono NSC**, **Project Chrono DEM-C NSC / CUDA auto-select**, **Chrono::FSI::SPH CUDA `sm_86`**) on a dedicated background Rust simulation thread (`niu-sim-worker`) with immutable double-buffered `Arc<WorldSnapshot>` snapshots, plus a local **AI Agent HTTP/JSON RPC bridge** at `http://127.0.0.1:19420`.
 - `godot-editor\` — clean-slate **Godot 4.4.1 Vulkan Forward+** frontend (`project.godot`, `scenes/Main.tscn`, 3 Vulkan shaders incl. slope-rock strata & PBR roughness splatting, 8 GDScript modules w/ dielectric triplanar PBR mapping, `addons/niu_editor_plugin/`). Shares zero-copy NTFS junctions `godot-editor/assets/{3d,textures,pbr}` → `frontend/public/assets/{3d,textures,pbr}`. Replaces the deleted legacy `godot-viewer\`. Electron (`shell\` + `frontend\`) remains preserved as a secondary/legacy path.
 
-## Run the Godot 4.4.1 + Rust GDExtension Editor (Primary — v24)
+## Run the Godot 4.4.1 + Rust GDExtension Editor (Primary — v25)
+
+Desktop shortcuts (`C:\Users\Nishad Islam Utso\Desktop`):
+- **NIU Engine (Godot 4.4 Editor).lnk** — opens the original native Godot 4.4.1 Editor directly on `scenes/Main.tscn` with the native **NIU Physics & AI** dock and 3D viewport toolbar strip.
+- **NIU Engine (Godot 4.4 Live).lnk** — launches the live Vulkan Forward+ world with the cool-slate **NIU Studio Workbench UI** (`NiuTheme.gd` + `WorldHud.gd`, interactive LMB 3D tools, `Tab` to toggle docks).
 
 ```powershell
 # 1. Build niu_godot.dll and stage lean runtime DLLs into godot-editor\bin\

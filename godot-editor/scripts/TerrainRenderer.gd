@@ -236,6 +236,41 @@ func sample_height(wx: float, wz: float) -> float:
 	var hx1 := lerpf(h01, h11, tx)
 	return lerpf(hx0, hx1, tz)
 
+func world_to_cell(wx: float, wz: float) -> Vector2i:
+	var cs := maxf(1.0, cell_size_m)
+	return Vector2i(int(floor(wx / cs)), int(floor(wz / cs)))
+
+func raycast_terrain(ray_origin: Vector3, ray_dir: Vector3, max_dist: float = 900.0) -> Dictionary:
+	if grid_w < 2 or grid_d < 2 or heights.is_empty():
+		return {"hit": false}
+	var dir := ray_dir.normalized()
+	var step := 4.0
+	var prev_t := 0.0
+	var prev_above := ray_origin.y >= sample_height(ray_origin.x, ray_origin.z)
+	var t := step
+	while t <= max_dist:
+		var p := ray_origin + dir * t
+		var h := sample_height(p.x, p.z)
+		var above := p.y >= h
+		if prev_above and not above:
+			# Binary refine intersection for crisp SI placement
+			var lo := prev_t
+			var hi := t
+			for _i in range(8):
+				var mid := (lo + hi) * 0.5
+				var mp := ray_origin + dir * mid
+				if mp.y >= sample_height(mp.x, mp.z):
+					lo = mid
+				else:
+					hi = mid
+			var hit_p := ray_origin + dir * hi
+			hit_p.y = sample_height(hit_p.x, hit_p.z)
+			return {"hit": true, "pos": hit_p, "cell": world_to_cell(hit_p.x, hit_p.z)}
+		prev_t = t
+		prev_above = above
+		t += step
+	return {"hit": false}
+
 func get_center() -> Vector3:
 	if grid_w < 1:
 		return Vector3.ZERO
