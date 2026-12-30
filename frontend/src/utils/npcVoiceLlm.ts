@@ -137,22 +137,59 @@ export function synthesizeOfflineCognitiveReply(
   return `I hear you about "${userPrompt.slice(0, 48)}". As a ${person.job} who's ${mood}, I'm focused on ${person.activity.replace('_', ' ')}. ${invNote}${memNote}`;
 }
 
+export async function detectLocalLlmEndpoint(): Promise<{ endpoint: string; model: string; mode: 'ollama' | 'openai' } | null> {
+  const probe = async (url: string, ms = 350): Promise<Response | null> => {
+    try {
+      const ac = new AbortController();
+      const t = setTimeout(() => ac.abort(), ms);
+      const r = await fetch(url, { signal: ac.signal });
+      clearTimeout(t);
+      return r.ok ? r : null;
+    } catch {
+      return null;
+    }
+  };
+  const [ol, l1, l2] = await Promise.all([
+    probe('http://127.0.0.1:11434/api/tags'),
+    probe('http://127.0.0.1:11435/v1/models'),
+    probe('http://127.0.0.1:8080/v1/models'),
+  ]);
+  if (ol) {
+    try {
+      const j = (await ol.json()) as { models?: Array<{ name?: string }> };
+      const m = j?.models?.[0]?.name || 'llama3.2';
+      return { endpoint: 'http://127.0.0.1:11434/api/chat', model: m, mode: 'ollama' };
+    } catch { /* fall through */ }
+  }
+  for (const [base, r] of [['http://127.0.0.1:11435', l1], ['http://127.0.0.1:8080', l2]] as const) {
+    if (r) {
+      try {
+        const j = (await r.json()) as { data?: Array<{ id?: string }> };
+        const m = j?.data?.[0]?.id || 'qwen2.5-1.5b-instruct';
+        return { endpoint: `${base}/v1/chat/completions`, model: m, mode: 'openai' };
+      } catch { /* fall through */ }
+    }
+  }
+  return null;
+}
+
 export async function talkToNpc(
   person: NpcPersonSummary | null,
   npcName: string,
   userPrompt: string,
-  cfg: LlmConfig
+  cfg: LlmConfig,
+  extra?: { thought?: string; heldItem?: string; faction?: string; socialClass?: string; skipRemote?: boolean }
 ): Promise<{ reply: string; source: 'Local LLM' | 'Offline Cognitive'; spoke: boolean }> {
   const sys = person
-    ? `You are ${npcName}, a simulated ${person.species_profile || 'human'} in a living world. Never mention being an AI, assistant, or language model. Always answer in first person, strictly in character as this villager. Stay brief (1-3 sentences), natural, and grounded in your real state: job=${person.job}, faction=${person.faction || 'none'}, team=${person.team || 'none'}, class=${person.social_class || 'working'}, backstory=${JSON.stringify(person.backstory || '')}, activity=${person.activity}, health=${Math.round(person.health)}, hunger=${Math.round(person.hunger)}, thirst=${Math.round(person.thirst)}, big5=${JSON.stringify(person.big5)}, morals=${JSON.stringify(person.morals || {})}, emotions=${JSON.stringify(person.emotions)}, recent_memories=${JSON.stringify(person.memories)}, inventory=${JSON.stringify(person.inventory)}.`
+    ? `You are ${npcName}, a simulated ${person.species_profile || 'human'} in a living world. Never mention being an AI, assistant, or language model. Always answer in first person, strictly in character as this villager. Stay brief (1-3 sentences), natural, and grounded in your real state: job=${person.job}, faction=${extra?.faction || person.faction || 'none'}, team=${person.team || 'none'}, class=${extra?.socialClass || person.social_class || 'working'}, held=${extra?.heldItem || 'nothing'}, thought=${JSON.stringify(extra?.thought || '')}, backstory=${JSON.stringify(person.backstory || '')}, activity=${person.activity}, health=${Math.round(person.health)}, hunger=${Math.round(person.hunger)}, thirst=${Math.round(person.thirst)}, big5=${JSON.stringify(person.big5)}, morals=${JSON.stringify(person.morals || {})}, emotions=${JSON.stringify(person.emotions)}, recent_memories=${JSON.stringify(person.memories)}, inventory=${JSON.stringify(person.inventory)}.`
     : `You are ${npcName}. Never mention being an AI, assistant, or language model. Always answer in first person, strictly in character in 1-2 sentences.`;
 
   let reply: string | null = null;
   let source: 'Local LLM' | 'Offline Cognitive' = 'Offline Cognitive';
 
-  try {
+  if (!extra?.skipRemote) try {
     const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), 15000);
+    const timer = setTimeout(() => ac.abort(), 2500);
     if (cfg.mode === 'ollama') {
       const res = await fetch(cfg.endpoint, {
         method: 'POST',

@@ -17,7 +17,7 @@ import {
   disposeObject3D,
   getMaterialColorHex,
 } from '../utils/meshFactory';
-import { parseAndCacheMeshAsset, onBundledGlbLoaded, HumanBoneBinding, ensureUv1ForAo, getArchPbr } from '../utils/assetGeometryCache';
+import { parseAndCacheMeshAsset, onBundledGlbLoaded, HumanBoneBinding, ensureUv1ForAo, getArchPbr, extractMergedLodGeometry } from '../utils/assetGeometryCache';
 import { ensureUalLoaded, retargetUalClipsForRoot, pickUalClipName, getUalClipNames, UAL_ONE_SHOT_CLIPS } from '../utils/ualRetargeter';
 import { audioManager } from '../utils/audioManager';
 import { loadPhysicallyBasedDb } from '../utils/physicallyBasedDb';
@@ -826,6 +826,11 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       uPomStrength: { value: number };
       uSnowAmount: { value: number };
       uNightFactor: { value: number };
+      uContactAo: { value: number };
+      uWaterLevel: { value: number };
+      uTerrainBounds: { value: THREE.Vector4 };
+      uTerrainHRange: { value: THREE.Vector2 };
+      uTerrainHeightTex: { value: THREE.Texture | null };
       uWorldOrigin: { value: THREE.Vector2 };
       uWorldSize: { value: THREE.Vector2 };
       uTrackCenter: { value: THREE.Vector2 };
@@ -833,6 +838,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       uBakedLightMap: { value: THREE.Texture | null };
       uTrackMap: { value: THREE.Texture | null };
     };
+    terrainHeightTex: THREE.DataTexture | null;
+    usingGlbBuildingLod: boolean;
     fractureMgr: VoronoiFractureManager;
     trackBuf: TrackDeformationBuffer;
     extraProceduralGroup: THREE.Group;
@@ -1069,6 +1076,11 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       uPomStrength: { value: 0.045 },
       uSnowAmount: { value: displayFlags.snowMode ? 1.0 : 0.0 },
       uNightFactor: { value: 0.0 },
+      uContactAo: { value: displayFlags.contactAo !== false ? 1.0 : 0.0 },
+      uWaterLevel: { value: -0.35 },
+      uTerrainBounds: { value: new THREE.Vector4(0, 0, 1200, 1200) },
+      uTerrainHRange: { value: new THREE.Vector2(-5, 30) },
+      uTerrainHeightTex: { value: null as THREE.Texture | null },
       uWorldOrigin: { value: new THREE.Vector2(0, 0) },
       uWorldSize: { value: new THREE.Vector2(1200, 1200) },
       uTrackCenter: { value: new THREE.Vector2(534, 606) },
@@ -1081,8 +1093,9 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     const dummyLightTex = new THREE.DataTexture(dummyWhiteData, 1, 1);
     dummyLightTex.needsUpdate = true;
     vfxUniforms.uBakedLightMap.value = dummyLightTex;
+    vfxUniforms.uTerrainHeightTex.value = dummyLightTex;
 
-    // Inject 6-element PBR splat + 4-step POM + per-material roughness + baked AO/light + snow SSS + tracks
+    // Inject 6-element PBR splat + 4-step POM + per-material roughness + baked AO/light + snow SSS + tracks + underwater caustics + wet shoreline + Contact AO
     const baseTerrainCompile = terrainMat.onBeforeCompile;
     terrainMat.onBeforeCompile = (shader, r) => {
       baseTerrainCompile.call(terrainMat, shader, r);
@@ -1096,9 +1109,12 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       shader.uniforms.uTexSnow = { value: pbrSets.snow.map };
       shader.uniforms.uSplatOn = { value: 1 };
       shader.uniforms.uSunDir = waterUniforms.uSunDir;
+      shader.uniforms.uWaterTime = waterUniforms.uWaterTime;
       shader.uniforms.uPomStrength = vfxUniforms.uPomStrength;
       shader.uniforms.uSnowAmount = vfxUniforms.uSnowAmount;
       shader.uniforms.uNightFactor = vfxUniforms.uNightFactor;
+      shader.uniforms.uContactAo = vfxUniforms.uContactAo;
+      shader.uniforms.uWaterLevel = vfxUniforms.uWaterLevel;
       shader.uniforms.uWorldOrigin = vfxUniforms.uWorldOrigin;
       shader.uniforms.uWorldSize = vfxUniforms.uWorldSize;
       shader.uniforms.uTrackCenter = vfxUniforms.uTrackCenter;
@@ -1117,7 +1133,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         'uniform sampler2D uTexCobbleDisp;\n' +
         'uniform sampler2D uBakedLightMap;\nuniform sampler2D uTrackMap;\n' +
         'uniform vec3 uSunDir;\nuniform vec2 uWorldOrigin;\nuniform vec2 uWorldSize;\n' +
-        'uniform vec2 uTrackCenter;\nuniform float uTrackSpan;\n' +
+        'uniform vec2 uTrackCenter;\nuniform float uTrackSpan;\nuniform float uWaterTime;\nuniform float uWaterLevel;\nuniform float uContactAo;\n' +
         'uniform float uPomStrength;\nuniform float uSnowAmount;\nuniform float uNightFactor;\n' +
         'uniform float uSplatOn;\nvarying vec4 vSplatA;\nvarying vec2 vSplatB;\n' +
         shader.fragmentShader
@@ -1161,14 +1177,28 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               '    float autoRock = smoothstep(0.14, 0.32, slopeF);',
               '    splat = mix(splat, cR, autoRock * 0.82);',
               '    // Self-shadow micro-occlusion inside POM crevices & carved mud tracks',
-              '    float pomAo = 0.84 + 0.16 * hBest;',
+              '    float pomAo = mix(1.0, 0.78 + 0.22 * hBest, uContactAo);',
               '    float dampDark = mix(1.0, 0.68, clamp(vSplatA.z * 0.9, 0.0, 1.0));',
               '    diffuseColor.rgb *= mix(vec3(1.0), splat * 1.22 * pomAo * dampDark, 0.90);',
               '    diffuseColor.rgb *= (1.0 - niuTrackD * 0.34);',
-              '    // Baked contact AO under village buildings',
+              '    // Baked contact AO under village buildings + slope crevice darkening',
               '    vec2 lmUv = (vNiuWP.xz - uWorldOrigin) / max(vec2(1.0), uWorldSize);',
               '    vec4 lm = (lmUv.x > 0.0 && lmUv.x < 1.0 && lmUv.y > 0.0 && lmUv.y < 1.0) ? texture2D(uBakedLightMap, lmUv) : vec4(0.0, 0.0, 0.0, 1.0);',
-              '    diffuseColor.rgb *= mix(0.62, 1.0, lm.a);',
+              '    float creviceAo = 1.0 - smoothstep(0.08, 0.45, slopeF) * 0.22;',
+              '    diffuseColor.rgb *= mix(1.0, mix(0.56, 1.0, lm.a) * creviceAo, uContactAo);',
+              '    // Wet shoreline splash band (0..0.65m above water) & underwater caustics',
+              '    float shoreH = vNiuWP.y - uWaterLevel;',
+              '    if (shoreH >= 0.0 && shoreH < 0.65) {',
+              '      float wetShore = 1.0 - smoothstep(0.0, 0.65, shoreH);',
+              '      diffuseColor.rgb *= mix(1.0, 0.72, wetShore);',
+              '    } else if (shoreH < 0.0) {',
+              '      float dSub = -shoreH;',
+              '      vec2 cp = vNiuWP.xz * 0.55;',
+              '      float c1 = sin(cp.x * 2.1 + uWaterTime * 1.6 + cos(cp.y * 1.8 - uWaterTime * 1.2));',
+              '      float c2 = cos(cp.y * 2.5 - uWaterTime * 1.4 + sin(cp.x * 1.6 + uWaterTime * 1.0));',
+              '      float caus = pow(clamp(abs(c1 * c2), 0.0, 1.0), 3.0) * exp(-dSub * 0.36);',
+              '      diffuseColor.rgb += vec3(0.28, 0.56, 0.62) * caus * (1.0 - uNightFactor * 0.85) * 0.62;',
+              '    }',
               '    // Winter Snow Mode: sculpted drift tint, sky-blue shadows, warm SSS ridges & carved tracks',
               '    if (uSnowAmount > 0.01) {',
               '      float upN = clamp(normalize(vNiuWN).y, 0.0, 1.0);',
@@ -1199,7 +1229,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               'if (uSplatOn > 0.5) {',
               '  float wSumR = max(0.0001, vSplatA.x + vSplatA.y + vSplatA.z + vSplatA.w + vSplatB.x + vSplatB.y);',
               '  float rMat = (0.94 * vSplatA.x + 0.86 * vSplatA.y + 0.34 * vSplatA.z + 0.76 * vSplatA.w + 0.84 * vSplatB.x + 0.62 * vSplatB.y) / wSumR;',
-              '  roughnessFactor = mix(rMat, 0.46, uSnowAmount * 0.82);',
+              '  float wetShoreR = 1.0 - smoothstep(0.0, 0.65, max(0.0, vNiuWP.y - uWaterLevel));',
+              '  roughnessFactor = mix(mix(rMat, 0.24, wetShoreR * 0.75), 0.46, uSnowAmount * 0.82);',
               '}',
             ].join('\n')
           )
@@ -1217,7 +1248,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             ].join('\n')
           );
     };
-    terrainMat.customProgramCacheKey = () => 'niu-terrain-splat-v32';
+    terrainMat.customProgramCacheKey = () => 'niu-terrain-splat-v34';
     const terrainMesh = new THREE.Mesh(new THREE.BufferGeometry(), terrainMat);
     terrainMesh.receiveShadow = true;
     terrainMesh.castShadow = false;
@@ -1281,11 +1312,11 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         '  float sunCos = max(dot(d, sd), 0.0);',
         '  col += mix(vec3(1.0, 0.88, 0.65), vec3(0.55, 0.68, 0.90), uNightFactor) * (pow(sunCos, 12.0) * 0.22 + pow(sunCos, 180.0) * 0.95);',
         '  if (d.y > 0.04) {',
-        '    vec2 cuv = d.xz / (d.y + 0.18) * 1.4 + vec2(uTime * 0.012, uTime * 0.006);',
-        '    float cl = sNoise(cuv) * 0.6 + sNoise(cuv * 2.3 + 4.1) * 0.4;',
-        '    float mask = smoothstep(0.50, 0.78, cl) * smoothstep(0.04, 0.28, d.y);',
+        '    vec2 cuv = d.xz / (d.y + 0.18) * 1.35 + vec2(uTime * 0.011, uTime * 0.005);',
+        '    float cl = sNoise(cuv + sin(cuv.yx * 0.85) * 0.25);',
+        '    float mask = smoothstep(0.50, 0.80, cl) * smoothstep(0.04, 0.28, d.y);',
         '    vec3 cloudCol = mix(vec3(0.95, 0.94, 0.90), vec3(0.18, 0.24, 0.34), uNightFactor);',
-        '    col = mix(col, cloudCol, mask * 0.58);',
+        '    col = mix(col, cloudCol, mask * 0.56);',
         '  }',
         '  if (uNightFactor > 0.2 && d.y > 0.08) {',
         '    float st = step(0.9965, sHash(floor(d.xz / max(0.08, d.y) * 260.0)));',
@@ -1295,7 +1326,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         '}',
       ].join('\n'),
     });
-    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), skyMat);
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 14), skyMat);
     skyDome.scale.setScalar(1800);
     skyDome.frustumCulled = false;
     skyDome.name = 'niu_sky_dome';
@@ -1344,6 +1375,10 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       baseWaterCompile.call(waterMat, shader, r);
       shader.uniforms.uWaterTime = waterUniforms.uWaterTime;
       shader.uniforms.uSunDir = waterUniforms.uSunDir;
+      shader.uniforms.uTerrainHeightTex = vfxUniforms.uTerrainHeightTex;
+      shader.uniforms.uTerrainBounds = vfxUniforms.uTerrainBounds;
+      shader.uniforms.uTerrainHRange = vfxUniforms.uTerrainHRange;
+      shader.uniforms.uWaterLevel = vfxUniforms.uWaterLevel;
       shader.vertexShader =
         'uniform float uWaterTime;\n' +
         shader.vertexShader.replace(
@@ -1351,7 +1386,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           `#include <begin_vertex>\n${gerstnerVertGlsl}`
         );
       shader.fragmentShader =
-        'uniform float uWaterTime;\nuniform vec3 uSunDir;\n' +
+        'uniform float uWaterTime;\nuniform vec3 uSunDir;\nuniform sampler2D uTerrainHeightTex;\nuniform vec4 uTerrainBounds;\nuniform vec2 uTerrainHRange;\nuniform float uWaterLevel;\n' +
         shader.fragmentShader.replace(
           '#include <dithering_fragment>',
           [
@@ -1362,24 +1397,35 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             '  float w3 = sin((wp.x + wp.y) * 1.15 + uWaterTime * 2.2) * 0.45;',
             '  vec3 wN = normalize(vec3((w1 + w3) * 0.11, 1.0, (w2 - w3) * 0.11));',
             '  vec3 wV = normalize(cameraPosition - vNiuWP);',
+            '  // Real terrain-depth absorption & animated shore foam (zero extra depth pass!)',
+            '  vec2 hUv = clamp((wp - uTerrainBounds.xy) / max(vec2(1.0), uTerrainBounds.zw), 0.0, 1.0);',
+            '  float bedNorm = texture2D(uTerrainHeightTex, hUv).r;',
+            '  float bedH = mix(uTerrainHRange.x, uTerrainHRange.y, bedNorm);',
+            '  float waterDepth = max(0.0, uWaterLevel - bedH);',
+            '  float depthT = smoothstep(0.0, 3.8, waterDepth);',
             '  // physicallybased.info Water IOR 1.333 => F0 = 0.02 Schlick Fresnel',
             '  float fres = 0.02 + 0.98 * pow(clamp(1.0 - max(dot(wN, wV), 0.0), 0.0, 1.0), 5.0);',
-            '  vec3 deepCol = vec3(0.055, 0.29, 0.36);',
-            '  vec3 shallowCol = vec3(0.17, 0.55, 0.58);',
+            '  vec3 deepCol = vec3(0.04, 0.23, 0.33);',
+            '  vec3 shallowCol = vec3(0.18, 0.62, 0.60);',
             '  vec3 skyCol = vec3(0.56, 0.74, 0.87);',
-            '  vec3 wCol = mix(deepCol, shallowCol, 0.35 + 0.28 * (w1 * 0.5 + 0.5));',
+            '  vec3 wCol = mix(shallowCol, deepCol, depthT);',
             '  wCol = mix(wCol, skyCol, clamp(fres * 0.78, 0.0, 0.82));',
             '  vec3 wH = normalize(uSunDir + wV);',
             '  float spec = pow(max(dot(wN, wH), 0.0), 96.0) * 1.45;',
-            '  float crestFoam = smoothstep(0.18, 0.44, vNiuWP.y - (-0.4)) * 0.28;',
-            '  float foam = smoothstep(1.18, 1.55, w1 + w2 * 0.6) * 0.16 + crestFoam;',
-            '  gl_FragColor.rgb = mix(gl_FragColor.rgb, wCol, 0.68) + vec3(1.0, 0.93, 0.78) * spec + vec3(0.82, 0.92, 0.95) * foam;',
+            '  float shoreMask = 1.0 - smoothstep(0.0, 0.85, waterDepth);',
+            '  float shoreRipple = smoothstep(0.35, 0.92, sin(waterDepth * 14.0 - uWaterTime * 3.1 + w1 * 2.2) * 0.5 + 0.5);',
+            '  float shoreFoam = shoreMask * (0.42 + 0.58 * shoreRipple) * 0.72;',
+            '  float crestFoam = smoothstep(0.18, 0.44, vNiuWP.y - uWaterLevel) * 0.28;',
+            '  float foam = clamp(smoothstep(1.18, 1.55, w1 + w2 * 0.6) * 0.16 + crestFoam + shoreFoam, 0.0, 0.92);',
+            '  float alphaMix = mix(0.45, 0.86, clamp(depthT * 0.85 + fres * 0.35, 0.0, 1.0));',
+            '  gl_FragColor.rgb = mix(gl_FragColor.rgb, wCol, alphaMix) + vec3(1.0, 0.93, 0.78) * spec + vec3(0.86, 0.94, 0.97) * foam;',
+            '  gl_FragColor.a = max(gl_FragColor.a, clamp(0.35 + depthT * 0.58 + shoreFoam * 0.5, 0.0, 0.96));',
             '}',
             '#include <dithering_fragment>',
           ].join('\n')
         );
     };
-    waterMat.customProgramCacheKey = () => 'niu-water-shader-v18';
+    waterMat.customProgramCacheKey = () => 'niu-water-shader-v34';
     const waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 96, 96), waterMat);
     waterMesh.rotation.x = -Math.PI / 2;
     waterMesh.receiveShadow = true;
@@ -1425,7 +1471,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     const lodBarkPbr = getArchPbr('bark', 1.4);
     const lodFabricPbr = getArchPbr('fabric', 1.5);
 
-    const lodBuildingGeo = new THREE.BoxGeometry(6.6, 4.6, 5.4);
+    const lodBuildingGeo: THREE.BufferGeometry = new THREE.BoxGeometry(6.6, 4.6, 5.4);
     lodBuildingGeo.translate(0, 2.3, 0);
     ensureUv1ForAo(lodBuildingGeo);
     const lodBuildingMat = new THREE.MeshStandardMaterial({
@@ -1442,6 +1488,27 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     lodBuildingsIM.frustumCulled = false;
     lodBuildingsIM.count = 0;
     scene.add(lodBuildingsIM);
+
+    // Hot-swap distant building box proxy for authentic GLB-extracted gabled house mesh (1 draw call!)
+    let unmountedForLod = false;
+    void extractMergedLodGeometry('assets/3d/house_1.glb', 6.8).then((mergedGeo) => {
+      if (unmountedForLod || !mergedGeo || !threeRef.current) return;
+      const oldGeo = lodBuildingsIM.geometry;
+      const oldMat = lodBuildingsIM.material as THREE.Material;
+      lodBuildingsIM.geometry = mergedGeo;
+      lodBuildingsIM.material = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.86,
+        metalness: 0.04,
+      });
+      lodBuildingRoofsIM.visible = false;
+      lodBuildingRoofsIM.count = 0;
+      threeRef.current.usingGlbBuildingLod = true;
+      lastLodEntityCount = -1; // force static LOD matrix refresh next frame
+      oldGeo.dispose();
+      oldMat.dispose();
+    });
 
     const lodRoofGeo = new THREE.ConeGeometry(5.2, 2.8, 4);
     lodRoofGeo.rotateY(Math.PI / 4);
@@ -1806,6 +1873,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       waterUniforms,
       windUniforms,
       vfxUniforms,
+      terrainHeightTex: null,
+      usingGlbBuildingLod: false,
       fractureMgr,
       trackBuf,
       extraProceduralGroup,
@@ -2128,6 +2197,12 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
     let rafId = 0;
     let lastQuatTick = 0;
     let lastShadowTick = 0;
+    const lastShadowTarget = new THREE.Vector3(1e9, 0, 1e9);
+    const lastLodCamPos = new THREE.Vector3(1e9, 1e9, 1e9);
+    const lastLodCamQuat = new THREE.Quaternion();
+    let lastLodEntityCount = -1;
+    let lastStaticLodMs = -1000;
+    let staticLodCounts = { buildings: 0, trees: 0, lanterns: 0 };
     const trackPrev = new Map<string, number>();
     // Baseline bone lengths captured on first swing frame; editable
     // lengths in Animate scale limbs relative to these.
@@ -2159,6 +2234,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       totalGroups: entityMap.size,
       visibleGroups: Array.from(entityMap.values()).filter((g) => g.visible).length,
       lodCounts: { ...lodCounts },
+      glbBuildingLodActive: Boolean(threeRef.current?.usingGlbBuildingLod),
+      waterDepthTexActive: Boolean(threeRef.current?.terrainHeightTex),
       occludedCount: threeRef.current?.lastOccludedCount ?? 0,
       scatterCounts: Object.fromEntries(
         (threeRef.current?.terrainScatterGroup.children ?? []).map((ch) => [ch.name || 'scatter', (ch as THREE.InstancedMesh).count || 0])
@@ -2205,25 +2282,84 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       await runBridgeCommands([cmd]);
       return 'dispatched';
     };
-    (window as unknown as { __niuFocusAgent?: () => unknown }).__niuFocusAgent = () => {
+    (window as unknown as { __niuFocusAgent?: (preferTool?: boolean) => unknown }).__niuFocusAgent = (preferTool = false) => {
       const ctxNow = threeRef.current;
       if (!ctxNow) return null;
       const tc = findTownCenter();
       let best: { id: string; grp: THREE.Group; d: number } | null = null;
       ctxNow.entityMap.forEach((grp, id) => {
         if (!grp.userData?.humanBones) return;
+        const hk = String(grp.userData.mountedPropKey || '');
+        if (preferTool && !/^(hammer|axe|spear|hoe|book|lantern|rod|pot|bread)$/.test(hk)) return;
         const d = Math.hypot(grp.position.x - tc.x, grp.position.z - tc.z);
         if (!best || d < best.d) best = { id, grp, d };
       });
+      if (!best && preferTool) {
+        ctxNow.entityMap.forEach((grp, id) => {
+          if (!grp.userData?.humanBones) return;
+          const d = Math.hypot(grp.position.x - tc.x, grp.position.z - tc.z);
+          if (!best || d < best.d) best = { id, grp, d };
+        });
+      }
       if (!best) return null;
       const b = best as { id: string; grp: THREE.Group; d: number };
       const p = b.grp.position;
+      b.grp.updateMatrixWorld(true);
+      const handBone = b.grp.userData.humanBones?.['Hand.R']?.bone as THREE.Object3D | undefined;
+      const mount = b.grp.userData.heldPropMount as THREE.Group | undefined;
+      const hws = handBone ? handBone.getWorldScale(new THREE.Vector3()) : null;
+      const mwp = mount ? mount.getWorldPosition(new THREE.Vector3()) : null;
+      const propBox = mount ? new THREE.Box3().setFromObject(mount).getSize(new THREE.Vector3()) : null;
+      // Frame villager from their front-right side so Hand.R and the held tool are clearly visible
+      const yaw = b.grp.rotation.y || 0;
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      const rx = Math.cos(yaw);
+      const rz = -Math.sin(yaw);
       ctxNow.activeCam = ctxNow.perspCam;
       ctxNow.controls.object = ctxNow.perspCam;
-      ctxNow.controls.target.set(p.x, p.y + 0.95, p.z);
-      ctxNow.perspCam.position.set(p.x + 2.8, p.y + 1.85, p.z + 3.2);
+      ctxNow.controls.target.set(p.x, p.y + 0.98, p.z);
+      ctxNow.perspCam.position.set(p.x + fx * 2.5 - rx * 1.1, p.y + 1.45, p.z + fz * 2.5 - rz * 1.1);
       ctxNow.controls.update();
-      return { id: b.id, pos: [p.x, p.y, p.z], walkBlend: b.grp.userData.walkBlend ?? 0 };
+      return {
+        id: b.id,
+        pos: [Number(p.x.toFixed(2)), Number(p.y.toFixed(2)), Number(p.z.toFixed(2))],
+        heldItem: b.grp.userData.mountedPropKey || '',
+        activity: b.grp.userData.entActivity || '',
+        handWorldScale: hws ? [Number(hws.x.toFixed(4)), Number(hws.y.toFixed(4)), Number(hws.z.toFixed(4))] : null,
+        mountWorldPos: mwp ? [Number(mwp.x.toFixed(2)), Number(mwp.y.toFixed(2)), Number(mwp.z.toFixed(2))] : null,
+        propSizeM: propBox ? [Number(propBox.x.toFixed(2)), Number(propBox.y.toFixed(2)), Number(propBox.z.toFixed(2))] : null,
+        walkBlend: b.grp.userData.walkBlend ?? 0,
+      };
+    };
+
+    (window as unknown as { __niuFocusRiver?: () => unknown }).__niuFocusRiver = () => {
+      const ctxNow = threeRef.current;
+      if (!ctxNow) return null;
+      const t = stateRef.current.world.terrain;
+      if (!t.hasTerrain) return null;
+      const csM = Math.max(1, t.cellSizeM || 1);
+      const wl = t.waterLevel;
+      const tc = findTownCenter();
+      let best: { x: number; z: number; d: number } | null = null;
+      for (let gz = 2; gz < t.depth - 2; gz++) {
+        for (let gx = 2; gx < t.width - 2; gx++) {
+          const h = t.heights[gz * t.width + gx] ?? 0;
+          if (h >= wl - 0.8 && h <= wl + 0.1) {
+            const x = (t.originX + gx + 0.5) * csM;
+            const z = (t.originZ + gz + 0.5) * csM;
+            const d = Math.hypot(x - tc.x, z - tc.z);
+            if (!best || d < best.d) best = { x, z, d };
+          }
+        }
+      }
+      if (!best) return null;
+      ctxNow.activeCam = ctxNow.perspCam;
+      ctxNow.controls.object = ctxNow.perspCam;
+      ctxNow.controls.target.set(best.x, wl, best.z);
+      ctxNow.perspCam.position.set(best.x + 18, wl + 11, best.z + 22);
+      ctxNow.controls.update();
+      return { x: best.x, z: best.z, waterLevel: wl };
     };
 
     (window as unknown as { __niuMoveCamera?: (px: number, py: number, pz: number, tx: number, ty: number, tz: number) => void }).__niuMoveCamera = (px, py, pz, tx, ty, tz) => {
@@ -2483,6 +2619,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         }
       }
       ctx.waterMesh.position.y = stLoop.world.terrain.waterLevel;
+      ctx.vfxUniforms.uWaterLevel.value = stLoop.world.terrain.waterLevel;
+      ctx.vfxUniforms.uContactAo.value = stLoop.displayFlags.contactAo !== false ? 1.0 : 0.0;
       ctx.godRaysGroup.visible = stLoop.displayFlags.godRays !== false && stLoop.viewMode !== 'wireframe';
       ctx.vfxUniforms.uSnowAmount.value = stLoop.displayFlags.snowMode ? 1.0 : 0.0;
       if (ctx.interiorWindows) {
@@ -2737,12 +2875,35 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         }
         return h >>> 0;
       };
+      // Dirty-driven Static LOD: only rescan static buildings/trees/lanterns when camera moved/rotated or entity set changed
+      const camMovedSq = camPos.distanceToSquared(lastLodCamPos);
+      const camRotDot = Math.abs(ctx.activeCam.quaternion.dot(lastLodCamQuat));
+      const doStaticLod =
+        camMovedSq > 0.25 ||
+        camRotDot < 0.9996 ||
+        ctx.entityMap.size !== lastLodEntityCount ||
+        timeMs - lastStaticLodMs > 750 ||
+        ctx.isDraggingGizmo;
+      if (doStaticLod) {
+        lastLodCamPos.copy(camPos);
+        lastLodCamQuat.copy(ctx.activeCam.quaternion);
+        lastLodEntityCount = ctx.entityMap.size;
+        lastStaticLodMs = timeMs;
+      } else {
+        lodB = staticLodCounts.buildings;
+        lodT = staticLodCounts.trees;
+        lodL = staticLodCounts.lanterns;
+      }
       ctx.entityMap.forEach((grp, id) => {
+        const pk = grp.userData.partKind as string | undefined;
+        const isStaticEntity = !ctx.isDraggingGizmo && pk !== 'agent' && !grp.userData.hasSkin && !grp.userData.isAnimal && !grp.userData.isBuoyantBoat;
+        if (isStaticEntity && !doStaticLod) {
+          return;
+        }
         // Never overwrite an entity while the user is actively dragging its gizmo!
         const isGizmoTarget = ctx.isDraggingGizmo && id === stLoop.world.selectedId;
         const prev = prevEntityStateRef.current.get(id);
         const curr = currEntityStateRef.current.get(id);
-        const pk = grp.userData.partKind as string | undefined;
         let speedXZ = 0;
         const ddxPre = grp.position.x - camPos.x;
         const ddyPre = grp.position.y - camPos.y;
@@ -2907,11 +3068,13 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
               lodMatrix.compose(lodPos, lodQuat, lodScale);
               const bh = hashId(id);
               ctx.lodBuildingsIM.setMatrixAt(lodB, lodMatrix);
-              lodColor.setHex(lodBuildingTints[bh % lodBuildingTints.length]);
+              lodColor.setHex(ctx.usingGlbBuildingLod ? 0xffffff : lodBuildingTints[bh % lodBuildingTints.length]);
               ctx.lodBuildingsIM.setColorAt(lodB, lodColor);
-              ctx.lodBuildingRoofsIM.setMatrixAt(lodB, lodMatrix);
-              lodColor.setHex(lodRoofTints[bh % lodRoofTints.length]);
-              ctx.lodBuildingRoofsIM.setColorAt(lodB, lodColor);
+              if (!ctx.usingGlbBuildingLod) {
+                ctx.lodBuildingRoofsIM.setMatrixAt(lodB, lodMatrix);
+                lodColor.setHex(lodRoofTints[bh % lodRoofTints.length]);
+                ctx.lodBuildingRoofsIM.setColorAt(lodB, lodColor);
+              }
               lodB++;
               return;
             } else {
@@ -3261,8 +3424,19 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
             e.bone.quaternion.copy(e.rest).multiply(tmpDeltaQ).multiply(tmpDeltaQ2);
           }
 
-          // Attach lantern JiggleBodySim pendulum swing when villager holds a lantern
+          // Attach lantern JiggleBodySim pendulum swing + one-time cm-rig hand-bone recalibration
           const mount = grp.userData.heldPropMount as THREE.Group | undefined;
+          if (mount && !mount.userData.calibratedWs && grp.parent && mount.parent) {
+            grp.updateMatrixWorld(true);
+            const wsV = new THREE.Vector3();
+            mount.parent.getWorldScale(wsV);
+            const ws = Math.max(0.001, (wsV.x + wsV.y + wsV.z) / 3);
+            const invS = 1.0 / ws;
+            mount.position.set(0.02 * invS, 0.08 * invS, 0.04 * invS);
+            mount.rotation.set(0.28, 0.0, -0.14);
+            mount.scale.setScalar(invS * 1.15);
+            mount.userData.calibratedWs = true;
+          }
           const lanternPivot = mount?.getObjectByName('lantern_jiggle_pivot');
           if (lanternPivot) {
             let js = jiggleSimsRef.current.get(id);
@@ -3288,28 +3462,54 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         }
       });
 
-      ctx.lodBuildingsIM.count = lodB;
-      ctx.lodBuildingsIM.instanceMatrix.needsUpdate = true;
-      if (ctx.lodBuildingsIM.instanceColor) ctx.lodBuildingsIM.instanceColor.needsUpdate = true;
-      ctx.lodBuildingRoofsIM.count = lodB;
-      ctx.lodBuildingRoofsIM.instanceMatrix.needsUpdate = true;
-      if (ctx.lodBuildingRoofsIM.instanceColor) ctx.lodBuildingRoofsIM.instanceColor.needsUpdate = true;
-      ctx.lodTreesIM.count = lodT;
-      ctx.lodTreesIM.instanceMatrix.needsUpdate = true;
-      if (ctx.lodTreesIM.instanceColor) ctx.lodTreesIM.instanceColor.needsUpdate = true;
-      ctx.lodTreeTrunksIM.count = lodT;
-      ctx.lodTreeTrunksIM.instanceMatrix.needsUpdate = true;
+      if (doStaticLod) {
+        staticLodCounts = { buildings: lodB, trees: lodT, lanterns: lodL };
+        ctx.lodBuildingsIM.count = lodB;
+        ctx.lodBuildingsIM.instanceMatrix.needsUpdate = true;
+        if (ctx.lodBuildingsIM.instanceColor) ctx.lodBuildingsIM.instanceColor.needsUpdate = true;
+        if (!ctx.usingGlbBuildingLod) {
+          ctx.lodBuildingRoofsIM.count = lodB;
+          ctx.lodBuildingRoofsIM.instanceMatrix.needsUpdate = true;
+          if (ctx.lodBuildingRoofsIM.instanceColor) ctx.lodBuildingRoofsIM.instanceColor.needsUpdate = true;
+        }
+        ctx.lodTreesIM.count = lodT;
+        ctx.lodTreesIM.instanceMatrix.needsUpdate = true;
+        if (ctx.lodTreesIM.instanceColor) ctx.lodTreesIM.instanceColor.needsUpdate = true;
+        ctx.lodTreeTrunksIM.count = lodT;
+        ctx.lodTreeTrunksIM.instanceMatrix.needsUpdate = true;
+        ctx.lodLanternsIM.count = lodL;
+        ctx.lodLanternsIM.instanceMatrix.needsUpdate = true;
+      }
       ctx.lodAgentsIM.count = lodA;
       ctx.lodAgentsIM.instanceMatrix.needsUpdate = true;
       if (ctx.lodAgentsIM.instanceColor) ctx.lodAgentsIM.instanceColor.needsUpdate = true;
-      ctx.lodLanternsIM.count = lodL;
-      ctx.lodLanternsIM.instanceMatrix.needsUpdate = true;
       lodCounts = { buildings: lodB, trees: lodT, agents: lodA };
       ctx.lastOccludedCount = occludedCount;
       activeSkelCountsRef.current = { humans: activeHumanSkels, animals: activeAnimalSkels };
 
-      if ((ctx.isDraggingGizmo && timeMs - lastShadowTick > 200) || (stLoop.simState === 'running' && timeMs - lastShadowTick > 350)) {
+      // Camera-following CSM-style crisp near shadow frustum + smart refresh throttling (eliminates 3x/s shadow stall!)
+      const shadowShiftSq = ctx.controls.target.distanceToSquared(lastShadowTarget);
+      if (
+        (ctx.isDraggingGizmo && timeMs - lastShadowTick > 250) ||
+        shadowShiftSq > 144 ||
+        (stLoop.simState === 'running' && timeMs - lastShadowTick > 1200)
+      ) {
         lastShadowTick = timeMs;
+        lastShadowTarget.copy(ctx.controls.target);
+        const camDist = ctx.activeCam.position.distanceTo(ctx.controls.target);
+        const halfFrust = Math.max(48, Math.min(160, camDist * 0.95));
+        const sx = Math.round(ctx.controls.target.x / 4) * 4;
+        const sz = Math.round(ctx.controls.target.z / 4) * 4;
+        const sunOffset = ctx.waterUniforms.uSunDir.value;
+        ctx.dirLight.target.position.set(sx, 0, sz);
+        ctx.dirLight.position.set(sx + sunOffset.x * 220, Math.max(60, sunOffset.y * 220), sz + sunOffset.z * 220);
+        const sc = ctx.dirLight.shadow.camera;
+        if (Math.abs(sc.right - halfFrust) > 6) {
+          sc.left = -halfFrust; sc.right = halfFrust; sc.top = halfFrust; sc.bottom = -halfFrust;
+          sc.near = 10; sc.far = 650;
+          sc.updateProjectionMatrix();
+        }
+        ctx.dirLight.target.updateMatrixWorld();
         ctx.renderer.shadowMap.needsUpdate = true;
       }
 
@@ -3407,6 +3607,8 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       clothSimListRef.current = [];
       fractureMgr.dispose(scene);
       trackBuf.dispose();
+      unmountedForLod = true;
+      if (threeRef.current?.terrainHeightTex) threeRef.current.terrainHeightTex.dispose();
       dummyLightTex.dispose();
       particleGeo.dispose();
       particleMat.dispose();
@@ -3505,9 +3707,17 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       }
       const mount = new THREE.Group();
       mount.name = 'heldPropMount';
-      mount.position.set(0.03, -0.05, 0.06);
+      grp.updateMatrixWorld(true);
+      const wScaleV = new THREE.Vector3();
+      handBone.getWorldScale(wScaleV);
+      const ws = Math.max(0.001, (wScaleV.x + wScaleV.y + wScaleV.z) / 3);
+      const invS = 1.0 / ws;
+      // Place at real palm center in meters (Quaternius rigs can have ws ~90 or ~0.01!)
+      mount.position.set(0.02 * invS, 0.08 * invS, 0.04 * invS);
+      mount.rotation.set(0.28, 0.0, -0.14);
+      mount.scale.setScalar(invS * 1.15);
+      mount.userData.calibratedWs = Boolean(grp.parent);
       mount.add(mesh);
-      mount.scale.setScalar(1.18 / Math.max(0.01, handBone.getWorldScale(new THREE.Vector3()).x || 1));
       handBone.add(mount);
       grp.userData.heldPropMount = mount;
     };
@@ -3549,7 +3759,12 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         });
         grp.userData.entActivity = ent.activity ?? '';
         grp.userData.entHeldItem = ent.heldItem ?? '';
-        applyWeatheringInPlace(grp, ent);
+        grp.userData.entThought = ent.thought ?? '';
+        const wSig = `${Math.round((ent.moss ?? 0) * 50)}|${Math.round((ent.rust ?? 0) * 50)}|${Math.round((ent.condition ?? 100) * 2)}|${Math.round((ent.wetness ?? 0) * 20)}`;
+        if (grp.userData.lastWeatherSig !== wSig) {
+          grp.userData.lastWeatherSig = wSig;
+          applyWeatheringInPlace(grp, ent);
+        }
         syncHeldProp(grp, ent);
       }
       liveSmokeSourcesRef.current = smokeSrc;
@@ -3903,6 +4118,43 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
       ctx.terrainMesh.geometry = geo;
       ctx.terrainMesh.position.set(centerX, 0, centerZ);
 
+      // Bake real terrain height DataTexture for water depth absorption, shore foam & caustics (zero extra pass!)
+      {
+        const hw = t.width;
+        const hd = t.depth;
+        let minH = Infinity;
+        let maxH = -Infinity;
+        for (let i = 0; i < hw * hd; i++) {
+          const hv = t.heights[i] ?? 0;
+          if (hv < minH) minH = hv;
+          if (hv > maxH) maxH = hv;
+        }
+        const spanH = Math.max(0.1, maxH - minH);
+        const hBytes = new Uint8Array(hw * hd * 4);
+        for (let gz = 0; gz < hd; gz++) {
+          for (let gx = 0; gx < hw; gx++) {
+            const idx = gz * hw + gx;
+            const norm = Math.max(0, Math.min(255, Math.round((((t.heights[idx] ?? 0) - minH) / spanH) * 255)));
+            hBytes[idx * 4 + 0] = norm;
+            hBytes[idx * 4 + 1] = norm;
+            hBytes[idx * 4 + 2] = norm;
+            hBytes[idx * 4 + 3] = 255;
+          }
+        }
+        if (ctx.terrainHeightTex) ctx.terrainHeightTex.dispose();
+        const hTex = new THREE.DataTexture(hBytes, hw, hd, THREE.RGBAFormat, THREE.UnsignedByteType);
+        hTex.minFilter = THREE.LinearFilter;
+        hTex.magFilter = THREE.LinearFilter;
+        hTex.wrapS = THREE.ClampToEdgeWrapping;
+        hTex.wrapT = THREE.ClampToEdgeWrapping;
+        hTex.needsUpdate = true;
+        ctx.terrainHeightTex = hTex;
+        ctx.vfxUniforms.uTerrainHeightTex.value = hTex;
+        ctx.vfxUniforms.uTerrainBounds.value.set(t.originX * csM, t.originZ * csM, worldW, worldD);
+        ctx.vfxUniforms.uTerrainHRange.value.set(minH, maxH);
+        ctx.vfxUniforms.uWaterLevel.value = t.waterLevel;
+      }
+
       // Rebuild GPU-instanced grass tufts, wheat crop rows, rocks & mud reeds
       const scGrp = ctx.terrainScatterGroup;
       while (scGrp.children.length > 0) {
@@ -3981,9 +4233,9 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         }
         grassCells.sort((a, b) => a.d - b.d);
         for (const gc of grassCells) {
-          if (grassPts.length >= 18000) break;
-          const nTufts = gc.d < 260 ? 14 : 3;
-          for (let k = 0; k < nTufts && grassPts.length < 18000; k++) {
+          if (grassPts.length >= 9000) break;
+          const nTufts = gc.d < 220 ? 10 : 2;
+          for (let k = 0; k < nTufts && grassPts.length < 9000; k++) {
             const px = gc.bx + (rnd() - 0.5) * csM * 0.96;
             const pz = gc.bz + (rnd() - 0.5) * csM * 0.96;
             if (nearBuilding(px, pz)) continue;
@@ -4093,7 +4345,53 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
           geoOut.setIndex(idxArr);
           return geoOut;
         };
-        const tuftGeo = makeCrossedTuftGeo(0.46, 0.56, 0.28);
+        // Natural slender 5-blade grass / wheat / reed clump (pointed tips + slight outward curve, zero fat cones!)
+        const makeNaturalGrassClumpGeo = (bladeW = 0.075, hScale = 1.0, spread = 1.0, leanScale = 1.0) => {
+          const blades: THREE.BufferGeometry[] = [];
+          const configs: Array<[number, number, number, number, number]> = [
+            // [ox, oz, yaw, height, lean]
+            [0.0, 0.0, 0.1, 0.40 * hScale, 0.06 * leanScale],
+            [0.08 * spread, 0.04 * spread, 1.35, 0.34 * hScale, 0.10 * leanScale],
+            [-0.07 * spread, 0.06 * spread, 2.55, 0.36 * hScale, 0.09 * leanScale],
+            [-0.06 * spread, -0.07 * spread, 3.85, 0.31 * hScale, 0.11 * leanScale],
+            [0.07 * spread, -0.06 * spread, 5.10, 0.38 * hScale, 0.08 * leanScale],
+          ];
+          for (const [ox, oz, yaw, h, lean] of configs) {
+            const g = new THREE.PlaneGeometry(bladeW, h, 1, 2);
+            g.translate(0, h * 0.5, 0);
+            const pa = g.attributes.position as THREE.BufferAttribute;
+            for (let k = 0; k < pa.count; k++) {
+              const py = pa.getY(k);
+              const tH = Math.max(0, Math.min(1, py / h));
+              const widthMul = tH > 0.85 ? 0.12 : tH > 0.4 ? 0.62 : 1.0;
+              pa.setX(k, pa.getX(k) * widthMul);
+              pa.setZ(k, pa.getZ(k) + tH * tH * lean);
+            }
+            g.rotateY(yaw);
+            g.translate(ox, 0, oz);
+            g.computeVertexNormals();
+            blades.push(g);
+          }
+          const totalV = blades.reduce((acc, g) => acc + g.attributes.position.count, 0);
+          const posArr = new Float32Array(totalV * 3);
+          const normArr = new Float32Array(totalV * 3);
+          const idxArr: number[] = [];
+          let vOff = 0;
+          for (const g of blades) {
+            posArr.set(g.attributes.position.array as Float32Array, vOff * 3);
+            normArr.set(g.attributes.normal.array as Float32Array, vOff * 3);
+            const ix = g.index;
+            if (ix) for (let k = 0; k < ix.count; k++) idxArr.push(ix.getX(k) + vOff);
+            vOff += g.attributes.position.count;
+            g.dispose();
+          }
+          const geoOut = new THREE.BufferGeometry();
+          geoOut.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+          geoOut.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+          geoOut.setIndex(idxArr);
+          return geoOut;
+        };
+        const tuftGeo = makeNaturalGrassClumpGeo(0.075, 1.0, 1.0, 1.0);
         addLayer('grass', grassPts, tuftGeo, makeWindMat('niu-albion-grass-v32', 0.88, true), ['#3B7626', '#4B892F', '#2E621E', '#5D9B38']);
 
         const flowerGeo = new THREE.DodecahedronGeometry(0.14, 0);
@@ -4101,7 +4399,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         flowerGeo.translate(0, 0.42, 0);
         addLayer('wildflowers', flowerPts, flowerGeo, makeWindMat('niu-albion-flowers-v32', 0.72), ['#F2D24B', '#B48CE6', '#FFF6DC', '#E86852']);
 
-        const wheatGeo = makeCrossedTuftGeo(0.48, 0.92, 0.28);
+        const wheatGeo = makeNaturalGrassClumpGeo(0.068, 2.35, 1.55, 1.45);
         addLayer('wheat', wheatPts, wheatGeo, makeWindMat('niu-wind-wheat-v32', 0.86, true), ['#C7942A', '#D6A636', '#B58420', '#E0B442']);
 
         const pebbleGeo = new THREE.DodecahedronGeometry(0.55, 0);
@@ -4109,7 +4407,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
         pebbleGeo.translate(0, 0.24, 0);
         addLayer('rocks', rockPts, pebbleGeo, new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0.04 }), ['#767C85', '#646A73', '#878B93']);
 
-        const reedGeo = makeCrossedTuftGeo(0.28, 1.45, 0.20);
+        const reedGeo = makeNaturalGrassClumpGeo(0.062, 3.6, 1.3, 1.8);
         addLayer('reeds', reedPts, reedGeo, makeWindMat('niu-wind-reed-v32', 0.86, true), ['#587C3B', '#6E9144', '#4F7138']);
       }
     }
@@ -5241,6 +5539,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                     ['chunkGrid', 'Chunk Grid'],
                     ['proxies', 'Distance Proxies'],
                     ['postBloom', 'Bloom Glow'],
+                    ['contactAo', 'Contact AO'],
                     ['godRays', 'God Rays (Crepuscular)'],
                     ['interiorWindows', 'Interior Windows'],
                     ['snowMode', 'Snow / Winter Mode'],
@@ -5251,7 +5550,7 @@ export const SceneViewport3D: React.FC<SceneViewport3DProps> = ({
                     <span>{label}</span>
                     <input
                       type="checkbox"
-                      checked={key === 'godRays' || key === 'interiorWindows' || key === 'occlusionCulling' ? displayFlags[key] !== false : Boolean(displayFlags[key])}
+                      checked={key === 'godRays' || key === 'interiorWindows' || key === 'occlusionCulling' || key === 'contactAo' ? displayFlags[key] !== false : Boolean(displayFlags[key])}
                       onChange={() => toggleDisplayFlag(key)}
                       className="accent-primary"
                     />

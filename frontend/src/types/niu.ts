@@ -134,6 +134,7 @@ export interface EntityNode {
   faction?: string;
   socialClass?: string;
   wanted?: boolean;
+  thought?: string;
   rustFrac?: number;
   tempK?: number;
   isPlaceholder?: boolean;
@@ -354,6 +355,9 @@ export interface DisplayFlags {
   /** Single-draw-call interior-mapped building windows. */
   interiorWindows?: boolean;
   /** Winter snow accumulation with blue skylight shadows, SSS ridges & carved tracks. */
+  /** Zero-extra-pass analytical Contact AO & crevice darkening. */
+  contactAo?: boolean;
+  /** Winter snow / sculpted drift shader mode. */
   snowMode?: boolean;
   /** Angular building-shadow occlusion culling for props/agents behind close buildings. */
   occlusionCulling?: boolean;

@@ -412,14 +412,22 @@ impl Resolver {
             let root_intrusion = (p2.contact_stress * p2.wet_cycles * 0.0001 * dt).min(0.01);
 
             // Bidirectional fungi colonization (A6):
-            // Parcel -> Organism: high parcel fungi spawns new fungi organisms
+            // Parcel -> Organism: high parcel fungi spawns new fungi organisms (capped on macro worlds)
             if p2.fungi > 0.3 && p2.fuel > 0.1 && world.rng.next_f64() < 0.01 * dt.min(1.0) {
-                // Try to spawn a fungi organism on this cell
-                let cell_id = world.cell_at(gx, gz).map(|(id, _)| id);
-                if let Some(cell_id) = cell_id {
-                    let pos = [gx as f64, p2.half_height() + 0.05, gz as f64];
-                    if let Ok(new_id) = world.spawn_organism(cell_id, SP_FUNGI, 0.1, 0.1) {
-                        world.set_position(new_id, pos);
+                let is_macro = world.cell_size_m > 1.0;
+                let can_spawn = if is_macro {
+                    let all_orgs = world.organisms();
+                    all_orgs.len() < 800 && all_orgs.iter().filter(|(_, o)| o.species == SP_FUNGI).count() < 28
+                } else {
+                    true
+                };
+                if can_spawn {
+                    let cell_id = world.cell_at(gx, gz).map(|(id, _)| id);
+                    if let Some(cell_id) = cell_id {
+                        let pos = [gx as f64, p2.half_height() + 0.05, gz as f64];
+                        if let Ok(new_id) = world.spawn_organism(cell_id, SP_FUNGI, 0.1, 0.1) {
+                            world.set_position(new_id, pos);
+                        }
                     }
                 }
             }

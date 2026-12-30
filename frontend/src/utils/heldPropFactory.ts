@@ -56,88 +56,88 @@ export function buildHeldPropMesh(rawKey: string): THREE.Group | null {
   const glowMat = sharedMat('glow', () => new THREE.MeshBasicMaterial({ color: '#FFD67A' }));
 
   if (key === 'axe') {
-    const handle = new THREE.Mesh(sharedGeo('axe_h', () => new THREE.CylinderGeometry(0.022, 0.026, 0.68, 6)), woodMat);
-    handle.position.set(0, 0.22, 0);
-    const blade = new THREE.Mesh(sharedGeo('axe_b', () => new THREE.BoxGeometry(0.18, 0.14, 0.03)), ironMat);
-    blade.position.set(0.07, 0.50, 0);
+    const handle = new THREE.Mesh(sharedGeo('axe_h', () => new THREE.CylinderGeometry(0.026, 0.031, 0.78, 6)), woodMat);
+    handle.position.set(0, 0.28, 0);
+    const blade = new THREE.Mesh(sharedGeo('axe_b', () => new THREE.BoxGeometry(0.22, 0.17, 0.038)), ironMat);
+    blade.position.set(0.09, 0.58, 0);
     root.add(handle, blade);
   } else if (key === 'hammer') {
-    const handle = new THREE.Mesh(sharedGeo('ham_h', () => new THREE.CylinderGeometry(0.02, 0.024, 0.44, 6)), woodMat);
-    handle.position.set(0, 0.14, 0);
-    const head = new THREE.Mesh(sharedGeo('ham_hd', () => new THREE.BoxGeometry(0.16, 0.08, 0.08)), ironMat);
-    head.position.set(0, 0.34, 0);
+    const handle = new THREE.Mesh(sharedGeo('ham_h', () => new THREE.CylinderGeometry(0.024, 0.028, 0.52, 6)), woodMat);
+    handle.position.set(0, 0.20, 0);
+    const head = new THREE.Mesh(sharedGeo('ham_hd', () => new THREE.BoxGeometry(0.20, 0.10, 0.10)), ironMat);
+    head.position.set(0, 0.42, 0);
     root.add(handle, head);
   } else if (key === 'hoe') {
-    const handle = new THREE.Mesh(sharedGeo('hoe_h', () => new THREE.CylinderGeometry(0.02, 0.022, 1.15, 6)), woodMat);
-    handle.position.set(0, 0.35, 0);
-    const blade = new THREE.Mesh(sharedGeo('hoe_b', () => new THREE.BoxGeometry(0.18, 0.025, 0.12)), ironMat);
-    blade.position.set(0, 0.90, 0.08);
+    const handle = new THREE.Mesh(sharedGeo('hoe_h', () => new THREE.CylinderGeometry(0.024, 0.027, 1.32, 6)), woodMat);
+    handle.position.set(0, 0.44, 0);
+    const blade = new THREE.Mesh(sharedGeo('hoe_b', () => new THREE.BoxGeometry(0.22, 0.03, 0.15)), ironMat);
+    blade.position.set(0, 1.05, 0.09);
     blade.rotation.x = 0.55;
     root.add(handle, blade);
   } else if (key === 'wood_log') {
-    const log1 = new THREE.Mesh(sharedGeo('log', () => new THREE.CylinderGeometry(0.085, 0.095, 0.72, 7)), barkMat);
+    const log1 = new THREE.Mesh(sharedGeo('log', () => new THREE.CylinderGeometry(0.095, 0.108, 0.80, 7)), barkMat);
     log1.rotation.z = Math.PI / 2;
-    log1.position.set(0, 0.05, 0.12);
-    const log2 = new THREE.Mesh(sharedGeo('log', () => new THREE.CylinderGeometry(0.085, 0.095, 0.72, 7)), barkMat);
+    log1.position.set(0, 0.06, 0.12);
+    const log2 = new THREE.Mesh(sharedGeo('log', () => new THREE.CylinderGeometry(0.095, 0.108, 0.80, 7)), barkMat);
     log2.rotation.z = Math.PI / 2;
-    log2.position.set(0, 0.17, 0.10);
+    log2.position.set(0, 0.20, 0.10);
     root.add(log1, log2);
   } else if (key === 'bread') {
-    const loaf = new THREE.Mesh(sharedGeo('bread', () => new THREE.SphereGeometry(0.11, 8, 6)), breadMat);
-    loaf.scale.set(1.4, 0.72, 0.95);
-    loaf.position.set(0, 0.04, 0.06);
+    const loaf = new THREE.Mesh(sharedGeo('bread', () => new THREE.SphereGeometry(0.13, 8, 6)), breadMat);
+    loaf.scale.set(1.45, 0.78, 1.0);
+    loaf.position.set(0, 0.05, 0.08);
     root.add(loaf);
   } else if (key === 'pot') {
-    const body = new THREE.Mesh(sharedGeo('pot', () => new THREE.CylinderGeometry(0.13, 0.11, 0.18, 8)), ironMat);
-    body.position.set(0, -0.02, 0.08);
-    const rim = new THREE.Mesh(sharedGeo('pot_r', () => new THREE.TorusGeometry(0.13, 0.015, 5, 10)), ironMat);
+    const body = new THREE.Mesh(sharedGeo('pot', () => new THREE.CylinderGeometry(0.15, 0.125, 0.21, 8)), ironMat);
+    body.position.set(0, -0.02, 0.09);
+    const rim = new THREE.Mesh(sharedGeo('pot_r', () => new THREE.TorusGeometry(0.15, 0.018, 5, 10)), ironMat);
     rim.rotation.x = Math.PI / 2;
-    rim.position.set(0, 0.07, 0.08);
+    rim.position.set(0, 0.085, 0.09);
     root.add(body, rim);
   } else if (key === 'bag' || key === 'sack') {
     const isSack = key === 'sack';
     const body = new THREE.Mesh(
-      sharedGeo(isSack ? 'sack' : 'bag', () => new THREE.SphereGeometry(isSack ? 0.19 : 0.14, 8, 6)),
+      sharedGeo(isSack ? 'sack' : 'bag', () => new THREE.SphereGeometry(isSack ? 0.22 : 0.16, 8, 6)),
       isSack ? sackMat : leatherMat
     );
-    body.scale.set(0.95, 1.25, 0.72);
-    body.position.set(0, -0.14, 0.02);
-    const strap = new THREE.Mesh(sharedGeo('bag_s', () => new THREE.BoxGeometry(0.06, 0.12, 0.03)), brassMat);
-    strap.position.set(0, 0.02, 0.02);
+    body.scale.set(0.95, 1.25, 0.75);
+    body.position.set(0, -0.15, 0.04);
+    const strap = new THREE.Mesh(sharedGeo('bag_s', () => new THREE.BoxGeometry(0.07, 0.14, 0.035)), brassMat);
+    strap.position.set(0, 0.02, 0.03);
     root.add(body, strap);
   } else if (key === 'book') {
-    const cover = new THREE.Mesh(sharedGeo('book_c', () => new THREE.BoxGeometry(0.18, 0.24, 0.045)), leatherMat);
-    cover.position.set(0.04, 0.05, 0.08);
+    const cover = new THREE.Mesh(sharedGeo('book_c', () => new THREE.BoxGeometry(0.21, 0.28, 0.055)), leatherMat);
+    cover.position.set(0.05, 0.08, 0.09);
     cover.rotation.x = -0.35;
-    const pages = new THREE.Mesh(sharedGeo('book_p', () => new THREE.BoxGeometry(0.165, 0.225, 0.036)), pageMat);
-    pages.position.set(0.046, 0.05, 0.08);
+    const pages = new THREE.Mesh(sharedGeo('book_p', () => new THREE.BoxGeometry(0.19, 0.26, 0.044)), pageMat);
+    pages.position.set(0.056, 0.08, 0.09);
     pages.rotation.x = -0.35;
     root.add(cover, pages);
   } else if (key === 'spear') {
-    const shaft = new THREE.Mesh(sharedGeo('sp_s', () => new THREE.CylinderGeometry(0.018, 0.02, 1.85, 6)), woodMat);
-    shaft.position.set(0, 0.48, 0);
-    const tip = new THREE.Mesh(sharedGeo('sp_t', () => new THREE.ConeGeometry(0.042, 0.22, 4)), ironMat);
-    tip.position.set(0, 1.48, 0);
+    const shaft = new THREE.Mesh(sharedGeo('sp_s', () => new THREE.CylinderGeometry(0.022, 0.025, 2.05, 6)), woodMat);
+    shaft.position.set(0, 0.56, 0);
+    const tip = new THREE.Mesh(sharedGeo('sp_t', () => new THREE.ConeGeometry(0.052, 0.27, 4)), ironMat);
+    tip.position.set(0, 1.66, 0);
     root.add(shaft, tip);
   } else if (key === 'lantern') {
     const hang = new THREE.Group();
     hang.name = 'lantern_jiggle_pivot';
-    const cap = new THREE.Mesh(sharedGeo('lan_cap', () => new THREE.ConeGeometry(0.09, 0.07, 6)), ironMat);
+    const cap = new THREE.Mesh(sharedGeo('lan_cap', () => new THREE.ConeGeometry(0.105, 0.08, 6)), ironMat);
     cap.position.set(0, -0.06, 0);
-    const core = new THREE.Mesh(sharedGeo('lan_core', () => new THREE.CylinderGeometry(0.065, 0.058, 0.14, 6)), glowMat);
-    core.position.set(0, -0.15, 0);
-    const base = new THREE.Mesh(sharedGeo('lan_base', () => new THREE.CylinderGeometry(0.08, 0.085, 0.03, 6)), ironMat);
-    base.position.set(0, -0.23, 0);
+    const core = new THREE.Mesh(sharedGeo('lan_core', () => new THREE.CylinderGeometry(0.075, 0.068, 0.16, 6)), glowMat);
+    core.position.set(0, -0.17, 0);
+    const base = new THREE.Mesh(sharedGeo('lan_base', () => new THREE.CylinderGeometry(0.095, 0.10, 0.036, 6)), ironMat);
+    base.position.set(0, -0.26, 0);
     hang.add(cap, core, base);
     root.add(hang);
   } else if (key === 'herb_pouch') {
-    const pouch = new THREE.Mesh(sharedGeo('herb_b', () => new THREE.DodecahedronGeometry(0.11, 0)), herbMat);
-    pouch.scale.set(1.0, 1.25, 0.85);
-    pouch.position.set(0, -0.08, 0.04);
+    const pouch = new THREE.Mesh(sharedGeo('herb_b', () => new THREE.DodecahedronGeometry(0.13, 0)), herbMat);
+    pouch.scale.set(1.0, 1.25, 0.88);
+    pouch.position.set(0, -0.08, 0.05);
     root.add(pouch);
   } else if (key === 'rod') {
-    const pole = new THREE.Mesh(sharedGeo('rod_p', () => new THREE.CylinderGeometry(0.008, 0.018, 2.0, 5)), woodMat);
-    pole.position.set(0, 0.72, 0.35);
+    const pole = new THREE.Mesh(sharedGeo('rod_p', () => new THREE.CylinderGeometry(0.011, 0.022, 2.2, 5)), woodMat);
+    pole.position.set(0, 0.80, 0.36);
     pole.rotation.x = 0.52;
     root.add(pole);
   } else {

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CHUNK_SIZE_M, computeEntityExposure } from '../../data/initialWorld';
 import { useNiuEngine } from '../../state/useNiuEngine';
 import { PlacementMode } from '../../types/niu';
-import { loadLlmConfig, NpcPersonSummary, talkToNpc } from '../../utils/npcVoiceLlm';
+import { detectLocalLlmEndpoint, loadLlmConfig, NpcPersonSummary, saveLlmConfig, talkToNpc } from '../../utils/npcVoiceLlm';
 
 type RightTab = 'inspector' | 'node' | 'history' | 'niu';
 
@@ -102,6 +102,52 @@ export const RightDock: React.FC = () => {
   // Universal Taxonomy NPC Inspector state
   const [npcProfile, setNpcProfile] = useState<NpcPersonSummary | null>(null);
   const [npcBackstoryDraft, setNpcBackstoryDraft] = useState('');
+  const [npcTalkInput, setNpcTalkInput] = useState('');
+  const [npcTalkReply, setNpcTalkReply] = useState('');
+  const [npcTalkSource, setNpcTalkSource] = useState<'Local LLM' | 'Offline Cognitive' | ''>('');
+  const [npcTalkBusy, setNpcTalkBusy] = useState(false);
+  const [npcTtsOn, setNpcTtsOn] = useState(() => loadLlmConfig().ttsEnabled);
+
+  const askSelectedNpc = async (promptText: string) => {
+    if (!selectedEntity || !promptText.trim() || npcTalkBusy) return;
+    setNpcTalkBusy(true);
+    try {
+      let person = npcProfile;
+      try {
+        const res = await runBridgeCommands([`person ${selectedEntity.id}`]);
+        if (res[0]?.ok && res[0].output) {
+          person = JSON.parse(res[0].output) as NpcPersonSummary;
+          setNpcProfile(person);
+        }
+      } catch { /* fallback to existing profile */ }
+      let cfg = loadLlmConfig();
+      cfg = { ...cfg, ttsEnabled: npcTtsOn };
+      const detected = await detectLocalLlmEndpoint();
+      if (detected) {
+        cfg = { ...cfg, ...detected };
+        saveLlmConfig(cfg);
+      }
+      const { reply, source } = await talkToNpc(
+        person,
+        selectedEntity.name || `Villager ${selectedEntity.id}`,
+        promptText.trim(),
+        cfg,
+        {
+          thought: selectedEntity.thought,
+          heldItem: selectedEntity.heldItem,
+          faction: selectedEntity.faction,
+          socialClass: selectedEntity.socialClass,
+          skipRemote: !detected,
+        }
+      );
+      setNpcTalkReply(reply);
+      setNpcTalkSource(source);
+      setNpcTalkInput('');
+      notify(`[${source}] ${reply}`, 'info');
+    } finally {
+      setNpcTalkBusy(false);
+    }
+  };
 
   const refreshNpcProfile = async (id: string) => {
     try {
@@ -119,9 +165,13 @@ export const RightDock: React.FC = () => {
   useEffect(() => {
     if (selectedEntity?.partKind === 'agent') {
       void refreshNpcProfile(selectedEntity.id);
+      setNpcTalkReply('');
+      setNpcTalkSource('');
     } else {
       setNpcProfile(null);
       setNpcBackstoryDraft('');
+      setNpcTalkReply('');
+      setNpcTalkSource('');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedEntity?.id, selectedEntity?.partKind]);
@@ -447,7 +497,7 @@ export const RightDock: React.FC = () => {
                   }}
                   className="rounded-xs border border-outline-variant bg-surface-container-lowest px-gutter-xs py-0.5 font-mono text-mono-xs text-on-surface"
                 >
-                  {['none', 'farmer', 'lumberjack', 'builder', 'herbalist', 'trader', 'fisher', 'cook', 'herder'].map((role) => (
+                  {['none', 'farmer', 'lumberjack', 'builder', 'herbalist', 'trader', 'fisher', 'cook', 'herder', 'smith', 'guard', 'teacher', 'collector', 'politician', 'miner'].map((role) => (
                     <option key={role} value={role}>Job: {role}</option>
                   ))}
                 </select>
@@ -504,29 +554,82 @@ export const RightDock: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={async () => {
-                    let person: NpcPersonSummary | null = null;
-                    try {
-                      const res = await runBridgeCommands([`person ${selectedEntity.id}`]);
-                      if (res[0]?.ok && res[0].output) {
-                        person = JSON.parse(res[0].output) as NpcPersonSummary;
-                      }
-                    } catch {
-                      /* fallback to Offline Cognitive */
-                    }
-                    const cfg = loadLlmConfig();
-                    const { reply, source } = await talkToNpc(
-                      person,
-                      selectedEntity.name || `Villager ${selectedEntity.id}`,
-                      'How are you doing right now?',
-                      cfg
-                    );
-                    notify(`[${source}] ${reply}`, 'info');
-                  }}
+                  onClick={() => void askSelectedNpc('How are you doing right now?')}
                   className="rounded-xs border border-primary/50 bg-secondary-container px-gutter-xs py-0.5 font-label text-label-sm text-on-secondary-container hover:brightness-110"
                 >
                   Talk / Speak
                 </button>
+              </div>
+              {/* Inline Mind & Talk (Voice) Card (v34) */}
+              <div className="mt-1 flex flex-col gap-1 rounded-xs border border-outline-variant bg-surface-container-lowest p-1.5">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-label text-label-sm font-medium text-primary">Mind & Talk</span>
+                  <label className="flex cursor-pointer items-center gap-1 font-mono text-mono-xs text-on-surface-variant">
+                    <input
+                      type="checkbox"
+                      checked={npcTtsOn}
+                      onChange={(e) => {
+                        const v = e.target.checked;
+                        setNpcTtsOn(v);
+                        saveLlmConfig({ ...loadLlmConfig(), ttsEnabled: v });
+                      }}
+                      className="accent-primary"
+                    />
+                    Voice
+                  </label>
+                </div>
+                <div className="flex flex-wrap gap-x-2 gap-y-0.5 font-mono text-mono-xs text-on-surface-variant">
+                  <span>Fac: <strong className="text-on-surface">{selectedEntity.faction || npcProfile?.faction || 'none'}</strong></span>
+                  <span>Class: <strong className="text-on-surface">{selectedEntity.socialClass || npcProfile?.social_class || 'working'}</strong></span>
+                  {selectedEntity.heldItem && (
+                    <span>Held: <strong className="text-tertiary">{selectedEntity.heldItem}</strong></span>
+                  )}
+                </div>
+                <div className="rounded-xs bg-surface-container px-1.5 py-1 font-mono text-mono-xs italic text-on-surface">
+                  “{selectedEntity.thought || `Focusing on ${(selectedEntity.activity || npcProfile?.activity || 'idle').replace(/_/g, ' ')} as a ${selectedEntity.job || npcProfile?.job || 'villager'}.`}”
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {['What are you doing?', 'How do you feel?', 'What do you carry?'].map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      disabled={npcTalkBusy}
+                      onClick={() => void askSelectedNpc(q)}
+                      className="rounded-xs border border-outline-variant bg-surface-container px-1.5 py-0.5 font-mono text-mono-xs text-on-surface-variant hover:border-primary hover:text-primary"
+                    >
+                      {q.replace('?', '')}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex gap-1">
+                  <input
+                    type="text"
+                    aria-label="Talk to villager"
+                    placeholder="Ask this villager..."
+                    value={npcTalkInput}
+                    onChange={(e) => setNpcTalkInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void askSelectedNpc(npcTalkInput);
+                    }}
+                    className="min-w-0 flex-1 rounded-xs border border-outline-variant bg-surface-container px-1.5 py-0.5 font-mono text-mono-xs text-on-surface focus:border-primary focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={npcTalkBusy || !npcTalkInput.trim()}
+                    onClick={() => void askSelectedNpc(npcTalkInput)}
+                    className="rounded-xs border border-primary/50 bg-primary/15 px-2 py-0.5 font-label text-label-sm text-primary hover:bg-primary/25 disabled:opacity-50"
+                  >
+                    {npcTalkBusy ? '...' : 'Ask'}
+                  </button>
+                </div>
+                {npcTalkReply && (
+                  <div className="rounded-xs border border-primary/30 bg-primary/5 px-1.5 py-1 font-mono text-mono-xs text-on-surface">
+                    <span className="mr-1 rounded-xs bg-primary/20 px-1 py-0.25 text-[9px] font-semibold uppercase text-primary">
+                      {npcTalkSource || 'Offline Cognitive'}
+                    </span>
+                    {npcTalkReply}
+                  </div>
+                )}
               </div>
               {/* Universal Taxonomy NPC: Realism LOD, Autonomy Mode, Species Profile, History & Randomize */}
               <div className="grid grid-cols-3 gap-1 pt-0.5">

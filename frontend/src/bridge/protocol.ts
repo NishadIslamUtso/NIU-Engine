@@ -60,6 +60,7 @@ export interface EntitySnapshot {
   faction?: string;
   social_class?: string;
   wanted?: boolean;
+  thought?: string;
 }
 
 export interface CoreEvent {

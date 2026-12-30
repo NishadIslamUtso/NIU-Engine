@@ -175,6 +175,7 @@ function protocolEntitiesToNodes(entities: CoreEntitySnapshot[]): EntityNode[] {
     faction: e.faction ?? '',
     socialClass: e.social_class ?? '',
     wanted: Boolean(e.wanted),
+    thought: e.thought || '',
     rustFrac: e.rust ?? 0,
     tempK: e.temp_k ?? 298.15,
     years: 0,
@@ -645,6 +646,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     secondView: '2dTop',
     godRays: true,
     interiorWindows: true,
+    contactAo: true,
     snowMode: false,
     occlusionCulling: true,
     skelHumans: true,
@@ -2548,7 +2550,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
     let alive = true;
     const id = window.setInterval(() => {
       if (alive) void pullLiveEntitiesRef.current();
-    }, 150);
+    }, 280);
     return () => {
       alive = false;
       window.clearInterval(id);
@@ -4044,10 +4046,11 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
   pullBridgeSnapshotRef.current = pullBridgeSnapshot;
 
   // Fast playback poll: dispatches high-rate events directly to SceneViewport3D (6.7 Hz, zero React stalls)
-  // and throttles React workbench state updates to ~2.2 Hz (every 450 ms).
+  // and throttles React workbench state updates to 1 Hz (every 1000 ms).
   const lastUiSyncMsRef = useRef(0);
   const pullLiveEntities = useCallback(async () => {
     if (bridgeRef.current.kind === 'mock' || pullInFlightRef.current) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
     pullInFlightRef.current = true;
     try {
       const [entRes, metricsRes] = await Promise.all([
@@ -4055,7 +4058,7 @@ export function NiuEngineProvider({ children }: { children: React.ReactNode }) {
         bridgeRef.current.call({ type: 'metrics' }),
       ]);
       const nowMs = performance.now();
-      const syncUi = nowMs - lastUiSyncMsRef.current >= 450;
+      const syncUi = nowMs - lastUiSyncMsRef.current >= 1000;
       let tickOut = -1;
       if (metricsRes.type === 'metrics') {
         tickOut = metricsRes.tick;

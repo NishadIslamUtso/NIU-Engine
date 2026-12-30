@@ -229,6 +229,9 @@ pub struct EntitySnapshot {
     pub social_class: String,
     #[serde(default)]
     pub wanted: bool,
+    /// Concise live inner thought driven by Person utility-AI, emotions, and job (v34+).
+    #[serde(default)]
+    pub thought: String,
 }
 
 // ---------- Spatial hash (deterministic iteration) ----------
@@ -3834,6 +3837,8 @@ pub struct World {
         pub persons: BTreeMap<u64, Person>,
         /// Political party / civic faction membership per agent.
         pub agent_faction: BTreeMap<u64, String>,
+        /// Live inner thought text per agent (driven by Person utility-AI & emotions).
+        pub agent_thought: BTreeMap<u64, String>,
         /// Work crew / guild / sport team per agent.
         pub agent_team: BTreeMap<u64, String>,
         /// Social class ("destitute", "working", "merchant", "noble", "elder") per agent.
@@ -4052,6 +4057,7 @@ impl World {
             agent_inventory: BTreeMap::new(),
             persons: BTreeMap::new(),
             agent_faction: BTreeMap::new(),
+            agent_thought: BTreeMap::new(),
             agent_team: BTreeMap::new(),
             agent_class: BTreeMap::new(),
             agent_work_pos: BTreeMap::new(),
@@ -7207,13 +7213,35 @@ impl World {
             c.nutrients += conv * 0.8;
         }
         // Fruit parcels by cell (grazer dispersal feeding below).
+        // On macro worlds (cell_size_m > 1.0), decompose fallen fruits over time and cap count
+        // so parcels never balloon infinitely across long sessions.
+        let is_macro = self.cell_size_m > 1.0;
+        let max_world_organisms: usize = if is_macro { 820 } else { 1200 };
+        let max_world_fruits: usize = if is_macro { 24 } else { 160 };
         let mut fruit_by_cell: BTreeMap<u64, Vec<EntityId>> = BTreeMap::new();
-        for (pid, ppos, _) in self.parcels() {
+        let mut fruit_entries: Vec<(u64, EntityId, u64, f64)> = Vec::new();
+        for (pid, ppos, p) in self.parcels() {
             let pname = self.name_overrides.get(&pid.0).map(|s| s.as_str()).unwrap_or("");
             if pname.starts_with("Fruit:") {
+                if is_macro && p.wet_cycles > 2.5 {
+                    self.despawn(pid);
+                    continue;
+                }
                 let (cgx, cgz) = self.pos_to_cell(ppos[0], ppos[2]);
-                if let Some(&cid) = by_pos.get(&(cgx, cgz)) { fruit_by_cell.entry(cid).or_default().push(pid); }
+                if let Some(&cid) = by_pos.get(&(cgx, cgz)) {
+                    fruit_entries.push((pid.0, pid, cid, p.wet_cycles));
+                }
             }
+        }
+        if is_macro && fruit_entries.len() > max_world_fruits {
+            fruit_entries.sort_by_key(|(raw, _, _, _)| *raw);
+            let excess = fruit_entries.len() - max_world_fruits;
+            for (_, pid, _, _) in fruit_entries.drain(0..excess) {
+                self.despawn(pid);
+            }
+        }
+        for (_, pid, cid, _) in fruit_entries {
+            fruit_by_cell.entry(cid).or_default().push(pid);
         }
         let mut last_biter: BTreeMap<u64, u64> = BTreeMap::new();
         let mut deaths: Vec<(u64, Organism, Option<u64>)> = Vec::new();
@@ -7317,9 +7345,7 @@ impl World {
         // Deterministic O(N) spatial indices to eliminate O(N^2) scans and
         // enforce ecological carrying capacity on large worlds without
         // disturbing small-grid unit tests.
-        const MAX_WORLD_ORGANISMS: usize = 1200;
         const MAX_CELL_ORGANISMS: usize = 4;
-        const MAX_WORLD_FRUITS: usize = 160;
         let large_world = orgs.len() >= 256;
         let mut total_fruits: usize = fruit_by_cell.values().map(|v| v.len()).sum();
         let mut cell_orgs: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
@@ -7526,7 +7552,7 @@ impl World {
                             // Seed dispersal: germination roll in the eater's cell.
                             let sp_id = self.name_overrides.get(&fid.0).and_then(|n| n.strip_prefix("Fruit:")).and_then(|s| s.parse::<u8>().ok()).unwrap_or(0);
                             let seed_rate = defs.get(&sp_id).map(|d| d.seed_rate).unwrap_or(0.0);
-                            if seed_rate > 0.0 && self.rng.next_f64() < seed_rate && orgs.len() + births.len() + egg_births.len() < MAX_WORLD_ORGANISMS {
+                            if seed_rate > 0.0 && self.rng.next_f64() < seed_rate && orgs.len() + births.len() + egg_births.len() < max_world_organisms {
                                 let _ = self.spawn_organism(EntityId(cell_id), sp_id, defs.get(&sp_id).map(|d| d.seedling_biomass).unwrap_or(0.2), defs.get(&sp_id).map(|d| d.seedling_energy).unwrap_or(0.1));
                             }
                             if fp.fuel <= 0.01 { self.despawn(fid); }
@@ -7565,7 +7591,7 @@ impl World {
             if def.tags.iter().any(|t| t == "aquatic") && cell.water < def.habitat_water_min && def.diet != 0 {
                 org.energy -= 0.05 * dt;
             }
-            if def.fruit_rate > 0.0 && ont_detail >= 0.5 && org.biomass >= def.seed_biomass * 1.5 && total_fruits < MAX_WORLD_FRUITS {
+            if def.fruit_rate > 0.0 && ont_detail >= 0.5 && org.biomass >= def.seed_biomass * 1.5 && total_fruits < max_world_fruits {
                 let period = 1.0 / def.fruit_rate;
                 if (org.age % period) < dt {
                     if let Some(mut fpos) = self.position(EntityId(oid)) {
@@ -7588,7 +7614,7 @@ impl World {
             // Reproduction when well-fed and big enough (DEB-lite):
             // plants seed into an empty neighbouring cell; grazers calve
             // on the spot. Costs are deducted from the parent.
-            let can_spawn_world = orgs.len() + births.len() + egg_births.len() < MAX_WORLD_ORGANISMS;
+            let can_spawn_world = orgs.len() + births.len() + egg_births.len() < max_world_organisms;
             if def.diet == 0 && can_spawn_world && org.biomass >= def.seed_biomass && org.energy > def.reserve_fraction * org.biomass {
                 let (gx, gz) = (cell.gx, cell.gz);
                 // Seed toward the most suitable empty neighbour cell
@@ -9787,15 +9813,57 @@ pub fn tick_agents(&mut self, dt: f64) {
                 };
                 self.agent_class.insert(aid.0, cls.into());
 
-                // Learned Utility-AI decision brain for LOD >= 2 free/authored agents
-                if adetail >= 1.5 && !is_scripted && (!has_routine || routine_label == "idle") {
-                    let (best_act, _score) = self.choose_utility_action(aid, &a);
+                // Deep-Mind Person Utility-AI decision brain for LOD >= 2 free/authored agents.
+                // Runs every 6 ticks per agent and overrides routine when strong urges/emotions fire.
+                let mut effective_act = if has_routine { routine_label.to_string() } else { "idle".to_string() };
+                if adetail >= 1.5 && !is_scripted && ((tick_now + aid.0) % 6 == 0 || !has_routine || routine_label == "idle") {
+                    let (best_act, best_score) = self.choose_utility_action(aid, &a);
+                    let urgent_override = best_score >= 0.68 && (!has_routine || routine_label == "idle" || matches!(best_act.as_str(), "steal" | "heal" | "improvise" | "craft" | "socialize" | "explore" | "eat" | "drink"));
+                    if urgent_override {
+                        effective_act = best_act.clone();
+                        match best_act.as_str() {
+                            "eat" | "drink" => a.goal = GOAL_SEEK_FOOD,
+                            "heal" => a.goal = GOAL_REST,
+                            "trade" => a.goal = GOAL_TRADE,
+                            "craft" | "improvise" => a.goal = GOAL_WORK,
+                            "socialize" => a.goal = GOAL_IDLE,
+                            _ => {}
+                        }
+                        if best_act == "improvise" && self.rng.next_f64() < 0.05 * dt.min(1.0) {
+                            let _ = self.events.push(tick_now, vec![aid.0], "improvised_action", "agent improvised with local object", None);
+                        }
+                    }
                     if let Some(p) = self.persons.get_mut(&aid.0) {
-                        p.last_act = best_act.clone();
+                        p.last_act = effective_act.clone();
                     }
-                    if best_act == "improvise" && self.rng.next_f64() < 0.05 * dt.min(1.0) {
-                        let _ = self.events.push(tick_now, vec![aid.0], "improvised_action", "agent improvised with local object", None);
-                    }
+                    let emotion_tag = self.persons.get(&aid.0)
+                        .and_then(|p| p.emotions.first())
+                        .map(|e| e.kind.to_lowercase())
+                        .unwrap_or_default();
+                    let fac_lbl = self.agent_faction.get(&aid.0).cloned().unwrap_or_default();
+                    let thought = match effective_act.as_str() {
+                        "steal" => format!("Short on coin ({:.0}) and tempted by the market stall", a.coins),
+                        "heal" => "Checking on aches and looking for herbal remedies".to_string(),
+                        "improvise" => "Pondering a clever way to reuse nearby timber and iron".to_string(),
+                        "craft" => format!("Focusing on {} craftwork to earn coin", job_name(a.job)),
+                        "trade" | "selling_at_market" => "Heading to the market stalls to trade goods".to_string(),
+                        "buying" => format!("Picking up provisions at the market ({:.0} coins left)", a.coins),
+                        "socialize" | "socializing" => if !fac_lbl.is_empty() { format!("Talking {} affairs with neighbors", fac_lbl) } else { "Catching up with neighbors in the plaza".to_string() },
+                        "explore" => "Wandering the lanes to see what changed in the village".to_string(),
+                        "teaching" | "studying" => "Focusing on today's lessons at the academy".to_string(),
+                        "guard_patrol" | "patrol" => "Keeping an eye out for troublemakers on patrol".to_string(),
+                        "tensed" => "Feeling uneasy — keeping close to home".to_string(),
+                        "sleeping" => "Resting deeply for tomorrow's work".to_string(),
+                        "eat" => format!("Looking for a meal (hunger {:.0}%)", a.hunger),
+                        "drink" => format!("Parched — walking toward the well (thirst {:.0}%)", a.thirst),
+                        other => {
+                            let base = format!("Keeping up with {} ({})", other.replace('_', " "), job_name(a.job));
+                            if !emotion_tag.is_empty() { format!("{} · feeling {}", base, emotion_tag) } else { base }
+                        }
+                    };
+                    self.agent_thought.insert(aid.0, thought);
+                } else if !self.agent_thought.contains_key(&aid.0) {
+                    self.agent_thought.insert(aid.0, format!("Working as {} ({})", job_name(a.job), effective_act.replace('_', " ")));
                 }
                 self.tick_agent_behavior(aid, &mut a, dt);
                 self.tick_person_mind(aid, &a, dt);
@@ -14188,6 +14256,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 faction: String::new(),
                 social_class: String::new(),
                 wanted: false,
+                thought: String::new(),
             }));
         }
 
@@ -14248,6 +14317,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 faction: String::new(),
                 social_class: String::new(),
                 wanted: false,
+                thought: String::new(),
             }));
         }
 
@@ -14312,6 +14382,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 faction: self.agent_faction.get(&id.0).cloned().unwrap_or_default(),
                 social_class: self.agent_class.get(&id.0).cloned().unwrap_or_default(),
                 wanted,
+                thought: self.agent_thought.get(&id.0).cloned().unwrap_or_else(|| format!("Going about {} ({})", job_name(a.job), self.persons.get(&id.0).map(|p| p.last_act.replace('_', " ")).unwrap_or_else(|| "idle".into()))),
             }));
         }
 
@@ -14359,6 +14430,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 faction: String::new(),
                 social_class: String::new(),
                 wanted: false,
+                thought: String::new(),
             }));
         }
 
@@ -14407,6 +14479,7 @@ pub fn tick_agents(&mut self, dt: f64) {
                 faction: String::new(),
                 social_class: String::new(),
                 wanted: false,
+                thought: String::new(),
             }));
         }
 

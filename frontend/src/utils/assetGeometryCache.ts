@@ -1042,3 +1042,100 @@ export function getBundledGlbClone(relPath: string, targetHeightM?: number): THR
   return clone;
 }
 
+const mergedLodGeoCache = new Map<string, THREE.BufferGeometry | null>();
+
+/**
+ * Extracts a single vertex-colored merged BufferGeometry from a bundled GLB
+ * so distant buildings/landmarks render in 1 GPU InstancedMesh draw call
+ * with authentic gabled roofs, eaves, chimneys & trim (zero rectangular boxes!).
+ */
+export async function extractMergedLodGeometry(
+  relPath: string,
+  targetHeightM = 6.8
+): Promise<THREE.BufferGeometry | null> {
+  const key = `${relPath}@${targetHeightM.toFixed(2)}`;
+  if (mergedLodGeoCache.has(key)) return mergedLodGeoCache.get(key) ?? null;
+
+  const normalizedUrl = relPath.startsWith('./') || relPath.startsWith('/') ? relPath : `./${relPath}`;
+  try {
+    const gltf = await gltfLoader.loadAsync(normalizedUrl);
+    const root = gltf.scene;
+    root.updateMatrixWorld(true);
+    const parts: THREE.BufferGeometry[] = [];
+    const colTmp = new THREE.Color();
+
+    root.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (!m.isMesh || !m.geometry) return;
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      g.applyMatrix4(m.matrixWorld);
+      // Keep strictly position + normal + color so mergeGeometries never rejects mismatched attributes
+      if (!g.attributes.normal) g.computeVertexNormals();
+      const posAttr = g.attributes.position;
+      if (!posAttr || posAttr.count === 0) {
+        g.dispose();
+        return;
+      }
+      const normAttr = g.attributes.normal;
+      const keep = new THREE.BufferGeometry();
+      keep.setAttribute('position', posAttr.clone());
+      keep.setAttribute('normal', normAttr.clone());
+
+      const matRaw = Array.isArray(m.material) ? m.material[0] : m.material;
+      const matStd = matRaw as THREE.MeshStandardMaterial | undefined;
+      if (matStd?.color) {
+        colTmp.copy(matStd.color);
+      } else {
+        colTmp.set('#C9BEAC');
+      }
+      const nm = `${m.name || ''} ${matStd?.name || ''}`.toLowerCase();
+      if (/roof|tile|thatch|shingle/.test(nm) && (0.2126 * colTmp.r + 0.7152 * colTmp.g + 0.0722 * colTmp.b) > 0.65) {
+        colTmp.set('#8F4F39');
+      } else if (/wood|beam|timber|door|frame/.test(nm) && colTmp.r > 0.7 && colTmp.g > 0.7) {
+        colTmp.set('#6E4C2E');
+      } else if (/window|glass/.test(nm)) {
+        colTmp.set('#3A4A5C');
+      }
+
+      const vCount = posAttr.count;
+      const colors = new Float32Array(vCount * 3);
+      for (let i = 0; i < vCount; i++) {
+        colors[i * 3 + 0] = colTmp.r;
+        colors[i * 3 + 1] = colTmp.g;
+        colors[i * 3 + 2] = colTmp.b;
+      }
+      keep.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      g.dispose();
+      parts.push(keep);
+    });
+
+    if (parts.length === 0) {
+      mergedLodGeoCache.set(key, null);
+      return null;
+    }
+    const merged = mergeGeometries(parts, false);
+    parts.forEach((p) => p.dispose());
+    if (!merged) {
+      mergedLodGeoCache.set(key, null);
+      return null;
+    }
+    merged.computeBoundingBox();
+    const bb = merged.boundingBox!;
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    bb.getSize(size);
+    bb.getCenter(center);
+    const scale = targetHeightM / Math.max(0.1, size.y);
+    merged.translate(-center.x, -bb.min.y, -center.z);
+    merged.scale(scale, scale, scale);
+    merged.computeVertexNormals();
+    merged.computeBoundingSphere();
+    ensureUv1ForAo(merged);
+    mergedLodGeoCache.set(key, merged);
+    return merged;
+  } catch {
+    mergedLodGeoCache.set(key, null);
+    return null;
+  }
+}
+
